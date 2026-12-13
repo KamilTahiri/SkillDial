@@ -6,9 +6,10 @@
 const port = process.env.SKILLHUB_DEBUG_PORT ?? '9333';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let targets = [];
+// Up to 60 s: the port answers before the app has navigated to its own page, so wait until that page is listed.
 for (let attempt = 0; attempt < 60 && !targets.some(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1:')); attempt++) {
+  if (attempt > 0) await delay(1000);
   try { targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); } catch { /* not ready */ }
-  if (!targets.length) await delay(1000);
 }
 const page = targets.find(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
 if (!page) { console.error('No SkillHub page found on the debugging port.'); process.exit(2); }
