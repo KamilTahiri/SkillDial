@@ -89,6 +89,8 @@ try {
     # machine with its own SkillHub entry, prove instead that uninstalling this copy leaves that entry untouched.
     $ownRun =(Get-ItemProperty -LiteralPath $runKey -Name 'SkillHub' -ErrorAction SilentlyContinue).SkillHub
     if (-not $ownRun) {
+        # Some CI runner profiles have no Run key at all; a normal Windows profile always has it.
+        if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey | Out-Null }
         $plantedRun = '"' + $exe + '" --background --port 45880'
         New-ItemProperty -LiteralPath $runKey -Name 'SkillHub' -Value $plantedRun -PropertyType String -Force | Out-Null
     }
