@@ -109,6 +109,8 @@ try {
     $run = (Get-ItemProperty -LiteralPath $runKey -Name 'SkillHub' -ErrorAction SilentlyContinue).SkillHub
     if ($ownRun -and $run -ne $ownRun) { throw "Uninstall changed another copy's sign-in entry." }
     if (-not $ownRun -and $run) { throw 'Uninstall left the sign-in entry of this copy.' }
+    Write-Host $(if ($ownRun) { "Sign-in entry: this machine's own SkillHub entry was left untouched." }
+        else { "Sign-in entry: the entry planted for this copy was removed (clean machine)." })
     $claudeServers = (Get-Content -LiteralPath $claudeCode -Raw | ConvertFrom-Json).mcpServers
     if ($claudeServers.skillhub) { throw 'Uninstall left the Claude Code MCP entry of this copy.' }
     if (-not $claudeServers.github) { throw 'Uninstall removed an unrelated Claude Code MCP server.' }
