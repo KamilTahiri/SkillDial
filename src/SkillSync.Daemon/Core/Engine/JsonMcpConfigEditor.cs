@@ -30,6 +30,21 @@ internal static class JsonMcpConfigEditor
                IsRegistration(text, server, legacy: false);
     }
 
+    /// <summary>The command of the SkillHub registration (an entry that runs mcp-stdio), or null when there is none.</summary>
+    public static string? RegisteredCommand(string text)
+    {
+        text = text.TrimStart('﻿');
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        using var doc = JsonDocument.Parse(text, Options);
+        return doc.RootElement.ValueKind == JsonValueKind.Object &&
+               doc.RootElement.TryGetProperty("mcpServers", out var servers) && servers.ValueKind == JsonValueKind.Object &&
+               servers.TryGetProperty(InstallManager.McpServerKey, out var entry) && entry.ValueKind == JsonValueKind.Object &&
+               entry.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Array &&
+               args.EnumerateArray().Any(arg => arg.ValueKind == JsonValueKind.String && arg.GetString() == "mcp-stdio") &&
+               entry.TryGetProperty("command", out var command) && command.ValueKind == JsonValueKind.String
+            ? command.GetString() : null;
+    }
+
     public static string Update(string text, string command, IReadOnlyList<string> args)
     {
         if (string.IsNullOrWhiteSpace(text))

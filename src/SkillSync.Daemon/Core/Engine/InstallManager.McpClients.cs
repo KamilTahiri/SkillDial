@@ -163,13 +163,21 @@ public sealed partial class InstallManager
         return DiscoverMcpClientConfigTargets().Select(target => target with { Error = errors.GetValueOrDefault(target.ClientId) }).ToArray();
     }
 
-    public IReadOnlyList<McpClientConfigTarget> RemoveMcpConfigFromAllClients()
+    /// <param name="onlyForExecutable">Remove only entries whose command is this executable, so uninstalling one copy
+    /// leaves the registration of another SkillHub install alone. Null removes every SkillHub entry.</param>
+    public IReadOnlyList<McpClientConfigTarget> RemoveMcpConfigFromAllClients(string? onlyForExecutable = null)
     {
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var target in DiscoverMcpClientConfigTargets().Where(target => target.ConfigFileExists))
         {
             try
             {
+                if (onlyForExecutable is not null)
+                {
+                    var text = ConfigFileEditor.Read(target.ConfigFilePath);
+                    var command = target.ClientId == "codex" ? TomlMcpConfigEditor.RegisteredCommand(text) : JsonMcpConfigEditor.RegisteredCommand(text);
+                    if (command is null || !SamePath(command, onlyForExecutable)) continue;
+                }
                 if (target.ClientId == "codex")
                 {
                     RemoveSkillHubMcpEntryFromCodexToml(target.ConfigFilePath);
@@ -212,6 +220,19 @@ public sealed partial class InstallManager
             return probe(ConfigFileEditor.Read(path));
         }
         catch (Exception exception) when (IsConfigError(exception))
+        {
+            return false;
+        }
+    }
+
+    private static bool SamePath(string command, string executable)
+    {
+        try
+        {
+            return Path.IsPathFullyQualified(command) &&
+                string.Equals(Path.GetFullPath(command), Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return false;
         }

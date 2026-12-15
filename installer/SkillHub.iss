@@ -38,6 +38,8 @@ MinVersion=10.0.17763
 OutputDir={#Output}
 OutputBaseFilename=SkillHub-Setup
 UninstallDisplayIcon={app}\SkillHub.exe
+; Without this Inno names the Apps & features entry "SkillHub version X.Y.Z"; winget and users match on the plain name.
+UninstallDisplayName={#ProductName}
 SetupIconFile={#Payload}\skillhub-v3.ico
 Compression=lzma2/fast
 SolidCompression=yes
@@ -70,6 +72,16 @@ Name: "{group}\SkillHub"; Filename: "{app}\SkillHub.exe"; WorkingDir: "{app}"; I
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoesntexist; StatusMsg: "Refreshing Windows icons..."
 Filename: "{app}\SkillHub.exe"; Description: "Open SkillHub"; Flags: nowait postinstall skipifsilent
 
+#endif
+
+[UninstallRun]
+; Before the files go: stop SkillHub running from this folder and remove the sign-in entry and AI-client MCP entries
+; that launch this copy (never another install's). The smoke-test package points it at the test's temporary home;
+; Inno expands {%SKILLHUB_SMOKE_HOME} at install time, so Smoke-Setup.ps1 sets it before running setup.
+#ifdef TestPackage
+Filename: "{app}\SkillHub.exe"; Parameters: "uninstall --this-install --home ""{%SKILLHUB_SMOKE_HOME}"""; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "SkillHubCleanup"
+#else
+Filename: "{app}\SkillHub.exe"; Parameters: "uninstall --this-install"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "SkillHubCleanup"
 #endif
 
 [Code]

@@ -205,6 +205,48 @@ public sealed class InstallManagerTests : IDisposable
     }
 
     [Fact]
+    public void RemoveMcpConfig_ForOneExecutable_KeepsEntriesOfAnotherCopyAndOtherServers()
+    {
+        var thisCopy = Path.Combine(_tempHome, "Install A", "SkillHub.exe");
+        var otherCopy = Path.Combine(_tempHome, "Install B", "SkillHub.exe");
+        var claudeCode = Path.Combine(_tempHome, ".claude.json");
+        var gemini = Path.Combine(_tempHome, ".gemini", "settings.json");
+        var codex = Path.Combine(_tempHome, ".codex", "config.toml");
+        Directory.CreateDirectory(Path.GetDirectoryName(gemini)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(codex)!);
+        File.WriteAllText(claudeCode, """{ "theme": "dark", "mcpServers": { "github": { "command": "gh" } } }""");
+        File.WriteAllText(gemini, "{}");
+        File.WriteAllText(codex, "[mcp_servers.node_repl]\ncommand = \"node\"\n");
+        InstallManager.InjectSkillHubMcpEntryIntoFile(claudeCode, thisCopy, ["mcp-stdio"]);
+        InstallManager.InjectSkillHubMcpEntryIntoCodexToml(codex, thisCopy, ["mcp-stdio"]);
+        InstallManager.InjectSkillHubMcpEntryIntoFile(gemini, otherCopy, ["mcp-stdio"]);
+        Assert.Equal(thisCopy, TomlCommand(codex));
+
+        var manager = new InstallManager(_tempHome, _tempAppData);
+        var after = manager.RemoveMcpConfigFromAllClients(thisCopy.ToUpperInvariant());
+
+        Assert.All(after, target => Assert.Null(target.Error));
+        var claudeRoot = JsonNode.Parse(File.ReadAllText(claudeCode))!.AsObject();
+        Assert.Null(claudeRoot["mcpServers"]!["skillhub"]);
+        Assert.NotNull(claudeRoot["mcpServers"]!["github"]);
+        Assert.Equal("dark", claudeRoot["theme"]!.GetValue<string>());
+        Assert.DoesNotContain("[mcp_servers.skillhub]", File.ReadAllText(codex));
+        Assert.Contains("[mcp_servers.node_repl]", File.ReadAllText(codex));
+        Assert.Equal(otherCopy, JsonNode.Parse(File.ReadAllText(gemini))!["mcpServers"]!["skillhub"]!["command"]!.GetValue<string>());
+
+        static string? TomlCommand(string path) => TomlMcpConfigEditor.RegisteredCommand(File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void LaunchesExecutable_MatchesOnlyTheQuotedPathOfThisCopy()
+    {
+        var exe = Path.Combine(_tempHome, "SkillHub", "SkillHub.exe");
+        Assert.True(InstallManager.LaunchesExecutable($"\"{exe.ToUpperInvariant()}\" --background --port 45880", exe));
+        Assert.False(InstallManager.LaunchesExecutable($"\"{exe}.old\" --background", exe));
+        Assert.False(InstallManager.LaunchesExecutable($"\"{Path.Combine(_tempHome, "Other", "SkillHub.exe")}\" --background", exe));
+    }
+
+    [Fact]
     public void GenerateStartupConfigs_ProducesValidMacPlistAndLinuxSystemdUnit()
     {
         var manager = new InstallManager(_tempHome, _tempAppData);

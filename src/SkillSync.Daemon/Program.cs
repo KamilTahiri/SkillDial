@@ -114,7 +114,9 @@ public static class Program
         if (subcommand == "uninstall")
         {
             InstallManager.AttachParentConsoleIfAvailable();
-            return RunUninstallCommand(customHome);
+            return args.Any(arg => string.Equals(arg, "--this-install", StringComparison.OrdinalIgnoreCase))
+                ? RunSetupUninstallCleanup(customHome)
+                : RunUninstallCommand(customHome);
         }
 
         if (subcommand == "status")
@@ -240,6 +242,35 @@ public static class Program
         var stopped = InstallManager.StopRunningDaemonProcesses();
         Console.WriteLine($"[4/4] Stopped {stopped} running SkillHub process(es).");
         Console.WriteLine("\nUninstallation complete. (Your canonical skills in ~/.skillhub/skills were preserved.)");
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>uninstall --this-install</c>, run by the setup's uninstaller before it deletes the files: stops the copies of
+    /// SkillHub running from this install folder, then removes the sign-in entry and the AI-client MCP entries that
+    /// launch this executable. Registrations of any other SkillHub copy, shortcuts and the skill library stay. Always
+    /// exits 0 so a cleanup problem never blocks the uninstall.
+    /// </summary>
+    private static int RunSetupUninstallCleanup(string? customHome)
+    {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exe)) return 0;
+        exe = Path.GetFullPath(exe);
+        try
+        {
+            var stopped = InstallManager.StopRunningDaemonProcesses(Path.GetDirectoryName(exe));
+            Console.WriteLine($"Stopped {stopped} running SkillHub process(es) of this install.");
+            var installManager = new InstallManager(customHome);
+            Console.WriteLine("Sign-in entry: " + installManager.UnregisterOsAutoStart(exe).Details);
+            foreach (var client in installManager.RemoveMcpConfigFromAllClients(exe).Where(client => client.ConfigFileExists))
+            {
+                Console.WriteLine($"MCP {client.DisplayName}: {(client.Error ?? (client.IsSkillHubRegistered ? "kept (another copy)" : "clean"))}");
+            }
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("Uninstall cleanup failed: " + error.Message);
+        }
         return 0;
     }
 

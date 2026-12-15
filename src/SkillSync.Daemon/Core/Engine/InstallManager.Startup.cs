@@ -50,6 +50,38 @@ public sealed partial class InstallManager
         return UnregisterLinuxSystemdService();
     }
 
+    /// <summary>
+    /// Removes the Windows sign-in entry only when it launches <paramref name="executable"/>, so uninstalling one copy
+    /// (or a smoke-test copy) never removes the entry of another SkillHub install. The path check makes this safe with a
+    /// custom home too, which the unscoped overload skips.
+    /// </summary>
+    public (bool Success, string Details) UnregisterOsAutoStart(string executable)
+    {
+        if (!OperatingSystem.IsWindows()) return UnregisterOsAutoStart();
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(WindowsRunRegistryPath, writable: true);
+            var removed = new List<string>();
+            foreach (var name in new[] { WindowsRunValueName, LegacyWindowsRunValueName })
+            {
+                if (key?.GetValue(name) is string command && LaunchesExecutable(command, executable))
+                {
+                    key.DeleteValue(name, throwOnMissingValue: false);
+                    removed.Add(name);
+                }
+            }
+            return (true, removed.Count == 0 ? "No sign-in entry launches this copy." : $"Removed '{string.Join("', '", removed)}' from HKCU\\{WindowsRunRegistryPath}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    /// <summary>Whether a Run command line starts <paramref name="executable"/> (commands always quote the path).</summary>
+    internal static bool LaunchesExecutable(string commandLine, string executable) =>
+        commandLine.Contains('"' + Path.GetFullPath(executable) + '"', StringComparison.OrdinalIgnoreCase);
+
     [SupportedOSPlatform("windows")]
     public static void CreateWindowsShortcuts(string targetExecutablePath)
     {
@@ -278,10 +310,13 @@ public sealed partial class InstallManager
         }
     }
 
-    public static int StopRunningDaemonProcesses()
+    /// <param name="onlyInDirectory">Stop only processes started from this folder (one install), and wait until they
+    /// have exited so their files can be deleted. Null stops every SkillHub process.</param>
+    public static int StopRunningDaemonProcesses(string? onlyInDirectory = null)
     {
         var currentPid = Environment.ProcessId;
         var stoppedCount = 0;
+        var folder = onlyInDirectory is null ? null : Path.GetFullPath(onlyInDirectory).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
 
         foreach (var procName in new[] { "SkillHub", "skillsync" })
         {
@@ -298,7 +333,13 @@ public sealed partial class InstallManager
 
                         try
                         {
+                            if (folder is not null)
+                            {
+                                var file = proc.MainModule?.FileName;
+                                if (file is null || !Path.GetFullPath(file).StartsWith(folder, StringComparison.OrdinalIgnoreCase)) continue;
+                            }
                             proc.Kill(entireProcessTree: true);
+                            if (folder is not null) proc.WaitForExit(10_000);
                             stoppedCount++;
                         }
                         catch

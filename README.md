@@ -8,7 +8,7 @@
 
 Built natively for Windows 11 · .NET 8 + WebView2 · local-first: no account, no cloud, no telemetry
 
-![SkillHub Library with the always-loaded token budget](docs/screenshots/library.png)
+![SkillHub demo: the always-loaded token budget drops when a skill moves to Project-only, and the Trigger tester shows it still loads inside a project](docs/screenshots/demo.gif)
 
 </div>
 

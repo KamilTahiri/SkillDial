@@ -72,6 +72,47 @@ internal static class TomlMcpConfigEditor
         return Apply(text, edits);
     }
 
+    /// <summary>The command of the [mcp_servers.skillhub] table when its args run mcp-stdio, or null.</summary>
+    public static string? RegisteredCommand(string text)
+    {
+        text = text.TrimStart('﻿');
+        var statements = Parse(text);
+        string? Value(string key) => statements.Where(item => !item.Header && item.Table.SequenceEqual(Target) && item.Key.SequenceEqual([key]))
+            .Select(item => text[item.ValueStart..item.ValueEnd].Trim()).SingleOrDefault();
+        var args = Value("args");
+        var command = Value("command");
+        return args is not null && args.Contains("mcp-stdio", StringComparison.Ordinal) && command is not null ? Unquote(command) : null;
+    }
+
+    /// <summary>The value of a TOML basic ("...") or literal ('...') string; null for anything else.</summary>
+    private static string? Unquote(string value)
+    {
+        if (value.Length >= 2 && value[0] == '\'' && value[^1] == '\'') return value[1..^1];
+        if (value.Length < 2 || value[0] != '"' || value[^1] != '"') return null;
+        var result = new StringBuilder();
+        for (var i = 1; i < value.Length - 1; i++)
+        {
+            var character = value[i];
+            if (character != '\\') { result.Append(character); continue; }
+            if (++i >= value.Length - 1) return null;
+            switch (value[i])
+            {
+                case '\\': result.Append('\\'); break;
+                case '"': result.Append('"'); break;
+                case 't': result.Append('\t'); break;
+                case 'n': result.Append('\n'); break;
+                case 'r': result.Append('\r'); break;
+                case 'u' when i + 4 <= value.Length - 2:
+                    if (!int.TryParse(value.AsSpan(i + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out var code)) return null;
+                    result.Append((char)code);
+                    i += 4;
+                    break;
+                default: return null;
+            }
+        }
+        return result.ToString();
+    }
+
     public static string Remove(string text)
     {
         var statements = Parse(text);
