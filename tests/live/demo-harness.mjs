@@ -35,8 +35,9 @@ const demo = {
   '.gemini/skills/playwright-e2e/SKILL.md': skill('playwright-e2e', 'Write Playwright end-to-end tests. Use for browser flows such as sign-in or checkout.', 'Prefer role locators and web-first assertions.'),
   '.claude/projects/.keep': '',
   'Projects/acme-web/README.md': '# acme-web\n',
-  'Projects/game-studio/arena/README.md': '# arena\n',
-  'Projects/game-studio/racer/README.md': '# racer\n'
+  'Projects/acme-api/README.md': '# acme-api\n',
+  'Projects/agency-work/billing-api/README.md': '# billing-api\n',
+  'Projects/agency-work/web-portal/README.md': '# web-portal\n'
 };
 
 /**

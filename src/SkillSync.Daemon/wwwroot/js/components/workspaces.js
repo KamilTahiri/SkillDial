@@ -9,23 +9,33 @@ import { appearanceFor, skillBadge } from '../skillBadge.js';
  * Projects: give a repository its own skill set. SkillHub writes the chosen skills into the project's
  * .claude/skills, .agents/skills and .gemini/skills folders and keeps them current. Cursor and Copilot read those folders.
  * A project can also follow tags (2.1): every skill with a followed tag is delivered, including skills tagged later.
+ * A project can have several directories (2.2): each linked folder gets the same selection and keeps its own folder settings.
  */
 const tagsOf = skill => (skill.tags ?? []).map(tag => String(tag).trim().toLowerCase()).filter(Boolean);
 const canFollow = skill => !skill.is_catalog_only && skill.source_category !== 'system';
 const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
+const folderName = path => String(path).split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+const isMissing = item => !!item.folder_state && item.folder_state !== 'ok';
 export function createWorkspaces(root, app) {
   const jobs = new Latest();
   let data = { workspaces: [], targets: [] };
   let selectedId = null;
   // Set when a project was just added, so its detail opens the + Add skills dialog once.
   let openPickerFor = null;
+  // The Directories panel starts folded to its one-line bar; opening it stays open while the screen is in use.
+  let directoriesOpen = false;
   const body = h('div', { class: 'stack' });
   const add = button([icon('plus'), 'Add project'], () => addProject(), 'primary');
   root.append(heading('Projects', h('div', { class: 'actions' }, add), [
     h('p', { class: 'muted page-subtitle', 'data-projects-subtitle': '' }, 'Folders that get their own skills: pick skills, or subscribe to tags so new ones arrive automatically.'),
-    h('p', { class: 'muted', 'data-umbrella-note': '' }, 'Tip: for a folder that groups several projects (such as Roblox Games), add the umbrella folder once and turn on ' +
+    h('p', { class: 'muted', 'data-umbrella-note': '' }, 'Tip: for a folder that groups several projects (such as client-projects), add the umbrella folder once and turn on ' +
       'Umbrella folder: SkillHub then writes the skills into each project inside it, so IDE tools that stop at a project’s own .git still see them.')]),
   body);
+
+  // Linked directories are records that follow a primary: the list shows projects, the detail lists their directories.
+  const projects = () => data.workspaces.filter(item => !item.follows);
+  const directoriesOf = project => [project, ...data.workspaces.filter(item => item.follows === project.id)];
+  const rootOf = id => data.workspaces.find(item => item.id === id)?.follows ?? id;
 
   async function load(focusId) {
     const job = jobs.begin();
@@ -35,7 +45,8 @@ export function createWorkspaces(root, app) {
       if (!job.current()) return;
       data = next;
       if (focusId) selectedId = focusId;
-      if (!data.workspaces.some(item => item.id === selectedId)) selectedId = data.workspaces[0]?.id ?? null;
+      if (selectedId) selectedId = rootOf(selectedId);
+      if (!projects().some(item => item.id === selectedId)) selectedId = projects()[0]?.id ?? null;
       render();
     } catch (error) {
       if (job.current()) body.replaceChildren(errorText(error.message), button('Retry', () => load()));
@@ -54,15 +65,18 @@ export function createWorkspaces(root, app) {
         button([icon('plus'), 'Add your first project'], () => addProject(), 'primary')));
       return;
     }
-    const list = h('nav', { class: 'workspace-list', 'aria-label': 'Projects' }, data.workspaces.map(item =>
-      h('button', { type: 'button', class: 'workspace-tab', 'aria-pressed': String(item.id === selectedId), 'data-workspace': item.id,
+    const list = h('nav', { class: 'workspace-list', 'aria-label': 'Projects' }, projects().map(item => {
+      const directories = directoriesOf(item);
+      return h('button', { type: 'button', class: 'workspace-tab', 'aria-pressed': String(item.id === selectedId), 'data-workspace': item.id,
         onclick: () => { selectedId = item.id; render(); } },
         h('strong', {}, item.name),
         h('small', { class: 'muted' }, plural((item.delivered ?? item.skills).length, 'skill', 'skills') +
           (item.tags?.length ? ' · ' + item.tags.map(tag => '#' + tag).join(' ') : '') +
-          (item.umbrella ? ' · umbrella, ' + (item.children?.length ?? 0) + (item.children?.length === 1 ? ' folder' : ' folders') : '') +
-          (item.folder_state && item.folder_state !== 'ok' ? ' · folder missing' : item.issues.length ? ' · needs attention' : '')))));
-    const current = data.workspaces.find(item => item.id === selectedId);
+          (directories.length > 1 ? ' · ' + plural(directories.length, 'directory', 'directories')
+            : item.umbrella ? ' · umbrella, ' + (item.children?.length ?? 0) + (item.children?.length === 1 ? ' folder' : ' folders') : '') +
+          (directories.some(isMissing) ? ' · folder missing' : directories.some(dir => dir.issues.length) ? ' · needs attention' : '')));
+    }));
+    const current = projects().find(item => item.id === selectedId);
     body.replaceChildren(h('div', { class: 'workspace-layout' }, list, current ? detail(current) : null));
   }
 
@@ -77,7 +91,10 @@ export function createWorkspaces(root, app) {
     const excluded = new Set(workspace.exclude ?? []);
     const targets = new Set(workspace.targets);
     let keepLocal = workspace.keep_local !== false;
-    let umbrella = workspace.umbrella === true;
+    // Umbrella mode is per directory; skills, tags, exclusions and targets are the project's.
+    const directories = directoriesOf(workspace);
+    const multi = directories.length > 1;
+    const umbrellas = new Map(directories.map(dir => [dir.id, dir.umbrella === true]));
     let bulk = null;
     let refreshDialog = null;
     const isGlobal = skill => (skill.always_loaded_tokens ?? 0) > 0;
@@ -104,7 +121,8 @@ export function createWorkspaces(root, app) {
     const current = () => new Set([...chosen, ...library.map(skillKey).filter(deliveredByTags)]);
     const dirty = () => {
       const changed = !sameSet(chosen, workspace.skills) || !sameSet(followed, workspace.tags ?? []) || !sameSet(excluded, workspace.exclude ?? []) ||
-        !sameSet(targets, workspace.targets) || keepLocal !== (workspace.keep_local !== false) || umbrella !== (workspace.umbrella === true);
+        !sameSet(targets, workspace.targets) || keepLocal !== (workspace.keep_local !== false) ||
+        directories.some(dir => umbrellas.get(dir.id) !== (dir.umbrella === true));
       save.disabled = !changed;
       bulk?.refresh();
       const now = current();
@@ -236,7 +254,7 @@ export function createWorkspaces(root, app) {
         h('div', { class: 'autosync-head' }, h('strong', {}, 'Auto-sync tags'),
           h('small', { class: 'muted' }, 'Any skill with these tags syncs here automatically, now and in the future.')),
         h('div', { class: 'chips autosync-chips' }, chips, input, options, addTag),
-        !followed.size && h('small', { class: 'muted autosync-empty' }, 'No tags yet. Add one to keep this project in step with a tag, such as #gamedev.'),
+        !followed.size && h('small', { class: 'muted autosync-empty' }, 'No tags yet. Add one to keep this project in step with a tag, such as #backend.'),
         stale.length > 0 && h('details', { class: 'autosync-excluded', 'data-excluded': '' },
           h('summary', {}, plural(stale.length, 'skill excluded', 'skills excluded') + ' from auto-sync'),
           h('ul', {}, stale.map(key => h('li', {}, h('span', {}, label(byKey.get(key))),
@@ -341,11 +359,20 @@ export function createWorkspaces(root, app) {
       await applyScope(app, { names: redundantAll.map(skill => skill.name) }, 'project');
       await load(workspace.id);
     }), 'small primary', { 'data-fix-all-redundant': '' });
-    const keepLocalBox = h('input', { type: 'checkbox', checked: keepLocal, disabled: !workspace.git_repo, 'data-keep-local': '',
+    const gitRepo = directories.some(dir => dir.git_repo);
+    const keepLocalBox = h('input', { type: 'checkbox', checked: keepLocal, disabled: !gitRepo, 'data-keep-local': '',
       onchange: event => { keepLocal = event.target.checked; dirty(); } });
     const save = button([icon('check'), 'Save & sync project'], () => busy(save, async () => {
-      const next = await api.updateWorkspace(workspace.id, { skills: [...chosen], targets: [...targets], keep_local: keepLocal, umbrella,
-        tags: [...followed].sort(), exclude: [...excluded].sort() });
+      const next = await api.updateWorkspace(workspace.id, { skills: [...chosen], targets: [...targets], keep_local: keepLocal,
+        umbrella: umbrellas.get(workspace.id), tags: [...followed].sort(), exclude: [...excluded].sort() });
+      // The primary's save already wrote the selection into every directory; the others only need their own folder settings.
+      const keepChanged = keepLocal !== (workspace.keep_local !== false);
+      for (const dir of directories.slice(1)) {
+        const change = {};
+        if (umbrellas.get(dir.id) !== (dir.umbrella === true)) change.umbrella = umbrellas.get(dir.id);
+        if (keepChanged && keepLocal !== (dir.keep_local !== false)) change.keep_local = keepLocal;
+        if (Object.keys(change).length) await api.updateWorkspace(dir.id, change);
+      }
       const total = (next.delivered ?? next.skills).length;
       notify('Synced ' + plural(total, 'skill', 'skills') + ' to ' + next.name + '.', { tone: 'success' });
       await load(workspace.id);
@@ -358,10 +385,14 @@ export function createWorkspaces(root, app) {
       notify('Project files are up to date.');
     }, error => feedback.replaceChildren(errorText(error.message))));
     const remove = button('Remove project', async () => {
-      const missing = workspace.folder_state && workspace.folder_state !== 'ok';
-      const deleteFiles = await confirmAction('Remove ' + workspace.name, missing
-        ? 'Stop managing this project? Its folder was not found, so there are no files to delete; SkillHub only forgets the project.'
-        : 'Stop managing this project? SkillHub will delete the unedited skill files it wrote there. Files you edited in the project stay.', 'Remove project');
+      const missing = directories.every(isMissing);
+      const deleteFiles = await confirmAction('Remove ' + workspace.name, multi
+        ? 'Stop managing this project and all ' + directories.length + ' of its directories (' + directories.map(dir => dir.path).join(', ') + ')? ' +
+          'SkillHub deletes the unedited skill files it wrote in every directory. Files you edited stay. To stop syncing just one folder, use Remove directory instead.'
+        : missing
+          ? 'Stop managing this project? Its folder was not found, so there are no files to delete; SkillHub only forgets the project.'
+          : 'Stop managing this project? SkillHub will delete the unedited skill files it wrote there. Files you edited in the project stay.',
+        multi ? 'Remove project and ' + directories.length + ' directories' : 'Remove project');
       if (!deleteFiles) return;
       busy(remove, async () => {
         const result = await api.removeWorkspace(workspace.id, true);
@@ -369,32 +400,35 @@ export function createWorkspaces(root, app) {
         selectedId = null;
         await load();
       }, error => feedback.replaceChildren(errorText(error.message)));
-    }, 'quiet danger');
+    }, 'quiet danger', { 'data-remove-project': '' });
     const addSkills = button([icon('plus'), 'Add skills'], () => openAddSkills(), 'primary', { 'data-open-add-skills': '' });
     const foot = h('footer', { class: 'workspace-foot' }, feedback, save,
       h('small', { class: 'field-help' }, 'Edit skills in SkillHub; project copies update automatically. Copies edited inside the project are never overwritten.'));
     renderSkills();
     renderAutoSync();
     dirty();
-    const missing = workspace.folder_state && workspace.folder_state !== 'ok';
+    const missing = directories.every(isMissing);
+    const filesWritten = directories.reduce((total, dir) => total + (dir.file_count ?? 0), 0);
+    const synced = directories.map(dir => dir.last_synced_at).filter(Boolean).sort().at(-1);
+    // Folder-level problems (missing, moved) show on their directory row; the rest are listed here, named by folder.
+    const issues = directories.filter(dir => !isMissing(dir)).flatMap(dir => dir.issues.map(issue => ({ ...issue, dir })));
     const view = h('section', { class: 'workspace-detail', 'aria-label': workspace.name },
       h('header', { class: 'workspace-head' },
         h('div', { class: 'workspace-head-main' }, h('h2', {}, workspace.name),
-          h('p', { class: 'path muted' }, workspace.path, ' ', button([icon('copy')], () => copy(workspace.path), 'small icon-only quiet', { 'aria-label': 'Copy project path', title: 'Copy path' })),
-          h('p', { class: 'muted' }, workspace.exists ? workspace.file_count + ' files written · ' +
-            (workspace.last_synced_at ? 'synced ' + relativeTime(workspace.last_synced_at) : 'not synced yet') : 'The folder was not found.')),
+          multi
+            ? h('p', { class: 'muted', 'data-directory-count': '' }, plural(directories.length, 'directory', 'directories') + ' · ' +
+              filesWritten + ' files written · ' + (synced ? 'synced ' + relativeTime(synced) : 'not synced yet'))
+            : [h('p', { class: 'path muted' }, workspace.path, ' ', button([icon('copy')], () => copy(workspace.path), 'small icon-only quiet', { 'aria-label': 'Copy project path', title: 'Copy path' })),
+              h('p', { class: 'muted' }, workspace.exists ? workspace.file_count + ' files written · ' +
+                (workspace.last_synced_at ? 'synced ' + relativeTime(workspace.last_synced_at) : 'not synced yet') : 'The folder was not found.')]),
         h('div', { class: 'actions' }, addSkills, !missing && sync, remove),
-        autoSync),
-      missing && folderMissing(workspace),
-      workspace.moved_from && !missing && h('div', { class: 'workspace-note move-note', 'data-moved-from': '' },
-        h('span', {}, icon('check'), h('strong', {}, ' Folder move followed. '),
-          'This project was at ', h('code', { class: 'path' }, workspace.moved_from),
-          workspace.moved_at ? ' until ' + relativeTime(workspace.moved_at) + '. ' : '. ',
-          'SkillHub found it here automatically and kept its skills and settings.'),
-        button('Dismiss', event => busy(event.currentTarget, async () => { await api.dismissMove(workspace.id); await load(workspace.id); }), 'small quiet',
-          { 'data-dismiss-move': '' })),
-      workspace.issues.length > 0 && !missing && h('div', { class: 'workspace-issues' }, h('strong', {}, 'Needs attention'),
-        h('ul', {}, workspace.issues.map(issue => h('li', {}, h('code', { class: 'path' }, issue.path), ' — ', issue.problem)))),
+        autoSync,
+        directoriesPanel(workspace, directories, umbrellas, dirty)),
+      !multi && isMissing(workspace) && folderMissing(workspace),
+      !multi && workspace.moved_from && !isMissing(workspace) && moveNote(workspace),
+      issues.length > 0 && h('div', { class: 'workspace-issues' }, h('strong', {}, 'Needs attention'),
+        h('ul', {}, issues.map(issue => h('li', {}, multi && h('strong', {}, folderName(issue.dir.path) + ': '),
+          h('code', { class: 'path' }, issue.path), ' — ', issue.problem)))),
       redundantAll.length > 0 && h('div', { class: 'workspace-note', 'data-redundant-summary': '' },
         h('strong', {}, redundantAll.length + (redundantAll.length === 1 ? ' skill is' : ' skills are') + ' served from Global'),
         h('p', { class: 'muted' }, 'Global skills already load in every chat, so SkillHub writes no second copy here. Make them Project-only to load them only in projects that choose them, or remove them from this project.'),
@@ -406,13 +440,12 @@ export function createWorkspaces(root, app) {
           ' inside this umbrella. A skill both choose is synced once, from this umbrella; their other skills merge with these in that folder.'),
         h('div', { class: 'workspace-active-tools', role: 'search', 'aria-label': 'Active skills' }, activeSearch, tagFilter),
         activeList),
-      layoutGroup(workspace, value => { umbrella = value; dirty(); }),
       h('div', { class: 'settings-group' }, h('h3', {}, 'Write skills to'), targetBoxes,
         h('small', { class: 'field-help' }, 'Claude, Codex/Antigravity and Gemini are written by default. Cursor and Copilot read the Claude and agents folders.')),
       h('div', { class: 'settings-group' }, h('h3', {}, 'Git'),
         h('label', { class: 'checkbox-row' }, keepLocalBox, ' Keep local (add generated skill folders to .git/info/exclude)'),
-        h('small', { class: 'field-help' }, workspace.git_repo
-          ? (workspace.umbrella ? 'On: each subfolder that is a Git repository lists the generated folders in its own .git/info/exclude. ' : 'On: the generated folders stay out of git status and commits, which suits solo work. ') +
+        h('small', { class: 'field-help' }, gitRepo
+          ? (multi ? 'Applies to every directory. ' : '') + (workspace.umbrella || multi ? 'On: each subfolder that is a Git repository lists the generated folders in its own .git/info/exclude. ' : 'On: the generated folders stay out of git status and commits, which suits solo work. ') +
             'Off: commit them so everyone who clones the repository gets the skills.'
           : 'This folder is not a Git repository, so there is nothing to exclude.')),
       foot);
@@ -554,18 +587,147 @@ export function createWorkspaces(root, app) {
     return pack;
   }
 
-  /** Single folder or umbrella: an umbrella writes into each direct subfolder and never into itself. */
-  function layoutGroup(workspace, onChange) {
-    const box = h('input', { type: 'checkbox', checked: workspace.umbrella === true, 'data-umbrella': '',
-      onchange: event => onChange(event.target.checked) });
-    const children = workspace.children ?? [];
-    return h('div', { class: 'settings-group', 'data-umbrella-group': '' }, h('h3', {}, 'Folder layout'),
-      h('label', { class: 'checkbox-row' }, box, ' Umbrella folder (sync into each direct subfolder)'),
-      h('small', { class: 'field-help' }, 'For a folder that holds several projects, such as Roblox Games. SkillHub writes the skills into every direct subfolder ' +
-        '(not into this folder) and into new subfolders as they appear. Hidden and tooling folders such as .git, node_modules and .vs are skipped.'),
-      workspace.umbrella && h('div', { class: 'umbrella-children', 'data-umbrella-children': '' },
-        h('strong', {}, children.length ? children.length + (children.length === 1 ? ' subfolder receives the skills' : ' subfolders receive the skills') : 'No subfolders yet'),
-        children.length > 0 && h('ul', { class: 'chips' }, children.map(child => h('li', { class: 'chip' }, icon('projects'), child)))));
+  /** "Folder move followed" for one directory, with Dismiss. */
+  function moveNote(dir) {
+    return h('div', { class: 'workspace-note move-note', 'data-moved-from': '' },
+      h('span', {}, icon('check'), h('strong', {}, ' Folder move followed. '),
+        'This folder was at ', h('code', { class: 'path' }, dir.moved_from),
+        dir.moved_at ? ' until ' + relativeTime(dir.moved_at) + '. ' : '. ',
+        'SkillHub found it here automatically and kept its skills and settings.'),
+      button('Dismiss', event => busy(event.currentTarget, async () => { await api.dismissMove(dir.id); await load(dir.id); }), 'small quiet',
+        { 'data-dismiss-move': '' }));
+  }
+
+  /**
+   * The project's folders, right under Auto-sync tags: a one-line bar (toggle, summary, alerts, + Add directory) that is
+   * always visible, and rows that unfold on demand. Each row has its path, state, umbrella switch, its umbrella subfolders
+   * folded behind one line, and (with several folders) Remove directory plus a small menu holding Detach.
+   */
+  function directoriesPanel(workspace, directories, umbrellas, onChange) {
+    const multi = directories.length > 1;
+    const bodyId = 'directories-' + workspace.id;
+    const row = dir => {
+      const missing = isMissing(dir);
+      const box = h('input', { type: 'checkbox', checked: umbrellas.get(dir.id), 'data-umbrella': '', 'data-umbrella-for': dir.id,
+        onchange: event => { umbrellas.set(dir.id, event.target.checked); onChange(); } });
+      const children = dir.children ?? [];
+      const served = dir.served_by_umbrella ?? [];
+      const menu = !multi ? null : h('details', { class: 'action-menu directory-menu' },
+        h('summary', { class: 'btn small icon-only', 'aria-label': 'More actions for ' + dir.path, title: 'More actions', 'data-directory-menu': dir.id }, icon('more')),
+        h('div', { class: 'action-menu-list' },
+          button([icon('external'), 'Detach as its own project'], () => { menu.open = false; detach(workspace, directories, dir); }, 'quiet small',
+            { 'data-detach-directory': dir.id, title: 'Turn this folder into a separate project with the skills it has now' })));
+      menu?.addEventListener('focusout', event => { if (!menu.contains(event.relatedTarget)) menu.open = false; });
+      menu?.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && menu.open) { event.stopPropagation(); menu.open = false; menu.firstElementChild.focus(); }
+      });
+      const state = missing ? 'Folder not found' : dir.file_count + ' files written' + (dir.git_repo ? ' · Git' : '');
+      return h('li', { class: 'directory-row', 'data-directory': dir.id },
+        h('div', { class: 'directory-head' },
+          h('span', { class: 'directory-icon' }, icon('projects')),
+          h('div', { class: 'directory-main' },
+            h('span', { class: 'directory-path' }, h('code', { class: 'path' }, dir.path), ' ',
+              button([icon('copy')], () => copy(dir.path), 'small icon-only quiet', { 'aria-label': 'Copy path of ' + folderName(dir.path), title: 'Copy path' })),
+            h('small', { class: 'muted' }, state)),
+          multi && h('div', { class: 'directory-actions' },
+            button('Remove directory', () => removeDirectory(workspace, directories, dir), 'small quiet danger',
+              { 'data-remove-directory': dir.id, 'aria-label': 'Remove directory ' + dir.path + ' from ' + workspace.name }),
+            menu)),
+        // A single folder shows these notices at the top of the project already.
+        multi && missing && folderMissing(dir),
+        multi && dir.moved_from && !missing && moveNote(dir),
+        h('div', { class: 'directory-options' },
+          h('label', { class: 'checkbox-row' }, box, ' Umbrella folder (sync into each direct subfolder)'),
+          // Subfolders fold behind one line, so an umbrella with dozens of them stays one row tall.
+          dir.umbrella && (children.length
+            ? h('details', { class: 'umbrella-children', 'data-umbrella-children': '' },
+              h('summary', {}, children.length + (children.length === 1 ? ' subfolder receives the skills' : ' subfolders receive the skills')),
+              h('ul', { class: 'chips' }, children.map(child => h('li', { class: 'chip' }, icon('projects'), child))))
+            : h('small', { class: 'muted', 'data-umbrella-children': '' }, 'No subfolders yet: new ones get the skills automatically.'))),
+        served.length > 0 && h('small', { class: 'field-help', 'data-served-in': dir.id }, plural(served.length, 'skill is', 'skills are') +
+          ' already written into this folder by the umbrella project above it, so they are synced once, from there.'));
+    };
+    // Alerts stay on the bar, so a folded panel never hides a missing or moved folder.
+    const missingCount = directories.filter(isMissing).length;
+    const movedCount = directories.filter(dir => dir.moved_from && !isMissing(dir)).length;
+    const alerts = [
+      missingCount > 0 && h('span', { class: 'status-badge warn small', 'data-directories-alert': 'missing' },
+        missingCount === directories.length && !multi ? 'Folder missing' : plural(missingCount, 'folder missing', 'folders missing')),
+      movedCount > 0 && h('span', { class: 'status-badge info small', 'data-directories-alert': 'moved' }, multi ? plural(movedCount, 'folder moved', 'folders moved') : 'Folder moved')];
+    const umbrellaCount = directories.filter(dir => dir.umbrella).length;
+    const summary = multi
+      ? directories.map(dir => folderName(dir.path)).join(', ')
+      : umbrellaCount ? 'Umbrella · ' + plural(directories[0].children?.length ?? 0, 'subfolder', 'subfolders') : 'Single folder';
+    const body = h('div', { class: 'directories-body', id: bodyId, hidden: !directoriesOpen },
+      h('ul', { class: 'directory-list' }, directories.map(row)),
+      h('small', { class: 'field-help' }, (multi
+        ? 'Every directory gets the same skills, followed tags and exclusions. Umbrella mode is set per folder. '
+        : 'Add a directory to give another folder exactly the same skills, followed tags and exclusions, managed here. ') +
+        'An umbrella folder, such as client-projects, gets the skills in every direct subfolder (not in the folder itself) and in new subfolders as they appear. ' +
+        'Hidden and tooling folders such as .git, node_modules and .vs are skipped.'));
+    const toggle = h('button', { type: 'button', class: 'directories-toggle', 'aria-expanded': String(directoriesOpen), 'aria-controls': bodyId,
+      'data-directories-toggle': '', onclick: () => {
+        directoriesOpen = !directoriesOpen;
+        toggle.setAttribute('aria-expanded', String(directoriesOpen));
+        body.hidden = !directoriesOpen;
+      } },
+      icon('chevron'),
+      h('strong', {}, multi ? 'Directories (' + directories.length + ')' : 'Folder'),
+      h('small', { class: 'muted directories-summary', 'data-directories-summary': '' }, summary));
+    return h('div', { class: 'directories-panel', 'data-umbrella-group': '', 'data-directories': '' },
+      h('div', { class: 'directories-bar' }, toggle, h('span', { class: 'directories-alerts' }, alerts),
+        button([icon('plus'), 'Add directory'], () => addDirectory(workspace), 'small', { 'data-add-directory': '' })),
+      body);
+  }
+
+  function addDirectory(workspace) {
+    const path = h('input', { class: 'input', type: 'text', placeholder: 'D:\\work\\backend-services', autofocus: true, 'data-add-directory-path': '' });
+    const umbrellaBox = h('input', { type: 'checkbox', 'data-add-directory-umbrella': '' });
+    const feedback = h('div', { role: 'status' });
+    const create = button('Add directory', () => busy(create, async () => {
+      const created = await api.addDirectory(workspace.id, path.value.trim(), umbrellaBox.checked);
+      dialog.close();
+      await load(workspace.id);
+      notify(created.path + ' now gets the skills of ' + workspace.name + '.', { tone: 'success' });
+      app.refresh?.();
+    }, error => feedback.replaceChildren(errorText(error.message))), 'primary', { 'data-add-directory-apply': '' });
+    path.addEventListener('keydown', event => { if (event.key === 'Enter') create.click(); });
+    const dialog = modal('Add a directory to ' + workspace.name, [
+      field('Folder', path, 'Paste the full path. It gets the same skills, followed tags and exclusions as ' + workspace.name + ', and stays in step when they change.'),
+      h('label', { class: 'checkbox-row' }, umbrellaBox, ' Umbrella folder (sync into each direct subfolder)'),
+      h('small', { class: 'field-help' }, 'Use this for a folder that groups several projects, each with its own .git.'), feedback], create);
+    dialog.dataset.addDirectoryDialog = '';
+  }
+
+  /** Removes one folder from the project: its unedited copies and exclude entries go, the other directories keep their skills. */
+  async function removeDirectory(workspace, directories, dir) {
+    const others = directories.filter(item => item.id !== dir.id);
+    const ok = await confirmAction('Remove directory ' + folderName(dir.path), (isMissing(dir)
+      ? 'Stop syncing ' + dir.path + '? The folder was not found, so there are no files to delete.'
+      : 'Stop syncing ' + dir.path + '? SkillHub deletes the unedited skill files it wrote in this folder and its .git/info/exclude entries. Files you edited stay.') +
+      ' ' + plural(others.length, 'other directory keeps', 'other directories keep') + ' the skills of ' + workspace.name +
+      (dir.id === workspace.id ? ', and the project keeps its name.' : '.'), 'Remove directory');
+    if (!ok) return;
+    try {
+      const result = await api.removeDirectory(dir.id);
+      notify('Removed ' + dir.path + ' from ' + workspace.name + (result.kept?.length ? '. ' + result.kept.length + ' edited files were kept.' : '.'));
+      await load(others[0].id);
+      app.refresh?.();
+    } catch (error) { notify(error.message, { tone: 'error' }); }
+  }
+
+  /** Turns one folder into its own project with the skills it has now. No files change. */
+  async function detach(workspace, directories, dir) {
+    const name = folderName(dir.path);
+    const ok = await confirmAction('Detach ' + name, dir.path + ' becomes its own project, ' + name + ', with the skills, tags and exclusions it has now. ' +
+      'Later changes to ' + workspace.name + ' no longer reach it, and no files change.' +
+      (dir.id === workspace.id ? ' ' + workspace.name + ' keeps its name and other directories.' : ''), 'Detach', false);
+    if (!ok) return;
+    try {
+      const next = await api.detachDirectory(dir.id);
+      notify(dir.path + ' is now the project ' + next.name + '.', { tone: 'success' });
+      await load(directories.find(item => item.id !== dir.id).id);
+    } catch (error) { notify(error.message, { tone: 'error' }); }
   }
 
   function addProject() {

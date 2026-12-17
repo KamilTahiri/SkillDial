@@ -45,20 +45,20 @@ public sealed class ReleaseElevenTests : IDisposable
     {
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         await engine.CreateSkillAsync(Skill("git-flow", "Use whenever you commit or push."), "test");
-        await engine.CreateSkillAsync(Skill("blender-hair", "Use when grooming hair in Blender.", CanonicalSkillModel.ScopeProject), "test");
+        await engine.CreateSkillAsync(Skill("infra-secrets", "Use when grooming secrets in Infra.", CanonicalSkillModel.ScopeProject), "test");
         await engine.SynchronizeAllAsync();
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
-        var project = Path.Combine(_projects, "Videogames");
+        var project = Path.Combine(_projects, "Clientwork");
         Directory.CreateDirectory(project);
 
         var registered = await workspaces.RegisterAsync(project, null);
-        var status = await workspaces.UpdateAsync(registered.Id, ["git-flow", "blender-hair"], null, null);
+        var status = await workspaces.UpdateAsync(registered.Id, ["git-flow", "infra-secrets"], null, null);
         Assert.Empty(status.Issues);
         Assert.Equal(["git-flow"], status.AlsoGlobal);
         Assert.True(File.Exists(GlobalCopy("git-flow")), "the global copy stays");
         Assert.False(File.Exists(Copy(project, "git-flow")), "no duplicate project copy of a Global skill");
         Assert.False(File.Exists(Path.Combine(project, ".cursor", "rules", "git-flow.mdc")));
-        Assert.True(File.Exists(Copy(project, "blender-hair")));
+        Assert.True(File.Exists(Copy(project, "infra-secrets")));
         Assert.DoesNotContain(workspaces.Read(registered.Id).Owned.Keys, key => key.Contains("git-flow", StringComparison.Ordinal));
 
         // Switching it to Project-only moves it: gone from the global folder, written into the project.
@@ -97,38 +97,38 @@ public sealed class ReleaseElevenTests : IDisposable
     public async Task AnUmbrellaAndItsChildProjectDeliverASharedSkillOnceFromTheUmbrella()
     {
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
-        foreach (var name in new[] { "roblox-ui", "vampire-lore" })
+        foreach (var name in new[] { "storefront-ui", "payroll-lore" })
             await engine.CreateSkillAsync(Skill(name, name + " notes. Use when working on " + name + ".", CanonicalSkillModel.ScopeProject), "test");
-        var umbrella = Path.Combine(_projects, "Videogames");
-        var vampire = Path.Combine(umbrella, "VampireAmongUs");
-        Directory.CreateDirectory(vampire);
+        var umbrella = Path.Combine(_projects, "Clientwork");
+        var payroll = Path.Combine(umbrella, "Payrollportal");
+        Directory.CreateDirectory(payroll);
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
 
         var parent = await workspaces.RegisterAsync(umbrella, null);
-        await workspaces.UpdateAsync(parent.Id, ["roblox-ui"], null, null, umbrella: true);
-        var child = await workspaces.RegisterAsync(vampire, null);
-        var status = await workspaces.UpdateAsync(child.Id, ["roblox-ui", "vampire-lore"], null, null);
+        await workspaces.UpdateAsync(parent.Id, ["storefront-ui"], null, null, umbrella: true);
+        var child = await workspaces.RegisterAsync(payroll, null);
+        var status = await workspaces.UpdateAsync(child.Id, ["storefront-ui", "payroll-lore"], null, null);
 
         // One copy on disk, owned by the highest layer (the umbrella); the child owns only its own skill.
         Assert.Empty(status.Issues);
-        Assert.Equal(["roblox-ui"], status.ServedByUmbrella);
-        Assert.True(File.Exists(Copy(vampire, "roblox-ui")));
-        Assert.True(File.Exists(Copy(vampire, "vampire-lore")));
+        Assert.Equal(["storefront-ui"], status.ServedByUmbrella);
+        Assert.True(File.Exists(Copy(payroll, "storefront-ui")));
+        Assert.True(File.Exists(Copy(payroll, "payroll-lore")));
         var childOwned = workspaces.Read(child.Id).Owned.Keys;
-        Assert.DoesNotContain(childOwned, key => key.Contains("roblox-ui", StringComparison.Ordinal));
-        Assert.Contains(childOwned, key => key.Contains("vampire-lore", StringComparison.Ordinal));
-        Assert.Contains(workspaces.Read(parent.Id).Owned.Keys, key => key == "VampireAmongUs/.claude/skills/roblox-ui/SKILL.md");
+        Assert.DoesNotContain(childOwned, key => key.Contains("storefront-ui", StringComparison.Ordinal));
+        Assert.Contains(childOwned, key => key.Contains("payroll-lore", StringComparison.Ordinal));
+        Assert.Contains(workspaces.Read(parent.Id).Owned.Keys, key => key == "Payrollportal/.claude/skills/storefront-ui/SKILL.md");
 
         // The umbrella drops the skill: the child still wants it, so the copy stays and the child claims it.
         await workspaces.UpdateAsync(parent.Id, [], null, null);
-        Assert.True(File.Exists(Copy(vampire, "roblox-ui")));
-        Assert.Contains(workspaces.Read(child.Id).Owned.Keys, key => key == ".claude/skills/roblox-ui/SKILL.md");
+        Assert.True(File.Exists(Copy(payroll, "storefront-ui")));
+        Assert.Contains(workspaces.Read(child.Id).Owned.Keys, key => key == ".claude/skills/storefront-ui/SKILL.md");
         Assert.Empty(workspaces.Get(child.Id).ServedByUmbrella!);
 
         // The umbrella takes it back: the child hands its copy over instead of deleting it.
-        await workspaces.UpdateAsync(parent.Id, ["roblox-ui"], null, null);
-        Assert.True(File.Exists(Copy(vampire, "roblox-ui")));
-        Assert.DoesNotContain(workspaces.Read(child.Id).Owned.Keys, key => key.Contains("roblox-ui", StringComparison.Ordinal));
+        await workspaces.UpdateAsync(parent.Id, ["storefront-ui"], null, null);
+        Assert.True(File.Exists(Copy(payroll, "storefront-ui")));
+        Assert.DoesNotContain(workspaces.Read(child.Id).Owned.Keys, key => key.Contains("storefront-ui", StringComparison.Ordinal));
         Assert.Empty(workspaces.Get(child.Id).Issues);
     }
 
@@ -137,7 +137,7 @@ public sealed class ReleaseElevenTests : IDisposable
     {
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         await engine.CreateSkillAsync(Skill("git-flow", "Use whenever you commit, push or tag a release."), "test");
-        await engine.CreateSkillAsync(Skill("roblox-ui", "Use when building a Roblox HUD.", CanonicalSkillModel.ScopeProject), "test");
+        await engine.CreateSkillAsync(Skill("storefront-ui", "Use when building a Storefront navbar.", CanonicalSkillModel.ScopeProject), "test");
         var rpc = new McpJsonRpcHandler(engine);
         var init = JsonNode.Parse((await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"""))!)!;
         var instructions = init["result"]!["instructions"]!.GetValue<string>();
@@ -148,8 +148,8 @@ public sealed class ReleaseElevenTests : IDisposable
         Assert.Equal("git-flow", top["name"]!.GetValue<string>());
         Assert.Equal("likely", top["verdict"]!.GetValue<string>());
         Assert.Contains("push", top["matched_terms"]!.AsArray().Select(term => term!.GetValue<string>()));
-        var projectOnly = await Call(rpc, "test_skill_trigger", new { prompt = "make a roblox hud", include_project_only = true });
-        Assert.Equal("roblox-ui", projectOnly["candidates"]![0]!["name"]!.GetValue<string>());
+        var projectOnly = await Call(rpc, "test_skill_trigger", new { prompt = "make a storefront navbar", include_project_only = true });
+        Assert.Equal("storefront-ui", projectOnly["candidates"]![0]!["name"]!.GetValue<string>());
         // 2.0 has no aliases: the plural spelling is neither listed nor accepted.
         Assert.Contains("Unknown tool", await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"test_skill_triggers","arguments":{"prompt":"x"}}}"""));
         var tools = JsonNode.Parse((await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}"""))!)!["result"]!["tools"]!.AsArray();

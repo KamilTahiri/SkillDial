@@ -33,17 +33,17 @@ public sealed class ImportPlacementTests : IDisposable
 
     private const string Markdown = """
         ---
-        name: roblox-hud
-        description: Use when building a Roblox HUD.
+        name: storefront-navbar
+        description: Use when building a Storefront navbar.
         ---
 
-        # Roblox HUD
+        # Storefront navbar
 
         Build HUDs with ScreenGui.
         """;
 
     private const string Sha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
-    private const string Source = "acme/skills/roblox-hud";
+    private const string Source = "acme/skills/storefront-navbar";
 
     /// <summary>A public GitHub repository acme/skills holding one script-free skill.</summary>
     private sealed class FakeGitHub : HttpMessageHandler
@@ -56,14 +56,14 @@ public sealed class ImportPlacementTests : IDisposable
             if (path == "/repos/acme/skills") return Task.FromResult(Ok(new StringContent("""{"stargazers_count":12}""")));
             if (path.StartsWith("/repos/acme/skills/commits/", StringComparison.Ordinal))
                 return Task.FromResult(Ok(new StringContent(JsonSerializer.Serialize(new { sha = Sha }))));
-            if (uri.Host == "raw.githubusercontent.com" && path == $"/acme/skills/{Sha}/roblox-hud/SKILL.md")
+            if (uri.Host == "raw.githubusercontent.com" && path == $"/acme/skills/{Sha}/storefront-navbar/SKILL.md")
                 return Task.FromResult(Ok(new StringContent(Markdown)));
             if (uri.Host == "codeload.github.com" && path == $"/acme/skills/tar.gz/{Sha}")
             {
                 using var output = new MemoryStream();
                 using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
                 using (var tar = new TarWriter(gzip, TarEntryFormat.Pax))
-                    tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, $"skills-{Sha}/roblox-hud/SKILL.md") { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(Markdown)) });
+                    tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, $"skills-{Sha}/storefront-navbar/SKILL.md") { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(Markdown)) });
                 return Task.FromResult(Ok(new ByteArrayContent(output.ToArray())));
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
@@ -75,7 +75,7 @@ public sealed class ImportPlacementTests : IDisposable
         var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         await engine.CreateSkillAsync(new CanonicalSkillModel
         {
-            Name = "roblox-ui", Title = "Roblox UI", Description = "Use for Roblox UI.", InstructionsMarkdown = "Body.", Tags = ["roblox"]
+            Name = "storefront-ui", Title = "Storefront UI", Description = "Use for Storefront UI.", InstructionsMarkdown = "Body.", Tags = ["storefront"]
         }, "test");
         var rpc = new McpJsonRpcHandler(engine, new SkillImporterService(engine, new HttpClient(new FakeGitHub())), engine.Discovery);
         await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""");
@@ -100,30 +100,30 @@ public sealed class ImportPlacementTests : IDisposable
     {
         var (engine, rpc) = await SetupAsync();
         await using var _ = engine;
-        var game = Path.Combine(_projects, "obby");
-        Directory.CreateDirectory(game);
-        await Call(rpc, "configure_project", new { path = game, name = "Obby Game" });
+        var portal = Path.Combine(_projects, "billing");
+        Directory.CreateDirectory(portal);
+        await Call(rpc, "configure_project", new { path = portal, name = "Billing Portal" });
 
         var result = await Call(rpc, "import_skill", new
         {
-            source = Source, providers = new[] { "claude", "gemini" }, projects = new[] { "obby game" }, tags = new[] { "roblox", "UI" }
+            source = Source, providers = new[] { "claude", "gemini" }, projects = new[] { "billing portal" }, tags = new[] { "storefront", "UI" }
         });
 
         Assert.Equal("project", result["scope"]!.GetValue<string>());
         Assert.Equal("projects", result["scope_source"]!.GetValue<string>());
-        Assert.Equal("Obby Game", result["attached_projects"]![0]!["name"]!.GetValue<string>());
-        Assert.Equal(["roblox", "ui"], Strings(result["applied_tags"]));
+        Assert.Equal("Billing Portal", result["attached_projects"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal(["storefront", "ui"], Strings(result["applied_tags"]));
         Assert.Equal(["ui"], Strings(result["new_tags"]));
         Assert.NotNull(result["global_budget"]!["state"]);
         Assert.False(result["global_budget"]!["near_or_over_threshold"]!.GetValue<bool>());
         Assert.Null(result["untagged"]);
         Assert.Empty(result["synced_to"]!.AsArray());
 
-        var saved = engine.GetSkill("roblox-hud")!;
+        var saved = engine.GetSkill("storefront-navbar")!;
         Assert.Equal(CanonicalSkillModel.ScopeProject, saved.Scope);
-        Assert.True(File.Exists(Path.Combine(game, ".claude", "skills", "roblox-hud", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(portal, ".claude", "skills", "storefront-navbar", "SKILL.md")));
         // Project-only from the first write: the tools' global folders never receive it.
-        Assert.False(File.Exists(GlobalCopy("roblox-hud")));
+        Assert.False(File.Exists(GlobalCopy("storefront-navbar")));
         // The tags are SkillHub metadata, not upstream content: the update inbox still sees an unmodified import.
         Assert.Equal(SkillImporterService.ContentFingerprint(saved), saved.Passthrough["import_content_hash"]?.ToString());
     }
@@ -133,18 +133,18 @@ public sealed class ImportPlacementTests : IDisposable
     {
         var (engine, rpc) = await SetupAsync();
         await using var _ = engine;
-        var result = await Call(rpc, "import_skill", new { repo = "acme/skills", path = "roblox-hud/SKILL.md", revision = Sha, providers = new[] { "gemini" } });
+        var result = await Call(rpc, "import_skill", new { repo = "acme/skills", path = "storefront-navbar/SKILL.md", revision = Sha, providers = new[] { "gemini" } });
 
-        Assert.Equal("roblox-hud", result["skills"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal("storefront-navbar", result["skills"]![0]!["name"]!.GetValue<string>());
         Assert.Equal(Sha, result["revision"]!.GetValue<string>());
         Assert.Equal("global", result["scope"]!.GetValue<string>());
         Assert.Equal("default", result["scope_source"]!.GetValue<string>());
         Assert.Empty(result["attached_projects"]!.AsArray());
         Assert.Contains("Global", result["placement_note"]!.GetValue<string>());
-        Assert.Equal(["roblox-hud"], Strings(result["untagged"]));
+        Assert.Equal(["storefront-navbar"], Strings(result["untagged"]));
         Assert.Contains("ask the user only before inventing", result["tag_hint"]!.GetValue<string>());
-        Assert.Equal(CanonicalSkillModel.ScopeGlobal, engine.GetSkill("roblox-hud")!.Scope);
-        Assert.True(File.Exists(GlobalCopy("roblox-hud")));
+        Assert.Equal(CanonicalSkillModel.ScopeGlobal, engine.GetSkill("storefront-navbar")!.Scope);
+        Assert.True(File.Exists(GlobalCopy("storefront-navbar")));
 
         // The positional request used by the desktop UI and REST API keeps compiling and means "no placement".
         var legacy = new SkillImportApplyRequest("rev", null, []);
@@ -174,7 +174,7 @@ public sealed class ImportPlacementTests : IDisposable
         // An unregistered folder given by path is registered on attach, like configure_project.
         var listed = (await Call(rpc, "inspect_projects", new { }))["projects"]!.AsArray().Select(project => project!["path"]!.GetValue<string>());
         Assert.Contains(listed, path => string.Equals(path, fresh, StringComparison.OrdinalIgnoreCase));
-        Assert.True(File.Exists(Path.Combine(fresh, ".claude", "skills", "roblox-hud", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(fresh, ".claude", "skills", "storefront-navbar", "SKILL.md")));
     }
 
     [Fact]
@@ -182,21 +182,21 @@ public sealed class ImportPlacementTests : IDisposable
     {
         var (engine, rpc) = await SetupAsync();
         await using var _ = engine;
-        var game = Path.Combine(_projects, "game");
-        Directory.CreateDirectory(game);
+        var portal = Path.Combine(_projects, "portal");
+        Directory.CreateDirectory(portal);
 
         var unknown = await Call(rpc, "import_skill", new { source = Source, projects = new[] { "no-such-project" } }, expectError: true);
         Assert.Contains("inspect_projects", unknown.GetValue<string>());
-        var off = await Call(rpc, "import_skill", new { source = Source, scope = "off", projects = new[] { game } }, expectError: true);
+        var off = await Call(rpc, "import_skill", new { source = Source, scope = "off", projects = new[] { portal } }, expectError: true);
         Assert.Contains("off", off.GetValue<string>());
-        var relative = await Call(rpc, "import_skill", new { source = Source, projects = new[] { "C:game" } }, expectError: true);
+        var relative = await Call(rpc, "import_skill", new { source = Source, projects = new[] { "C:portal" } }, expectError: true);
         Assert.Contains("inspect_projects", relative.GetValue<string>());
         var offFirst = await Call(rpc, "import_skill", new { source = Source, scope = "off", projects = new[] { "no-such-project" } }, expectError: true);
         Assert.Contains("'off'", offFirst.GetValue<string>());
         await Call(rpc, "import_skill", new { source = Source, tags = new[] { "skillhub" } }, expectError: true);
         await Call(rpc, "import_skill", new { source = Source, scope = "everywhere" }, expectError: true);
         await Call(rpc, "import_skill", new { repo = "acme/skills" }, expectError: true);
-        Assert.Null(engine.GetSkill("roblox-hud"));
+        Assert.Null(engine.GetSkill("storefront-navbar"));
 
         // A valid call after the rejected ones imports normally.
         var ok = await Call(rpc, "import_skill", new { source = Source, scope = "project" });
@@ -224,7 +224,7 @@ public sealed class ImportPlacementTests : IDisposable
     {
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
         var text = bootstrap.InstructionsMarkdown;
-        Assert.Equal("2.0.1", bootstrap.Version);
+        Assert.Equal("2.2.0", bootstrap.Version);
         Assert.Contains("`inspect_projects`", text);
         Assert.Contains("`list_tags`", text);
         Assert.Contains("Do this without asking", text);

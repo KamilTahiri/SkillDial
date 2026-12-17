@@ -399,6 +399,9 @@ public static class Program
         {
             try { await workspaces.RetireRemovedTargetsAsync().ConfigureAwait(false); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException) { }
+            // 2.2: finish a promotion a crash interrupted and repair linked-directory copies that drifted from their project.
+            try { await workspaces.RepairGroupsAsync().ConfigureAwait(false); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException) { }
             // 2.1: follow project folders moved or renamed while SkillHub was closed, and record folder identities.
             try { await workspaces.FollowMovedFoldersAsync().ConfigureAwait(false); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException) { }

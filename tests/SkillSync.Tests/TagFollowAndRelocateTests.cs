@@ -35,8 +35,8 @@ public sealed class TagFollowAndRelocateTests : IDisposable
     private async Task<SyncEngine> LibraryAsync()
     {
         var engine = new SyncEngine(new ProviderDiscoveryService(_root));
-        await engine.CreateSkillAsync(Skill("blender-core", "blender"), "test");
-        await engine.CreateSkillAsync(Skill("blender-sculpt", "blender"), "test");
+        await engine.CreateSkillAsync(Skill("infra-core", "infra"), "test");
+        await engine.CreateSkillAsync(Skill("infra-monitoring", "infra"), "test");
         await engine.CreateSkillAsync(Skill("chat-handoff"), "test");
         return engine;
     }
@@ -55,42 +55,42 @@ public sealed class TagFollowAndRelocateTests : IDisposable
     {
         await using var engine = await LibraryAsync();
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
-        var project = Project("game");
+        var project = Project("portal");
 
-        var status = await workspaces.SetSkillsByPathAsync(project, ["chat-handoff"], "add", null, null, followTags: ["blender"]);
-        Assert.Equal(["blender"], status.Tags);
-        Assert.Equal(["blender-core", "blender-sculpt", "chat-handoff"], status.Delivered!.Order(StringComparer.Ordinal));
-        Assert.Equal(["#blender"], status.DeliveredBy!["blender-core"]);
+        var status = await workspaces.SetSkillsByPathAsync(project, ["chat-handoff"], "add", null, null, followTags: ["infra"]);
+        Assert.Equal(["infra"], status.Tags);
+        Assert.Equal(["chat-handoff", "infra-core", "infra-monitoring"], status.Delivered!.Order(StringComparer.Ordinal));
+        Assert.Equal(["#infra"], status.DeliveredBy!["infra-core"]);
         Assert.Equal(["chat-handoff"], status.Skills);
-        Assert.True(File.Exists(Copy(project, "blender-sculpt")));
+        Assert.True(File.Exists(Copy(project, "infra-monitoring")));
 
         // A skill that gets the tag later arrives on its own.
-        await engine.CreateSkillAsync(Skill("blender-rigging", "blender"), "test");
+        await engine.CreateSkillAsync(Skill("infra-networking", "infra"), "test");
         await workspaces.FlushAsync();
-        Assert.True(File.Exists(Copy(project, "blender-rigging")));
+        Assert.True(File.Exists(Copy(project, "infra-networking")));
 
         // Removing the tag from a skill withdraws its project copy; hand-picked skills stay.
-        await engine.EditTagsAsync(["blender-core"], [], ["blender"], "test");
+        await engine.EditTagsAsync(["infra-core"], [], ["infra"], "test");
         await workspaces.FlushAsync();
-        Assert.False(File.Exists(Copy(project, "blender-core")));
+        Assert.False(File.Exists(Copy(project, "infra-core")));
         Assert.True(File.Exists(Copy(project, "chat-handoff")));
 
         // Removing one tag-delivered skill excludes it, and the tag keeps delivering the rest.
-        status = await workspaces.SetSkillsByPathAsync(project, ["blender-sculpt"], "remove", null, null);
-        Assert.Equal(["blender-sculpt"], status.Exclude);
-        Assert.Equal(["blender"], status.Tags);
-        Assert.False(File.Exists(Copy(project, "blender-sculpt")));
-        Assert.True(File.Exists(Copy(project, "blender-rigging")));
+        status = await workspaces.SetSkillsByPathAsync(project, ["infra-monitoring"], "remove", null, null);
+        Assert.Equal(["infra-monitoring"], status.Exclude);
+        Assert.Equal(["infra"], status.Tags);
+        Assert.False(File.Exists(Copy(project, "infra-monitoring")));
+        Assert.True(File.Exists(Copy(project, "infra-networking")));
 
         // Adding it back by name lifts the exclusion.
-        status = await workspaces.SetSkillsByPathAsync(project, ["blender-sculpt"], "add", null, null);
+        status = await workspaces.SetSkillsByPathAsync(project, ["infra-monitoring"], "add", null, null);
         Assert.Empty(status.Exclude!);
-        Assert.True(File.Exists(Copy(project, "blender-sculpt")));
+        Assert.True(File.Exists(Copy(project, "infra-monitoring")));
 
         // Replace makes the project receive exactly the selection: the tag is unfollowed.
         status = await workspaces.SetSkillsByPathAsync(project, ["chat-handoff"], "replace", null, null);
         Assert.Empty(status.Tags!);
-        Assert.False(File.Exists(Copy(project, "blender-rigging")));
+        Assert.False(File.Exists(Copy(project, "infra-networking")));
     }
 
     [Fact]
@@ -98,27 +98,27 @@ public sealed class TagFollowAndRelocateTests : IDisposable
     {
         await using var engine = await LibraryAsync();
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
-        var project = Project("game");
-        var id = (await workspaces.SetSkillsByPathAsync(project, [], "add", null, null, followTags: ["blender"])).Id;
+        var project = Project("portal");
+        var id = (await workspaces.SetSkillsByPathAsync(project, [], "add", null, null, followTags: ["infra"])).Id;
 
-        var renamed = await workspaces.ChangeTagAsync("blender", "blender3d");
+        var renamed = await workspaces.ChangeTagAsync("infra", "cloudinfra");
         Assert.Equal(2, renamed.UpdatedSkills);
-        Assert.Equal(["game"], renamed.Projects);
+        Assert.Equal(["portal"], renamed.Projects);
         await workspaces.FlushAsync();
-        Assert.Equal(["blender3d"], workspaces.Get(id).Tags);
+        Assert.Equal(["cloudinfra"], workspaces.Get(id).Tags);
         // The copies never left during the rename.
-        Assert.True(File.Exists(Copy(project, "blender-core")));
+        Assert.True(File.Exists(Copy(project, "infra-core")));
 
         Assert.Equal(2, await workspaces.UndoTagChangeAsync(renamed.UndoId!.Value));
         await workspaces.FlushAsync();
-        Assert.Equal(["blender"], workspaces.Get(id).Tags);
-        Assert.True(File.Exists(Copy(project, "blender-core")));
+        Assert.Equal(["infra"], workspaces.Get(id).Tags);
+        Assert.True(File.Exists(Copy(project, "infra-core")));
 
-        var deleted = await workspaces.ChangeTagAsync("blender", null);
-        Assert.Equal(["game"], deleted.Projects);
+        var deleted = await workspaces.ChangeTagAsync("infra", null);
+        Assert.Equal(["portal"], deleted.Projects);
         await workspaces.FlushAsync();
         Assert.Empty(workspaces.Get(id).Tags!);
-        Assert.False(File.Exists(Copy(project, "blender-core")));
+        Assert.False(File.Exists(Copy(project, "infra-core")));
     }
 
     [Fact]
@@ -126,11 +126,11 @@ public sealed class TagFollowAndRelocateTests : IDisposable
     {
         await using var engine = await LibraryAsync();
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
-        var project = Project("game");
+        var project = Project("portal");
         var id = (await workspaces.SetSkillsByPathAsync(project, ["chat-handoff"], "add", null, null)).Id;
         Assert.NotNull(FolderTracker.Capture(project));
 
-        var renamed = Path.Combine(_projects, "nested", "game-renamed");
+        var renamed = Path.Combine(_projects, "nested", "portal-renamed");
         Directory.CreateDirectory(Path.GetDirectoryName(renamed)!);
         Directory.Move(project, renamed);
         var followed = await workspaces.FollowMovedFoldersAsync();
@@ -152,11 +152,11 @@ public sealed class TagFollowAndRelocateTests : IDisposable
     {
         await using var engine = await LibraryAsync();
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
-        var project = Project("game");
-        var id = (await workspaces.SetSkillsByPathAsync(project, ["chat-handoff"], "add", null, null, followTags: ["blender"])).Id;
+        var project = Project("portal");
+        var id = (await workspaces.SetSkillsByPathAsync(project, ["chat-handoff"], "add", null, null, followTags: ["infra"])).Id;
 
         // A copy to another place (as to another drive) gets a new file ID: it cannot be followed automatically.
-        var copy = Path.Combine(_projects, "game-copy");
+        var copy = Path.Combine(_projects, "portal-copy");
         foreach (var file in Directory.EnumerateFiles(project, "*", SearchOption.AllDirectories))
         {
             var target = Path.Combine(copy, Path.GetRelativePath(project, file));
@@ -174,9 +174,9 @@ public sealed class TagFollowAndRelocateTests : IDisposable
 
         var status = await workspaces.RelocateAsync(id, copy);
         Assert.Equal(Path.GetFullPath(copy), status.Path, ignoreCase: true);
-        Assert.Equal(["blender"], status.Tags);
+        Assert.Equal(["infra"], status.Tags);
         Assert.Empty(status.Issues);
-        Assert.True(File.Exists(Copy(copy, "blender-core")));
+        Assert.True(File.Exists(Copy(copy, "infra-core")));
 
         // The old folder must really be gone: relocating a project whose folder still exists is refused.
         var other = Project("other");
@@ -189,14 +189,14 @@ public sealed class TagFollowAndRelocateTests : IDisposable
     {
         Assert.True(FolderTracker.IsInRecycleBin(@"C:\$Recycle.Bin\S-1-5-21-1\$R7JP5RG"));
         Assert.True(FolderTracker.IsInRecycleBin(@"D:\RECYCLER\S-1-5\Dc1"));
-        Assert.False(FolderTracker.IsInRecycleBin(@"C:\Users\someone\Projects\game"));
+        Assert.False(FolderTracker.IsInRecycleBin(@"C:\Users\someone\Projects\portal"));
     }
 
     [Fact]
     public async Task InspectOnlyModeReportsAMoveWithoutWritingIt()
     {
         var discovery = new ProviderDiscoveryService(_root);
-        var project = Project("game");
+        var project = Project("portal");
         string id;
         await using (var engine = await LibraryAsync())
         {
@@ -206,7 +206,7 @@ public sealed class TagFollowAndRelocateTests : IDisposable
         SyncModeFile.Write(discovery, SyncModeFile.Inspect);
         var record = Path.Combine(discovery.SkillHubRoot, "workspaces", id + ".json");
         var before = File.ReadAllText(record);
-        var moved = Path.Combine(_projects, "game-moved");
+        var moved = Path.Combine(_projects, "portal-moved");
         Directory.Move(project, moved);
 
         await using (var engine = new SyncEngine(discovery))
@@ -239,29 +239,29 @@ public sealed class TagFollowAndRelocateTests : IDisposable
         var rpc = new McpJsonRpcHandler(engine, null, engine.Discovery, workspaces);
         await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""");
 
-        var followed = await Call(rpc, "configure_project", new { path = Project("follow"), tags = new[] { "blender" } });
+        var followed = await Call(rpc, "configure_project", new { path = Project("follow"), tags = new[] { "infra" } });
         Assert.Equal("follow", followed["tag_mode"]!.GetValue<string>());
-        Assert.Equal("blender", followed["project"]!["followed_tags"]![0]!.GetValue<string>());
-        Assert.Equal(2, followed["matched"]!["tag:blender"]!.GetValue<int>());
+        Assert.Equal("infra", followed["project"]!["followed_tags"]![0]!.GetValue<string>());
+        Assert.Equal(2, followed["matched"]!["tag:infra"]!.GetValue<int>());
         Assert.Equal(2, followed["added"]!.AsArray().Count);
 
-        var once = await Call(rpc, "configure_project", new { path = Project("once"), tags = new[] { "blender" }, tag_mode = "once" });
+        var once = await Call(rpc, "configure_project", new { path = Project("once"), tags = new[] { "infra" }, tag_mode = "once" });
         Assert.Equal("once", once["tag_mode"]!.GetValue<string>());
         Assert.Null(once["project"]!["followed_tags"]);
         Assert.Equal(2, once["project"]!["skills"]!.AsArray().Count);
 
         // Only the following project receives a skill tagged later.
-        await engine.CreateSkillAsync(Skill("blender-rigging", "blender"), "test");
+        await engine.CreateSkillAsync(Skill("infra-networking", "infra"), "test");
         await workspaces.FlushAsync();
-        Assert.True(File.Exists(Copy(Path.Combine(_projects, "follow"), "blender-rigging")));
-        Assert.False(File.Exists(Copy(Path.Combine(_projects, "once"), "blender-rigging")));
+        Assert.True(File.Exists(Copy(Path.Combine(_projects, "follow"), "infra-networking")));
+        Assert.False(File.Exists(Copy(Path.Combine(_projects, "once"), "infra-networking")));
 
         var listed = await Call(rpc, "inspect_projects", new { });
         var follow = listed["projects"]!.AsArray().Single(item => item!["name"]!.GetValue<string>() == "follow")!;
         Assert.Equal(3, follow["from_tags"]!.AsObject().Count);
 
         // A typo is never silently followed; the tool surface stays at 14 tools.
-        var error = await Call(rpc, "configure_project", new { path = Project("typo"), tags = new[] { "blendr" } }, expectError: true);
+        var error = await Call(rpc, "configure_project", new { path = Project("typo"), tags = new[] { "infrx" } }, expectError: true);
         Assert.Contains("list_tags", error.GetValue<string>());
         Assert.Equal(14, McpToolDefinitions.GetToolsJsonArray().Count);
     }

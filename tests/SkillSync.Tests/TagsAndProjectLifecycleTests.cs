@@ -56,22 +56,22 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
     private async Task<SyncEngine> LibraryAsync()
     {
         var engine = new SyncEngine(new ProviderDiscoveryService(_root));
-        await engine.CreateSkillAsync(Skill("blender-core", "Blender basics", ["blender", "3d"], "acme/blender"), "test");
-        await engine.CreateSkillAsync(Skill("blender-sculpt", "Sculpting in Blender", ["blender", "3d-art", "3d-modeling"], "acme/blender"), "test");
-        await engine.CreateSkillAsync(Skill("roblox-ui", "Roblox HUD layouts", ["roblox", "ui", "UI"], "acme/roblox"), "test");
+        await engine.CreateSkillAsync(Skill("infra-core", "Infra basics", ["infra", "ops"], "acme/infra"), "test");
+        await engine.CreateSkillAsync(Skill("infra-monitoring", "Monitoring for Infra", ["infra", "ops-alerts", "ops-metrics"], "acme/infra"), "test");
+        await engine.CreateSkillAsync(Skill("storefront-ui", "Storefront navbar layouts", ["storefront", "ui", "UI"], "acme/storefront"), "test");
         await engine.CreateSkillAsync(Skill("chat-handoff", "Hand a task to a new chat", []), "test");
-        await engine.CreateSkillAsync(Skill("game-feel", "Juice and feedback", ["gamedev", "games"]), "test");
+        await engine.CreateSkillAsync(Skill("portal-feel", "Juice and feedback", ["backend", "portals"]), "test");
         return engine;
     }
 
     [Fact]
     public void TagHygieneClassifiesNearDuplicates()
     {
-        Assert.Equal("separator", TagHygiene.Relation("3d-art", "3dart"));
-        Assert.Equal("plural", TagHygiene.Relation("game", "games"));
-        Assert.Equal("typo", TagHygiene.Relation("blender", "blendr"));
-        Assert.Equal("narrower", TagHygiene.Relation("3d", "3d-modeling"));
-        Assert.Null(TagHygiene.Relation("roblox", "blender"));
+        Assert.Equal("separator", TagHygiene.Relation("ops-alerts", "opsalerts"));
+        Assert.Equal("plural", TagHygiene.Relation("portal", "portals"));
+        Assert.Equal("typo", TagHygiene.Relation("infra", "infrx"));
+        Assert.Equal("narrower", TagHygiene.Relation("ops", "ops-metrics"));
+        Assert.Null(TagHygiene.Relation("storefront", "infra"));
         Assert.Null(TagHygiene.Relation("ui", "ux"));
     }
 
@@ -87,27 +87,27 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         Assert.DoesNotContain("instructions_markdown", result.ToJsonString());
 
         var tags = result["tags"]!.AsArray();
-        var blender = tags.Single(tag => tag!["tag"]!.GetValue<string>() == "blender")!;
-        Assert.Equal(2, blender["count"]!.GetValue<int>());
-        Assert.Equal(["blender-core", "blender-sculpt"], Strings(blender["skills"]));
+        var infra = tags.Single(tag => tag!["tag"]!.GetValue<string>() == "infra")!;
+        Assert.Equal(2, infra["count"]!.GetValue<int>());
+        Assert.Equal(["infra-core", "infra-monitoring"], Strings(infra["skills"]));
         var ui = tags.Single(tag => tag!["tag"]!.GetValue<string>() == "ui")!;
         Assert.Equal(1, ui["count"]!.GetValue<int>());
 
-        var sculpt = result["skills"]!.AsArray().Single(skill => skill!["slug"]!.GetValue<string>() == "blender-sculpt")!;
-        Assert.Equal("Blender Sculpt", sculpt["name"]!.GetValue<string>());
-        Assert.Equal("global", sculpt["scope"]!.GetValue<string>());
-        Assert.Equal("acme/blender", sculpt["source"]!.GetValue<string>());
-        Assert.Equal(["blender", "3d-art", "3d-modeling"], Strings(sculpt["tags"]));
-        Assert.Equal("personal", result["skills"]!.AsArray().Single(skill => skill!["slug"]!.GetValue<string>() == "game-feel")!["source"]!.GetValue<string>());
+        var monitoring = result["skills"]!.AsArray().Single(skill => skill!["slug"]!.GetValue<string>() == "infra-monitoring")!;
+        Assert.Equal("Infra Monitoring", monitoring["name"]!.GetValue<string>());
+        Assert.Equal("global", monitoring["scope"]!.GetValue<string>());
+        Assert.Equal("acme/infra", monitoring["source"]!.GetValue<string>());
+        Assert.Equal(["infra", "ops-alerts", "ops-metrics"], Strings(monitoring["tags"]));
+        Assert.Equal("personal", result["skills"]!.AsArray().Single(skill => skill!["slug"]!.GetValue<string>() == "portal-feel")!["source"]!.GetValue<string>());
 
         var issues = result["issues"]!;
         Assert.Contains("chat-handoff", Strings(issues["untagged"]));
-        Assert.Contains("3d-art", Strings(issues["single_use"]));
+        Assert.Contains("ops-alerts", Strings(issues["single_use"]));
         var pairs = issues["near_duplicates"]!.AsArray();
-        Assert.Contains(pairs, pair => pair!["tag"]!.GetValue<string>() == "3d" && pair["other"]!.GetValue<string>() == "3d-modeling" && pair["kind"]!.GetValue<string>() == "narrower");
+        Assert.Contains(pairs, pair => pair!["tag"]!.GetValue<string>() == "ops" && pair["other"]!.GetValue<string>() == "ops-metrics" && pair["kind"]!.GetValue<string>() == "narrower");
         Assert.Contains(pairs, pair => pair!["kind"]!.GetValue<string>() == "spelling" && pair["tag"]!.GetValue<string>() == "ui");
 
-        var filtered = await Call(rpc, "list_tags", new { tag = "roblox", include_skills = false });
+        var filtered = await Call(rpc, "list_tags", new { tag = "storefront", include_skills = false });
         Assert.Single(filtered["tags"]!.AsArray());
         Assert.Null(filtered["skills"]);
     }
@@ -117,39 +117,39 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
     {
         await using var engine = await LibraryAsync();
         var (rpc, _) = await Initialized(engine);
-        var revision = engine.GetSkill("blender-core")!.Revision;
+        var revision = engine.GetSkill("infra-core")!.Revision;
 
-        var added = await Call(rpc, "manage_tags", new { action = "add", skills = new[] { "blender-core", "blender-sculpt", "chat-handoff", "missing-skill" }, tags = new[] { "Art Tools" } });
-        Assert.Equal(["blender-core", "blender-sculpt", "chat-handoff"], Strings(added["changed"]));
+        var added = await Call(rpc, "manage_tags", new { action = "add", skills = new[] { "infra-core", "infra-monitoring", "chat-handoff", "missing-skill" }, tags = new[] { "Art Tools" } });
+        Assert.Equal(["infra-core", "infra-monitoring", "chat-handoff"], Strings(added["changed"]));
         Assert.Equal("missing-skill", added["skipped"]![0]!["name"]!.GetValue<string>());
         Assert.Contains("art-tools", engine.GetSkill("chat-handoff")!.Tags);
-        Assert.True(engine.GetSkill("blender-core")!.Revision > revision);
+        Assert.True(engine.GetSkill("infra-core")!.Revision > revision);
         // History keeps the previous version for every changed skill.
-        Assert.NotEmpty(Directory.EnumerateFiles(Path.Combine(_root, ".skillhub", "history", "blender-core")));
+        Assert.NotEmpty(Directory.EnumerateFiles(Path.Combine(_root, ".skillhub", "history", "infra-core")));
         // Provider copies follow.
-        Assert.Contains("art-tools", File.ReadAllText(Path.Combine(_root, ".skillhub", "skills", "blender-core", "SKILL.md")));
+        Assert.Contains("art-tools", File.ReadAllText(Path.Combine(_root, ".skillhub", "skills", "infra-core", "SKILL.md")));
 
-        var again = await Call(rpc, "manage_tags", new { action = "add", skills = new[] { "blender-core" }, tags = new[] { "art-tools" } });
+        var again = await Call(rpc, "manage_tags", new { action = "add", skills = new[] { "infra-core" }, tags = new[] { "art-tools" } });
         Assert.Equal("unchanged", again["status"]!.GetValue<string>());
 
-        var removed = await Call(rpc, "manage_tags", new { action = "remove", source = "acme/blender", tags = new[] { "art-tools" } });
-        Assert.Equal(["blender-core", "blender-sculpt"], Strings(removed["changed"]));
-        Assert.DoesNotContain("art-tools", engine.GetSkill("blender-sculpt")!.Tags);
+        var removed = await Call(rpc, "manage_tags", new { action = "remove", source = "acme/infra", tags = new[] { "art-tools" } });
+        Assert.Equal(["infra-core", "infra-monitoring"], Strings(removed["changed"]));
+        Assert.DoesNotContain("art-tools", engine.GetSkill("infra-monitoring")!.Tags);
 
-        var merged = await Call(rpc, "manage_tags", new { action = "merge", from = new[] { "3d-art", "3d-modeling" }, into = "3d" });
+        var merged = await Call(rpc, "manage_tags", new { action = "merge", from = new[] { "ops-alerts", "ops-metrics" }, into = "ops" });
         Assert.True(merged["merged_into_existing"]!.GetValue<bool>());
-        Assert.Equal(["blender", "3d"], engine.GetSkill("blender-sculpt")!.Tags.ToArray());
+        Assert.Equal(["infra", "ops"], engine.GetSkill("infra-monitoring")!.Tags.ToArray());
 
-        var renamed = await Call(rpc, "manage_tags", new { action = "rename", from = new[] { "gamedev" }, into = "game-dev" });
-        Assert.Equal(1, renamed["updated_skills"]!["gamedev"]!.GetValue<int>());
-        Assert.Contains("game-dev", engine.GetSkill("game-feel")!.Tags);
+        var renamed = await Call(rpc, "manage_tags", new { action = "rename", from = new[] { "backend" }, into = "portal-dev" });
+        Assert.Equal(1, renamed["updated_skills"]!["backend"]!.GetValue<int>());
+        Assert.Contains("portal-dev", engine.GetSkill("portal-feel")!.Tags);
 
-        var deleted = await Call(rpc, "manage_tags", new { action = "delete", tags = new[] { "games" } });
-        Assert.Equal(1, deleted["updated_skills"]!["games"]!.GetValue<int>());
-        Assert.DoesNotContain("games", engine.GetSkill("game-feel")!.Tags);
+        var deleted = await Call(rpc, "manage_tags", new { action = "delete", tags = new[] { "portals" } });
+        Assert.Equal(1, deleted["updated_skills"]!["portals"]!.GetValue<int>());
+        Assert.DoesNotContain("portals", engine.GetSkill("portal-feel")!.Tags);
 
         var after = await Call(rpc, "list_tags", new { include_skills = false });
-        Assert.DoesNotContain("3d-art", after["tags"]!.AsArray().Select(tag => tag!["tag"]!.GetValue<string>()));
+        Assert.DoesNotContain("ops-alerts", after["tags"]!.AsArray().Select(tag => tag!["tag"]!.GetValue<string>()));
         await Call(rpc, "manage_tags", new { action = "explode" }, expectError: true);
     }
 
@@ -159,34 +159,34 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         await using var engine = await LibraryAsync();
         await TestSkillScopes.AllProjectOnlyAsync(engine);
         var (rpc, _) = await Initialized(engine);
-        var modelling = Path.Combine(_projects, "3d-modelling");
-        var games = Path.Combine(_projects, "roblox-games");
+        var modelling = Path.Combine(_projects, "ops-runbooks");
+        var portals = Path.Combine(_projects, "storefront-portals");
         Directory.CreateDirectory(modelling);
-        Directory.CreateDirectory(games);
+        Directory.CreateDirectory(portals);
 
-        await Call(rpc, "configure_project", new { path = modelling, skills = new[] { "blender-core" } });
-        await Call(rpc, "configure_project", new { path = games, skills = new[] { "blender-core", "roblox-ui" } });
-        string Copy(string project) => Path.Combine(project, ".claude", "skills", "blender-core", "SKILL.md");
+        await Call(rpc, "configure_project", new { path = modelling, skills = new[] { "infra-core" } });
+        await Call(rpc, "configure_project", new { path = portals, skills = new[] { "infra-core", "storefront-ui" } });
+        string Copy(string project) => Path.Combine(project, ".claude", "skills", "infra-core", "SKILL.md");
         Assert.True(File.Exists(Copy(modelling)));
-        Assert.True(File.Exists(Copy(games)));
+        Assert.True(File.Exists(Copy(portals)));
 
         // Editing the skill reaches every project that uses it.
-        await engine.EditSkillAsync("blender-core", model => model.InstructionsMarkdown = "Updated Blender guidance.", "test");
-        for (var i = 0; i < 50 && !(File.ReadAllText(Copy(modelling)).Contains("Updated Blender guidance") &&
-                                     File.ReadAllText(Copy(games)).Contains("Updated Blender guidance")); i++)
+        await engine.EditSkillAsync("infra-core", model => model.InstructionsMarkdown = "Updated Infra guidance.", "test");
+        for (var i = 0; i < 50 && !(File.ReadAllText(Copy(modelling)).Contains("Updated Infra guidance") &&
+                                     File.ReadAllText(Copy(portals)).Contains("Updated Infra guidance")); i++)
             await Task.Delay(100);
-        Assert.Contains("Updated Blender guidance", File.ReadAllText(Copy(modelling)));
-        Assert.Contains("Updated Blender guidance", File.ReadAllText(Copy(games)));
+        Assert.Contains("Updated Infra guidance", File.ReadAllText(Copy(modelling)));
+        Assert.Contains("Updated Infra guidance", File.ReadAllText(Copy(portals)));
 
         // Removing it from one project leaves the other untouched.
-        await Call(rpc, "configure_project", new { path = games, skills = new[] { "blender-core" }, mode = "remove" });
-        Assert.False(File.Exists(Copy(games)));
-        Assert.True(File.Exists(Path.Combine(games, ".claude", "skills", "roblox-ui", "SKILL.md")));
+        await Call(rpc, "configure_project", new { path = portals, skills = new[] { "infra-core" }, mode = "remove" });
+        Assert.False(File.Exists(Copy(portals)));
+        Assert.True(File.Exists(Path.Combine(portals, ".claude", "skills", "storefront-ui", "SKILL.md")));
         Assert.True(File.Exists(Copy(modelling)));
         var projects = await Call(rpc, "inspect_projects", new { });
         var byName = projects["projects"]!.AsArray().ToDictionary(project => project!["name"]!.GetValue<string>(), project => Strings(project!["skills"]));
-        Assert.Equal(["blender-core"], byName["3d-modelling"]);
-        Assert.Equal(["roblox-ui"], byName["roblox-games"]);
+        Assert.Equal(["infra-core"], byName["ops-runbooks"]);
+        Assert.Equal(["storefront-ui"], byName["storefront-portals"]);
     }
 
     [Fact]
@@ -195,19 +195,19 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         await using var engine = await LibraryAsync();
         await TestSkillScopes.AllProjectOnlyAsync(engine);
         var (rpc, _) = await Initialized(engine);
-        var folder = Path.Combine(_projects, "new-game");
+        var folder = Path.Combine(_projects, "new-portal");
         await Call(rpc, "configure_project", new { path = folder }, expectError: true);
 
-        var created = await Call(rpc, "configure_project", new { path = folder, create_folder = true, sources = new[] { "acme/roblox" } });
+        var created = await Call(rpc, "configure_project", new { path = folder, create_folder = true, sources = new[] { "acme/storefront" } });
         Assert.Equal("created", created["status"]!.GetValue<string>());
-        Assert.Equal("new-game", created["project"]!["name"]!.GetValue<string>());
+        Assert.Equal("new-portal", created["project"]!["name"]!.GetValue<string>());
         Assert.True(created["project"]!["keep_local"]!.GetValue<bool>());
         Assert.Equal(["claude", "gemini", "codex"], Strings(created["project"]!["targets"]));
-        Assert.True(File.Exists(Path.Combine(folder, ".claude", "skills", "roblox-ui", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(folder, ".claude", "skills", "storefront-ui", "SKILL.md")));
 
         var again = await Call(rpc, "configure_project", new { path = folder });
         Assert.Equal("unchanged", again["status"]!.GetValue<string>());
-        Assert.Equal(["roblox-ui"], Strings(again["project"]!["skills"]));
+        Assert.Equal(["storefront-ui"], Strings(again["project"]!["skills"]));
         Assert.Single((await Call(rpc, "inspect_projects", new { }))["projects"]!.AsArray());
 
         await Call(rpc, "configure_project", new { path = _root }, expectError: true);
@@ -217,45 +217,45 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
     public async Task InspectFindsInheritedSkillsUmbrellasAndGitBoundaries()
     {
         await using var engine = await LibraryAsync();
-        await engine.SetScopeAsync(["roblox-ui"], CanonicalSkillModel.ScopeProject, "test");
+        await engine.SetScopeAsync(["storefront-ui"], CanonicalSkillModel.ScopeProject, "test");
         var (rpc, _) = await Initialized(engine);
-        var umbrella = Path.Combine(_projects, "Roblox Games");
-        var obby = Path.Combine(umbrella, "obby");
-        var tycoon = Path.Combine(umbrella, "tycoon");
-        Directory.CreateDirectory(Path.Combine(obby, ".git", "info"));
-        Directory.CreateDirectory(Path.Combine(tycoon, ".git", "info"));
-        File.WriteAllText(Path.Combine(tycoon, "default.project.json"), "{}");
+        var umbrella = Path.Combine(_projects, "Storefront Portals");
+        var billing = Path.Combine(umbrella, "billing");
+        var inventory = Path.Combine(umbrella, "inventory");
+        Directory.CreateDirectory(Path.Combine(billing, ".git", "info"));
+        Directory.CreateDirectory(Path.Combine(inventory, ".git", "info"));
+        File.WriteAllText(Path.Combine(inventory, "default.project.json"), "{}");
 
-        // Before anything is registered: the game folder points at its umbrella and the .git boundary.
-        var before = await Call(rpc, "inspect_projects", new { path = obby });
+        // Before anything is registered: the portal folder points at its umbrella and the .git boundary.
+        var before = await Call(rpc, "inspect_projects", new { path = billing });
         Assert.Empty(before["skills"]!.AsArray());
         Assert.Equal(umbrella, before["umbrella"]!["path"]!.GetValue<string>());
-        Assert.Equal(["obby", "tycoon"], Strings(before["umbrella"]!["projects"]));
-        Assert.Equal(["obby", "tycoon"], Strings(before["umbrella"]!["separate_git_repos"]));
+        Assert.Equal(["billing", "inventory"], Strings(before["umbrella"]!["projects"]));
+        Assert.Equal(["billing", "inventory"], Strings(before["umbrella"]!["separate_git_repos"]));
         Assert.Contains("ask the user", before["umbrella"]!["advice"]!.GetValue<string>());
-        Assert.Equal(obby, before["git_root"]!.GetValue<string>());
+        Assert.Equal(billing, before["git_root"]!.GetValue<string>());
 
         // Registering the umbrella warns about the repositories inside it.
-        var created = await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "roblox-ui", "blender-core" } });
-        Assert.Contains(Strings(created["warnings"]), warning => warning.Contains(".git boundary") && warning.Contains("obby"));
+        var created = await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "storefront-ui", "infra-core" } });
+        Assert.Contains(Strings(created["warnings"]), warning => warning.Contains(".git boundary") && warning.Contains("billing"));
 
-        // A game inside it inherits the umbrella's skills, metadata only, with a boundary warning.
-        var inside = await Call(rpc, "inspect_projects", new { path = obby });
+        // A portal inside it inherits the umbrella's skills, metadata only, with a boundary warning.
+        var inside = await Call(rpc, "inspect_projects", new { path = billing });
         Assert.DoesNotContain("Secret body text", inside.ToJsonString());
         var skills = inside["skills"]!.AsArray();
-        var ui = skills.Single(skill => skill!["slug"]!.GetValue<string>() == "roblox-ui")!;
+        var ui = skills.Single(skill => skill!["slug"]!.GetValue<string>() == "storefront-ui")!;
         Assert.True(ui["inherited"]!.GetValue<bool>());
         Assert.Equal(umbrella, ui["via"]!.GetValue<string>());
         Assert.Equal("project", ui["scope"]!.GetValue<string>());
-        Assert.Equal("Roblox HUD layouts", ui["description"]!.GetValue<string>());
-        Assert.Equal(["roblox", "ui"], Strings(ui["tags"]));
-        var core = skills.Single(skill => skill!["slug"]!.GetValue<string>() == "blender-core")!;
+        Assert.Equal("Storefront navbar layouts", ui["description"]!.GetValue<string>());
+        Assert.Equal(["storefront", "ui"], Strings(ui["tags"]));
+        var core = skills.Single(skill => skill!["slug"]!.GetValue<string>() == "infra-core")!;
         Assert.True(core["also_global"]!.GetValue<bool>());
         Assert.Contains(Strings(inside["warnings"]), warning => warning.Contains(".git boundary") && warning.Contains("Antigravity IDE"));
-        Assert.Contains(Strings(inside["warnings"]), warning => warning.Contains("served from the global folders") && warning.Contains("blender-core"));
+        Assert.Contains(Strings(inside["warnings"]), warning => warning.Contains("served from the global folders") && warning.Contains("infra-core"));
         Assert.Contains("ask the user", inside["guidance"]!.GetValue<string>());
-        Assert.Contains("blender-core", Strings(inside["global_skills"]));
-        Assert.DoesNotContain("roblox-ui", Strings(inside["global_skills"]));
+        Assert.Contains("infra-core", Strings(inside["global_skills"]));
+        Assert.DoesNotContain("storefront-ui", Strings(inside["global_skills"]));
 
         // The umbrella itself: its own projected files are reported as SkillHub-managed; a hand-made skill is flagged.
         Directory.CreateDirectory(Path.Combine(umbrella, ".claude", "skills", "hand-made"));
@@ -263,7 +263,7 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         var top = await Call(rpc, "inspect_projects", new { path = umbrella });
         Assert.False(top["projects"]![0]!["inherited"]!.GetValue<bool>());
         var onDisk = top["on_disk"]!.AsArray();
-        Assert.Contains(onDisk, item => item!["slug"]!.GetValue<string>() == "roblox-ui" && item["managed_by_skill_hub"]!.GetValue<bool>());
+        Assert.Contains(onDisk, item => item!["slug"]!.GetValue<string>() == "storefront-ui" && item["managed_by_skill_hub"]!.GetValue<bool>());
         Assert.Contains(onDisk, item => item!["slug"]!.GetValue<string>() == "hand-made" && !item["managed_by_skill_hub"]!.GetValue<bool>());
     }
 
@@ -287,18 +287,18 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         var (rpc, _) = await Initialized(engine);
         var repo = Path.Combine(_projects, "monorepo");
         Directory.CreateDirectory(Path.Combine(repo, ".git", "info"));
-        Directory.CreateDirectory(Path.Combine(repo, "game"));
+        Directory.CreateDirectory(Path.Combine(repo, "portal"));
         Directory.CreateDirectory(Path.Combine(repo, "art"));
-        await Call(rpc, "configure_project", new { path = Path.Combine(repo, "game"), skills = new[] { "roblox-ui" } });
-        await Call(rpc, "configure_project", new { path = Path.Combine(repo, "art"), skills = new[] { "blender-core" } });
+        await Call(rpc, "configure_project", new { path = Path.Combine(repo, "portal"), skills = new[] { "storefront-ui" } });
+        await Call(rpc, "configure_project", new { path = Path.Combine(repo, "art"), skills = new[] { "infra-core" } });
         var exclude = File.ReadAllText(Path.Combine(repo, ".git", "info", "exclude"));
-        Assert.Contains("/game/.claude/skills/roblox-ui/", exclude);
-        Assert.Contains("/art/.claude/skills/blender-core/", exclude);
+        Assert.Contains("/portal/.claude/skills/storefront-ui/", exclude);
+        Assert.Contains("/art/.claude/skills/infra-core/", exclude);
 
-        await Call(rpc, "configure_project", new { path = Path.Combine(repo, "game"), skills = new[] { "roblox-ui" }, mode = "remove" });
+        await Call(rpc, "configure_project", new { path = Path.Combine(repo, "portal"), skills = new[] { "storefront-ui" }, mode = "remove" });
         exclude = File.ReadAllText(Path.Combine(repo, ".git", "info", "exclude"));
-        Assert.DoesNotContain("/game/", exclude);
-        Assert.Contains("/art/.claude/skills/blender-core/", exclude);
+        Assert.DoesNotContain("/portal/", exclude);
+        Assert.Contains("/art/.claude/skills/infra-core/", exclude);
     }
 
     [Fact]

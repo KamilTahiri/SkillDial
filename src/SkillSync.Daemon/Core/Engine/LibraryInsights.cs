@@ -193,7 +193,7 @@ public static class SkillTextSignals
 
     /// <summary>
     /// Two skills are likely to fire for the same request when their trigger texts are similar, or when they belong to
-    /// the same named sub-family (for example roblox-ui-*) and are at least loosely similar.
+    /// the same named sub-family (for example react-ui-*) and are at least loosely similar.
     /// </summary>
     public const double OverlapThreshold = 0.2;
     public const double FamilyOverlapThreshold = 0.1;

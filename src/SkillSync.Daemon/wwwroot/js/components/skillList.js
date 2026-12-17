@@ -165,7 +165,8 @@ export function createLibrary(root, app) {
         button([icon('projects'), 'Add to project…'], () => addSelectionToProject(names), 'small', { disabled: none, 'data-select-project': '' })));
   }
   async function addSelectionToProject(names) {
-    const { workspaces } = await api.workspaces();
+    // One entry per project: linked directories (follows) share their project's skills.
+    const workspaces = (await api.workspaces()).workspaces.filter(project => !project.follows);
     if (!workspaces.length) { notify('Add a project first in the Projects tab.'); return; }
     const choice = select(workspaces.map(project => [project.id, project.name]), workspaces[0].id, { 'aria-label': 'Project', 'data-select-project-choice': '' });
     const feedback = h('div', { role: 'status' });
@@ -582,7 +583,7 @@ function showTagManager(app, initialTags, onUsage) {
         }, 'small danger', { 'aria-label': 'Delete #' + tag })))));
   }
   async function subscribersOf(tag) {
-    try { return (await api.workspaces()).workspaces.filter(project => (project.tags ?? []).includes(tag)); }
+    try { return (await api.workspaces()).workspaces.filter(project => !project.follows && (project.tags ?? []).includes(tag)); }
     catch { return []; }
   }
   /** Resolves 'pin' (keep the skills in the projects), true (delete and let them leave) or false (cancel). */
@@ -620,7 +621,7 @@ function showTagManager(app, initialTags, onUsage) {
 }
 
 /**
- * Scope label for a library card: "Project-only · Videogames, SkillHub" names the projects that chose the skill
+ * Scope label for a library card: "Project-only · billing-api, SkillHub" names the projects that chose the skill
  * ("Unassigned" when none has yet), and "Off" for skills that are not delivered anywhere. Global skills need no label.
  */
 export function projectScopeBadge(skill) {

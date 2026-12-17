@@ -112,27 +112,27 @@ async function fixtureServer() {
       if (route === '/context-budget') return send({ tokens: 6000, characters: 24000, always_loaded_bodies_tokens: 0, global_skills: 40,
         project_only_skills: 0, off_skills: 0, safe_tokens: 2000, limit_tokens: 4000, state: 'over',
         message: 'About 6.0k tokens of skill descriptions load into every chat.',
-        packs: [{ pack: 'acme/roblox', label: 'acme/roblox', kind: 'imported', tokens: 3000, global_skills: 2, project_only_skills: 0, off_skills: 0,
-          skills: [{ name: 'roblox-ui', title: 'Roblox UI', tokens: 1600, scope: 'global' }, { name: 'roblox-audio', title: 'Roblox Audio', tokens: 1400, scope: 'global' }] },
+        packs: [{ pack: 'acme/storefront', label: 'acme/storefront', kind: 'imported', tokens: 3000, global_skills: 2, project_only_skills: 0, off_skills: 0,
+          skills: [{ name: 'storefront-ui', title: 'Storefront UI', tokens: 1600, scope: 'global' }, { name: 'storefront-audio', title: 'Storefront Audio', tokens: 1400, scope: 'global' }] },
         { pack: 'personal', label: 'Personal skills', kind: 'personal', tokens: 1500, global_skills: 1, project_only_skills: 0, off_skills: 0,
           skills: [{ name: 'fixture', title: 'Fixture', tokens: 1500, scope: 'global' }] }] });
       if (route === '/skills/scope' && req.method === 'POST') {
         fixture.scopeRequests.push(data);
-        return send({ result: { scope: data.scope, changed: data.names ?? ['roblox-ui', 'roblox-audio'], unchanged: [], skipped: [] },
+        return send({ result: { scope: data.scope, changed: data.names ?? ['storefront-ui', 'storefront-audio'], unchanged: [], skipped: [] },
           budget: { tokens: 1500, state: 'ok' } });
       }
       if (route === '/doctor/library') return send({ score: 71, skills_checked: 3, errors: 1, warnings: 2,
         budget: { tokens: 6000, state: 'over', message: 'Too many tokens.' },
-        collisions: [{ skills: ['game-ui-ux', 'roblox-ui', 'roblox-ui-layout'], shared_terms: ['hud', 'ui'], max_similarity: 0.41, all_global: true }],
-        missing_references: [{ skill: 'roblox-ui-layout', missing: ['roblox-ui-genre-scifi'] }],
-        skills: [{ name: 'roblox-ui-layout', title: 'Roblox UI Layout', scope: 'global', pack: 'acme/roblox', score: 59,
+        collisions: [{ skills: ['portal-ui-ux', 'storefront-ui', 'storefront-ui-layout'], shared_terms: ['navbar', 'ui'], max_similarity: 0.41, all_global: true }],
+        missing_references: [{ skill: 'storefront-ui-layout', missing: ['storefront-ui-genre-scifi'] }],
+        skills: [{ name: 'storefront-ui-layout', title: 'Storefront UI Layout', scope: 'global', pack: 'acme/storefront', score: 59,
           findings: [{ code: 'description-length', severity: 'error', message: 'Description is 1042 characters.' }] }] });
       if (route === '/trigger-test' && req.method === 'POST') {
         fixture.triggerPrompts.push(data);
         return send({ prompt: data.prompt, collision: true, project_only_matches: [],
-          summary: 'Collision: roblox-ui and game-ui-ux score within 15% of each other, so the agent may load any of them.',
-          candidates: [{ name: 'roblox-ui', title: 'Roblox UI', scope: 'global', score: 4.2, relative: 1, verdict: 'tie', matched_terms: ['roblox', 'hud'] },
-            { name: 'game-ui-ux', title: 'Game UI UX', scope: 'global', score: 3.9, relative: 0.93, verdict: 'tie', matched_terms: ['hud'] }] });
+          summary: 'Collision: storefront-ui and portal-ui-ux score within 15% of each other, so the agent may load any of them.',
+          candidates: [{ name: 'storefront-ui', title: 'Storefront UI', scope: 'global', score: 4.2, relative: 1, verdict: 'tie', matched_terms: ['storefront', 'navbar'] },
+            { name: 'portal-ui-ux', title: 'Portal UI UX', scope: 'global', score: 3.9, relative: 0.93, verdict: 'tie', matched_terms: ['navbar'] }] });
       }
       if (route === '/tags') return send(['one', 'system', 'skillhub', 'meta-skill'].map(tag => ({ tag, skill_count: 1 })));
       if (route === '/providers') return send(fixture.manyProviders ? everyProvider : installed);
@@ -166,6 +166,26 @@ async function fixtureServer() {
       if (route === '/preferences/onboarding') { fixture.onboarded = data.enabled; return send({ enabled: data.enabled }); }
       if (route === '/workspaces' && req.method === 'GET') return send({ workspaces: fixture.workspaces,
         targets: ['claude', 'codex', 'gemini'].map(id => ({ id, label: id + ' folder' })) });
+      if (route === '/workspaces' && req.method === 'POST' && data.follows) {
+        // + Add directory: a linked folder that carries a copy of its project's selection (WorkspaceService.AddDirectoryAsync).
+        const project = fixture.workspaces.find(item => item.id === data.follows);
+        const linked = { ...project, id: 'ws2', follows: project.id, path: data.path, umbrella: data.umbrella, children: data.umbrella ? ['inventory'] : null,
+          file_count: 6, git_repo: false, issues: [], moved_from: undefined, folder_state: 'ok', exists: true };
+        fixture.workspaces.push(linked);
+        fixture.directoryAdded = data;
+        return send(linked);
+      }
+      if (route === '/workspaces/ws2/detach' && req.method === 'POST') {
+        const linked = fixture.workspaces.find(item => item.id === 'ws2');
+        Object.assign(linked, { follows: undefined, name: linked.path.split('/').at(-1) });
+        fixture.detached = 'ws2';
+        return send(linked);
+      }
+      if (route === '/workspaces/ws2' && req.method === 'DELETE') {
+        fixture.removedDirectory = url.searchParams.get('directory');
+        fixture.workspaces = fixture.workspaces.filter(item => item.id !== 'ws2');
+        return send({ kept: [] });
+      }
       if (route === '/workspaces' && req.method === 'POST') {
         const created = { id: 'ws1', name: data.name ?? data.path.split('/').at(-1), path: data.path, exists: true, skills: [],
           targets: ['claude', 'codex'], file_count: 0, last_synced_at: null, issues: [], missing_skills: [],
@@ -185,7 +205,7 @@ async function fixtureServer() {
         const delivered = Object.keys(by).sort();
         Object.assign(current, { skills: data.skills, targets: data.targets, file_count: delivered.length * data.targets.length, tags, exclude, delivered, delivered_by: by,
           last_synced_at: '2026-11-15T10:00:00Z', keep_local: data.keep_local, also_global: delivered.filter(name => name === 'fixture'),
-          umbrella: data.umbrella === true, children: data.umbrella ? ['obby', 'tycoon'] : null });
+          umbrella: data.umbrella === true, children: data.umbrella ? ['billing', 'inventory'] : null });
         fixture.workspaceUpdate = data;
         return send(current);
       }
@@ -854,26 +874,26 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await size(480, 600, 1);
       await wait('innerHeight === 600');
       await click('#context-budget-meter');
-      await wait('document.querySelector("dialog[open] .budget-pack[data-pack=\'acme/roblox\'] [data-pack-action=project]")');
+      await wait('document.querySelector("dialog[open] .budget-pack[data-pack=\'acme/storefront\'] [data-pack-action=project]")');
       assert.match(await evaluate('document.querySelector("dialog[open] .budget-summary").textContent'), /6\.0k tokens in every chat/);
-      await click('dialog[open] .budget-pack[data-pack="acme/roblox"] [data-pack-action=project]');
+      await click('dialog[open] .budget-pack[data-pack="acme/storefront"] [data-pack-action=project]');
       await until(() => fixture.scopeRequests.length === 1, 'Pack scope was not sent');
-      assert.deepEqual(fixture.scopeRequests[0], { scope: 'project', source: 'acme/roblox' });
+      assert.deepEqual(fixture.scopeRequests[0], { scope: 'project', source: 'acme/storefront' });
       await evaluate('document.querySelector("dialog[open]").close()');
       await wait('!document.querySelector("dialog[open]")');
       await click('#library-audit');
       await wait('document.querySelector("dialog[open] .audit-score")');
       const audit = await evaluate('document.querySelector("dialog[open]").textContent');
       assert.match(audit, /71\/100/);
-      assert.match(audit, /game-ui-ux[\s\S]*roblox-ui-layout/);
-      assert.match(audit, /refers to roblox-ui-genre-scifi/);
+      assert.match(audit, /portal-ui-ux[\s\S]*storefront-ui-layout/);
+      assert.match(audit, /refers to storefront-ui-genre-scifi/);
       await evaluate('document.querySelector("dialog[open]").close()');
       await wait('!document.querySelector("dialog[open]")');
       await click('#trigger-tester');
       await wait('document.querySelector("dialog[open] input[type=search]")');
-      await evaluate('const prompt = document.querySelector("dialog[open] input[type=search]"); prompt.value = "Make a Roblox HUD"; prompt.dispatchEvent(new Event("input"));');
+      await evaluate('const prompt = document.querySelector("dialog[open] input[type=search]"); prompt.value = "Make a Storefront navbar"; prompt.dispatchEvent(new Event("input"));');
       await wait('document.querySelectorAll("dialog[open] .trigger-results li[data-verdict=tie]").length === 2', 'Trigger tester did not show the tie');
-      assert.equal(fixture.triggerPrompts.at(-1).prompt, 'Make a Roblox HUD');
+      assert.equal(fixture.triggerPrompts.at(-1).prompt, 'Make a Storefront navbar');
       assert.match(await evaluate('document.querySelector("dialog[open] .trigger-summary").textContent'), /Collision/);
       // A dialog hands focus back to its opener only when focus was lost with it: its "close" event runs after close()
       // returns, and must not take focus from a control that was focused in between (here the library row that opened it).
@@ -921,11 +941,11 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         return { border: row.borderTopStyle, gap: getComputedStyle(document.querySelector("#library-screen .results")).rowGap, filled: row.backgroundColor !== "rgba(0, 0, 0, 0)" }; })()`),
         { border: 'solid', gap: '8px', filled: true });
       assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => [
-        list.projectScopeBadge({ scope: "project", projects: ["Videogames", "SkillHub"] }).textContent,
+        list.projectScopeBadge({ scope: "project", projects: ["Clientwork", "SkillHub"] }).textContent,
         list.projectScopeBadge({ scope: "project" }).textContent,
         list.projectScopeBadge({ scope: "off" }).textContent,
         list.projectScopeBadge({ scope: "global", projects: ["SkillHub"] })])`),
-        ['Project-only · Videogames, SkillHub', 'Project-only · Unassigned', 'Off', null]);
+        ['Project-only · Clientwork, SkillHub', 'Project-only · Unassigned', 'Off', null]);
       await click('[data-control="category-template"]');
       await wait('document.querySelector("[data-template-note]")', 'the Built-in & Templates note is missing');
       assert.match(await evaluate('document.querySelector("[data-template-note]").textContent'), /starter blueprints.*not synced/);
@@ -1009,7 +1029,19 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await click('.workspace-foot .primary');
       await until(() => fixture.workspaceUpdate?.umbrella === true, 'Umbrella mode was not sent');
       await wait('document.querySelectorAll("[data-umbrella-children] .chip").length === 2', 'umbrella children were not listed');
-      assert.match(await evaluate('document.querySelector("[data-umbrella-children]").textContent'), /2 subfolders receive the skills.*obby.*tycoon/);
+      assert.match(await evaluate('document.querySelector("[data-umbrella-children]").textContent'), /2 subfolders receive the skills.*billing.*inventory/);
+      // Directories sit at the top, beside Auto-sync tags, folded to one bar; umbrella subfolders stay folded behind one line.
+      assert.equal(await evaluate('!!(document.querySelector("[data-directories]").compareDocumentPosition(document.querySelector("[data-active-group]")) & Node.DOCUMENT_POSITION_FOLLOWING)'), true,
+        'Directories come before the skills list');
+      assert.equal(await evaluate('!!document.querySelector(".workspace-head [data-directories] [data-add-directory]")'), true, '+ Add directory is on the bar');
+      assert.equal(await evaluate('document.querySelector("[data-directories-toggle]").getAttribute("aria-expanded")'), 'false');
+      assert.equal(await evaluate('document.querySelector("[data-directories] .directories-alerts").textContent'), '', 'no stray counts on a healthy bar');
+      assert.equal(await evaluate('document.querySelector("[data-directories] .directories-body").hidden'), true, 'the panel starts folded');
+      assert.match(await evaluate('document.querySelector("[data-directories-toggle]").textContent'), /Folder\s*Umbrella · 2 subfolders/);
+      await click('[data-directories-toggle]');
+      await wait('!document.querySelector("[data-directories] .directories-body").hidden && document.querySelector("[data-directories-toggle]").getAttribute("aria-expanded") === "true"');
+      assert.equal(await evaluate('document.querySelector("details[data-umbrella-children]").open'), false, 'umbrella subfolders stay folded');
+      assert.equal(await evaluate('document.querySelector("[data-umbrella-children] .chip").checkVisibility()'), false);
       assert.match(await evaluate('document.querySelector(".workspace-tab small").textContent'), /umbrella, 2 folders/);
       // Add by tag / source lives in the + Add skills dialog: one click selects every managed skill with a tag (or from a source).
       await click('[data-open-add-skills]');
@@ -1103,6 +1135,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await click('[data-route="projects"]');
       await wait('document.querySelector("[data-folder-missing=missing] [data-relocate]")', 'Folder missing notice did not appear');
       assert.match(await evaluate('document.querySelector(".workspace-tab small").textContent'), /folder missing/);
+      assert.match(await evaluate('document.querySelector("[data-directories-alert=missing]")?.textContent ?? ""'), /Folder missing/, 'the folded bar shows the alert');
       await click('[data-relocate]');
       await wait('document.querySelector("dialog[open][data-relocate-dialog] [data-relocate-path]")');
       assert.equal(await evaluate('document.querySelector("[data-relocate-apply]").disabled'), true, 'Relocate waits for a check');
@@ -1114,6 +1147,47 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelector("[data-moved-from]") && !document.querySelector("[data-folder-missing]")', 'the move note did not replace the missing notice');
       await click('[data-dismiss-move]');
       await wait('!document.querySelector("[data-moved-from]")', 'Dismiss did not hide the move note');
+
+      // + Add directory: a second folder of the same project, listed under it (never as its own project) with its own umbrella switch.
+      const addDirectory = async path => {
+        await click('[data-add-directory]');
+        await wait('document.querySelector("dialog[open][data-add-directory-dialog] [data-add-directory-path]")', 'the Add directory dialog did not open');
+        await evaluate(`(() => { const box = document.querySelector("[data-add-directory-path]"); box.value = ${JSON.stringify(path)}; box.dispatchEvent(new Event("input")); })()`);
+        await click('[data-add-directory-umbrella]');
+        await click('[data-add-directory-apply]');
+        await wait('document.querySelectorAll("[data-directories] [data-directory]").length === 2', 'the linked directory was not listed');
+      };
+      await addDirectory('D:/Projects/Portals');
+      assert.deepEqual(fixture.directoryAdded, { path: 'D:/Projects/Portals', follows: 'ws1', umbrella: true });
+      assert.equal(await evaluate('document.querySelectorAll(".workspace-tab").length'), 1, 'a linked directory is not a project of its own');
+      assert.match(await evaluate('document.querySelector(".workspace-tab small").textContent'), /2 directories/);
+      assert.match(await evaluate('document.querySelector("[data-directory-count]").textContent'), /2 directories/);
+      assert.match(await evaluate('document.querySelector("[data-directories-toggle]").textContent'), /Directories \(2\)\s*demo-app, Portals/);
+      assert.equal(await evaluate('document.querySelector("[data-directory=ws2] [data-umbrella-for=ws2]").checked'), true);
+      assert.match(await evaluate('document.querySelector("[data-directory=ws2] [data-umbrella-children]").textContent'), /1 subfolder receives the skills/);
+      // Remove project names every directory; Cancel keeps everything.
+      await click('[data-remove-project]');
+      await wait('document.querySelector("dialog[open]")?.textContent.includes("all 2 of its directories")', 'Remove project did not warn about every directory');
+      assert.match(await evaluate('[...document.querySelectorAll("dialog[open] button")].at(-1).textContent'), /Remove project and 2 directories/);
+      await textButton('Cancel');
+      await wait('!document.querySelector("dialog[open]")');
+      // Detach sits in a small menu, not on the row.
+      assert.equal(await evaluate('document.querySelector("[data-detach-directory=ws2]").checkVisibility()'), false, 'Detach is hidden until the menu opens');
+      // Remove directory removes only that folder (directory=true) and says the other directory keeps the skills.
+      await click('[data-remove-directory=ws2]');
+      await wait('document.querySelector("dialog[open]")?.textContent.includes("1 other directory keeps the skills")', 'Remove directory did not explain its scope');
+      await evaluate('[...document.querySelectorAll("dialog[open] button")].at(-1).click()');
+      await until(() => fixture.removedDirectory === 'true', 'Remove directory was not sent for one folder');
+      await wait('document.querySelectorAll("[data-directories] [data-directory]").length === 1 && document.querySelector("[data-directories-toggle] strong").textContent === "Folder"');
+      await addDirectory('D:/Projects/Portals');
+      await click('[data-directory-menu=ws2]');
+      await wait('document.querySelector("[data-detach-directory=ws2]").checkVisibility()', 'the directory menu did not open');
+      await click('[data-detach-directory=ws2]');
+      await wait('document.querySelector("dialog[open]")?.textContent.includes("becomes its own project")');
+      await textButton('Detach');
+      await until(() => fixture.detached === 'ws2', 'Detach was not sent');
+      await wait('document.querySelectorAll(".workspace-tab").length === 2', 'the detached folder did not become its own project');
+      fixture.workspaces = fixture.workspaces.filter(item => item.id !== 'ws2');
 
       // Relative times are English whatever the system locale is.
       await send('Emulation.setLocaleOverride', { locale: 'de-DE' });

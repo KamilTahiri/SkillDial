@@ -4,7 +4,7 @@ using SkillSync.Daemon.Watchers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
-/// <summary>A folder that groups several projects (e.g. <c>Roblox Games\</c>), where one SkillHub project can serve all of them.</summary>
+/// <summary>A folder that groups several projects (e.g. <c>client-projects\</c>), where one SkillHub project can serve all of them.</summary>
 public sealed record UmbrellaHint(string Path, IReadOnlyList<string> Projects, IReadOnlyList<string> SeparateGitRepos, string Advice);
 
 public sealed record ProjectLocation(UmbrellaHint? Umbrella, IReadOnlyList<string> Warnings);
@@ -176,6 +176,9 @@ public sealed partial class WorkspaceService
         })
         {
             if (candidates.Count == 1) return candidates[0];
+            // Linked directories share their project's name: one project, so answer with its primary directory.
+            var projects = candidates.Select(project => project.Follows ?? project.Id).Distinct(StringComparer.Ordinal).ToList();
+            if (projects.Count == 1) return all.FirstOrDefault(project => project.Id == projects[0]) ?? candidates[0];
             if (candidates.Count > 1)
                 throw new ArgumentException($"Several projects are named '{text}': " + string.Join(", ", candidates.Select(project => project.Path)) + ". Pass the project's path instead.");
         }

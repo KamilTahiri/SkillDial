@@ -165,7 +165,7 @@ export async function showLibraryAudit(app) {
 }
 
 export function showTriggerTester(app, initial = '') {
-  const prompt = h('input', { class: 'input', type: 'search', value: initial, placeholder: 'Make a Roblox HUD', 'aria-label': 'Sample prompt', autofocus: true });
+  const prompt = h('input', { class: 'input', type: 'search', value: initial, placeholder: 'Add an HTTP endpoint', 'aria-label': 'Sample prompt', autofocus: true });
   const projects = h('input', { type: 'checkbox' });
   const results = h('div', { class: 'stack', role: 'status', 'aria-live': 'polite' });
   let timer;

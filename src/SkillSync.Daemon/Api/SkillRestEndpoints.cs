@@ -141,8 +141,13 @@ public static class SkillRestEndpoints
             })
         }, WebJsonOptions);
         });
+        // With follows: + Add directory, a linked folder that shares that project's skills, tags and exclusions.
         api.MapPost("/workspaces", async (WorkspaceCreateRequest request, WorkspaceService workspaces, CancellationToken ct) =>
-            Results.Json(await workspaces.RegisterAsync(request.Path, request.Name, ct).ConfigureAwait(false), WebJsonOptions));
+            Results.Json(request.Follows is { Length: > 0 } project
+                ? await workspaces.AddDirectoryAsync(project, request.Path, request.Umbrella, ct).ConfigureAwait(false)
+                : await workspaces.RegisterAsync(request.Path, request.Name, ct).ConfigureAwait(false), WebJsonOptions));
+        api.MapPost("/workspaces/{id}/detach", async (string id, WorkspaceService workspaces, CancellationToken ct) =>
+            Results.Json(await workspaces.DetachAsync(id, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPut("/workspaces/{id}", async (string id, WorkspaceUpdateRequest request, WorkspaceService workspaces, CancellationToken ct) =>
             Results.Json(await workspaces.UpdateAsync(id, request.Skills, request.Targets, request.Name, ct, request.KeepLocal, request.Umbrella,
                 request.Tags, request.Exclude).ConfigureAwait(false), WebJsonOptions));
@@ -153,9 +158,10 @@ public static class SkillRestEndpoints
         api.MapPost("/workspaces/{id}/dismiss-move", async (string id, WorkspaceService workspaces, CancellationToken ct) =>
             Results.Json(await workspaces.DismissMoveNoticeAsync(id, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPost("/workspaces/{id}/sync", async (string id, WorkspaceService workspaces, CancellationToken ct) =>
-            Results.Json(await workspaces.SyncAsync(id, ct).ConfigureAwait(false), WebJsonOptions));
-        api.MapDelete("/workspaces/{id}", async (string id, bool? remove_files, WorkspaceService workspaces, CancellationToken ct) =>
-            Results.Json(new { kept = await workspaces.RemoveAsync(id, remove_files ?? false, ct).ConfigureAwait(false) }, WebJsonOptions));
+            Results.Json(await workspaces.SyncProjectAsync(id, ct).ConfigureAwait(false), WebJsonOptions));
+        // Removes the whole project (every directory) unless directory=true removes only this folder.
+        api.MapDelete("/workspaces/{id}", async (string id, bool? remove_files, bool? directory, WorkspaceService workspaces, CancellationToken ct) =>
+            Results.Json(new { kept = await workspaces.RemoveAsync(id, remove_files ?? false, ct, wholeProject: directory != true).ConfigureAwait(false) }, WebJsonOptions));
 
         // Skill packs (.skillpack.zip): export one, several or all personal skills; import after a review.
         api.MapPost("/skillpacks/export", (SkillPackExportRequest request, SkillPackService packs) =>
@@ -790,7 +796,7 @@ public sealed record SkillAppearanceRequest(string Key, string? Icon, string? Im
 public sealed record ClientConfigurationRequest(string Action);
 public sealed record ConflictRecoveryRequest(string Id, string Revision);
 public sealed record FolderOpenRequest(string Path);
-public sealed record WorkspaceCreateRequest(string Path, string? Name);
+public sealed record WorkspaceCreateRequest(string Path, string? Name, string? Follows = null, bool? Umbrella = null);
 public sealed record WorkspaceUpdateRequest(IReadOnlyList<string>? Skills, IReadOnlyList<string>? Targets, string? Name,
     [property: System.Text.Json.Serialization.JsonPropertyName("keep_local")] bool? KeepLocal = null, bool? Umbrella = null,
     IReadOnlyList<string>? Tags = null, IReadOnlyList<string>? Exclude = null);

@@ -203,27 +203,27 @@ public sealed class ProviderRegistryTests : IDisposable
     {
         var discovery = new ProviderDiscoveryService(_root);
         await using var engine = new SyncEngine(discovery);
-        await engine.CreateSkillAsync(Skill("game-rules"), "test");
-        await engine.SetScopeAsync(["game-rules"], CanonicalSkillModel.ScopeProject, "test");
+        await engine.CreateSkillAsync(Skill("portal-rules"), "test");
+        await engine.SetScopeAsync(["portal-rules"], CanonicalSkillModel.ScopeProject, "test");
         using var workspaces = new WorkspaceService(engine, discovery);
-        var umbrella = Path.Combine(_root, "projects", "games");
-        Directory.CreateDirectory(Path.Combine(umbrella, "obby"));
+        var umbrella = Path.Combine(_root, "projects", "portals");
+        Directory.CreateDirectory(Path.Combine(umbrella, "billing"));
         var registered = await workspaces.RegisterAsync(umbrella, null);
-        await workspaces.UpdateAsync(registered.Id, ["game-rules"], ["claude", "codex", "gemini"], null, umbrella: true);
+        await workspaces.UpdateAsync(registered.Id, ["portal-rules"], ["claude", "codex", "gemini"], null, umbrella: true);
 
-        var rule = Path.Combine(umbrella, "obby", ".cursor", "rules", "game-rules.mdc");
+        var rule = Path.Combine(umbrella, "billing", ".cursor", "rules", "portal-rules.mdc");
         Directory.CreateDirectory(Path.GetDirectoryName(rule)!);
         await File.WriteAllTextAsync(rule, "rule from 1.x\n");
         var file = Path.Combine(workspaces.Root, registered.Id + ".json");
         var json = JsonNode.Parse(await File.ReadAllTextAsync(file))!;
         json["targets"] = new JsonArray("claude", "codex", "gemini", "cursor");
-        json["owned"]!["obby/.cursor/rules/game-rules.mdc"] = ContentHasher.ComputeRawFileHash("rule from 1.x\n");
+        json["owned"]!["billing/.cursor/rules/portal-rules.mdc"] = ContentHasher.ComputeRawFileHash("rule from 1.x\n");
         await File.WriteAllTextAsync(file, json.ToJsonString());
 
         Assert.Equal(1, await workspaces.RetireRemovedTargetsAsync());
         Assert.False(File.Exists(rule));
         Assert.DoesNotContain(workspaces.Read(registered.Id).Owned.Keys, WorkspaceTargets.IsRetiredPath);
-        Assert.True(File.Exists(Path.Combine(umbrella, "obby", ".claude", "skills", "game-rules", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(umbrella, "billing", ".claude", "skills", "portal-rules", "SKILL.md")));
     }
 
     public void Dispose()

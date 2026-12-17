@@ -17,7 +17,7 @@ Built natively for Windows 11 · .NET 8 + WebView2 · local-first: no account, n
 - **Shows your always-loaded token budget.** Every globally installed skill puts its description into *every* conversation. SkillHub measures that cost per skill and pack (its own bootstrap skill included), warns before your AI agents start shortening or dropping descriptions, and moves niche packs to Project-only in one click.
 - **Tests triggers and finds collisions.** Type a prompt into **Test triggers** and see which skills would load, ranked, with the words that matched. **Run Library Audit** runs Skill Doctor on every skill: descriptions that compete for the same prompts, missing companion skills, over-long descriptions. Fix the overlap before your agent picks the wrong skill.
 - **Scopes skills without duplicates.** Each skill is Global, Project-only or Off. Projects and umbrella folders get their own skill sets. Each skill is written once, at the highest scope that needs it, so no tool lists it twice.
-- **Keeps projects in step with tags.** Subscribe a project to a tag such as `#gamedev`: every skill with that tag syncs there, including ones you tag later, and untagging withdraws them. Moved or renamed a project folder? SkillHub follows it on the same drive; for another drive, **Relocate folder…** keeps its skills and settings.
+- **Keeps projects in step with tags.** Subscribe a project to a tag such as `#backend`: every skill with that tag syncs there, including ones you tag later, and untagging withdraws them. Need the same set in several places? **+ Add directory** links more folders (umbrellas included) to one project. Moved or renamed a project folder? SkillHub follows it on the same drive; for another drive, **Relocate folder…** keeps its skills and settings.
 - **Reviews community skills before install.** Explore searches skills.sh and GitHub and flags scripts *before* anything is written.
 - **Syncs both ways safely.** Edit a skill in SkillHub or in any tool's folder; the others follow. SkillHub never overwrites a copy you edited: it becomes a side-by-side review.
 - **Works from chat.** A local MCP server (14 tools, about 3k tokens) lets your assistant search, preview, import, create and place skills.
@@ -61,7 +61,7 @@ dotnet publish src/SkillSync.Daemon -c Release -o out
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/inspect.png" alt="Inspect-only first launch"><br><b>Inspect-only first launch</b>: your existing skills, their token cost, duplicates, and what Enable sync will do.</td>
-<td width="50%"><img src="docs/screenshots/projects.png" alt="Projects"><br><b>Projects</b>: per-repository and umbrella skill sets, Auto-sync tags, never duplicating a Global skill.</td>
+<td width="50%"><img src="docs/screenshots/projects.png" alt="Projects"><br><b>Projects</b>: per-repository and umbrella skill sets, linked directories, Auto-sync tags, never duplicating a Global skill.</td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/explore.png" alt="Explore preview"><br><b>Explore</b>: skills.sh and GitHub in one search, with a script review before import.</td>

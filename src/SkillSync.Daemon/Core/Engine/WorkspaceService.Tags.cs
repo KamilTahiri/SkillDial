@@ -88,7 +88,8 @@ public sealed partial class WorkspaceService
         if (newTag is not null && newTag != oldTag) await EditSubscriptionsAsync(subscribed.Select(record => record.Id), add: newTag, remove: null, ct).ConfigureAwait(false);
         var mutation = await _engine.ChangeTagAsync(oldTag, newTag, ct).ConfigureAwait(false);
         if (newTag != oldTag) await EditSubscriptionsAsync(subscribed.Select(record => record.Id), add: null, remove: oldTag, ct).ConfigureAwait(false);
-        var projects = subscribed.Select(record => record.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        // Linked directories share their project's name: each project is named once.
+        var projects = subscribed.Select(record => record.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         if (mutation.UndoId is { } id)
             lock (_tagUndoLock) _lastTagChange = (id, oldTag, newTag, subscribed.Select(record => record.Id).ToList());
         return new TagChangeResult(mutation.UpdatedSkills, mutation.UndoId, projects);
@@ -110,11 +111,12 @@ public sealed partial class WorkspaceService
         return updated;
     }
 
-    /// <summary>Projects subscribed to a tag, for "deleting #gamedev stops auto-sync in …" warnings.</summary>
+    /// <summary>Projects subscribed to a tag, for "deleting #backend stops auto-sync in …" warnings.</summary>
     public IReadOnlyList<WorkspaceStatus> SubscribersOf(string tag)
     {
         var normalized = SyncEngine.NormalizeTag(tag);
-        return ReadAll().Where(record => record.Tags.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+        // One entry per project: linked directories hold a copy of the primary's tags.
+        return ReadAll().Where(record => record.Tags.Contains(normalized, StringComparer.OrdinalIgnoreCase) && PrimaryIdOf(record) == record.Id)
             .OrderBy(record => record.Name, StringComparer.OrdinalIgnoreCase).Select(Status).ToList();
     }
 

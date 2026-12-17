@@ -194,7 +194,7 @@ public static class McpToolDefinitions
               },
               {
                 "name": "inspect_projects",
-                "description": "Without arguments: lists projects with their skills, targets, umbrella children and also_global (Global skills served from global folders). With path or project: what reaches the AI tools in that folder (skills incl. inherited from an umbrella, files on disk, Git root, projects_below, umbrella hints). Use project when you work outside its folder, then load its skills with get_skill.",
+                "description": "Without arguments: lists projects with their skills, targets, directories, umbrella children and also_global (Global skills served from global folders). With path or project: what reaches the AI tools in that folder (skills incl. inherited from an umbrella, files on disk, Git root, projects_below, umbrella hints). Use project when you work outside its folder, then load its skills with get_skill.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {
@@ -206,7 +206,7 @@ public static class McpToolDefinitions
               },
               {
                 "name": "configure_project",
-                "description": "Registers a project folder if needed and chooses its skills, written into the project's AI folders (kept out of Git by default). Select skills by names, tags and/or sources. Tags are followed by default: skills that get the tag later arrive too. umbrella: true writes into each direct subfolder instead (for a folder of separate repositories).",
+                "description": "Registers a project folder if needed and chooses its skills, written into the project's AI folders (kept out of Git by default). Select skills by names, tags and/or sources. Tags are followed by default: skills that get the tag later arrive too. umbrella: true writes into each direct subfolder instead (for a folder of separate repositories). join_project adds path as another directory of a project: same skills, tags and exclusions, its own folder settings.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {
@@ -215,6 +215,7 @@ public static class McpToolDefinitions
                     "tags": { "type": "array", "items": { "type": "string" } },
                     "tag_mode": { "type": "string", "enum": ["follow", "once"], "description": "follow (default): subscribe to the tags. once: add today's matches only. With sources, tags are always once." },
                     "previous_path": { "type": "string", "description": "The project's old folder when it moved to another drive or was copied: relocates the project to path, keeping its settings." },
+                    "join_project": { "type": "string", "description": "Project id, name or folder that path joins as a linked directory." },
                     "sources": { "type": "array", "items": { "type": "string" } },
                     "mode": { "type": "string", "enum": ["add", "remove", "replace"], "description": "Default add." },
                     "make_project_only": { "type": "boolean", "description": "Also move the selected skills to Project-only scope." },

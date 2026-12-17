@@ -41,13 +41,14 @@ try {
   await delay(1000);
   await shot('library');
 
-  // 3. Projects: a project that hand-picks skills and follows #testing (Auto-sync tags), plus an umbrella folder.
+  // 3. Projects: a project with two linked directories that hand-picks skills and follows #testing, plus an umbrella project.
   await evaluate(`(async () => {
     const { api } = await import('/js/api.js');
     await api.batchTags(['playwright-e2e', 'react-testing'], ['testing'], []);
     const web = await api.addWorkspace(${JSON.stringify(join(home, 'Projects', 'acme-web'))}, 'acme-web');
     await api.updateWorkspace(web.id, { skills: ['terraform-plan', 'pdf-forms'], tags: ['testing'], targets: ['claude', 'codex', 'gemini'] });
-    const studio = await api.addWorkspace(${JSON.stringify(join(home, 'Projects', 'game-studio'))}, 'game-studio');
+    await api.addDirectory(web.id, ${JSON.stringify(join(home, 'Projects', 'acme-api'))}, false);
+    const studio = await api.addWorkspace(${JSON.stringify(join(home, 'Projects', 'agency-work'))}, 'agency-work');
     await api.updateWorkspace(studio.id, { skills: ['incident-runbook'], targets: ['claude', 'codex'], umbrella: true });
     return web.id;
   })()`);
@@ -56,6 +57,9 @@ try {
   await evaluate('[...document.querySelectorAll("#projects-screen .workspace-tab")].find(b => b.textContent.includes("acme-web")).click()');
   await until('document.querySelectorAll("#projects-screen .workspace-card").length >= 3', 'project cards');
   await until('document.querySelector("#projects-screen [data-followed-tag=testing]")', 'auto-sync chip');
+  await until('document.querySelectorAll("#projects-screen [data-directory]").length === 2', 'two directories');
+  await evaluate('document.querySelector("#projects-screen [data-directories-toggle]").click()');
+  await until('!document.querySelector("#projects-screen [data-directories] .directories-body").hidden', 'Directories open');
   await delay(800);
   await shot('projects');
 

@@ -44,12 +44,12 @@ public sealed class ProjectTagSelectionTests : IDisposable
     private async Task<SyncEngine> LibraryAsync()
     {
         var engine = new SyncEngine(new ProviderDiscoveryService(_root));
-        await engine.CreateSkillAsync(Skill("blender-core", ["blender", "3d"], "acme/blender"), "test");
-        await engine.CreateSkillAsync(Skill("blender-sculpt", ["blender"], "acme/blender"), "test");
-        await engine.CreateSkillAsync(Skill("mesh-tools", ["3d"], "other/meshes"), "test");
-        await engine.CreateSkillAsync(Skill("roblox-ui", ["roblox"], "acme/roblox"), "test");
+        await engine.CreateSkillAsync(Skill("infra-core", ["infra", "ops"], "acme/infra"), "test");
+        await engine.CreateSkillAsync(Skill("infra-monitoring", ["infra"], "acme/infra"), "test");
+        await engine.CreateSkillAsync(Skill("metrics-tools", ["ops"], "other/metrics"), "test");
+        await engine.CreateSkillAsync(Skill("storefront-ui", ["storefront"], "acme/storefront"), "test");
         await engine.CreateSkillAsync(Skill("chat-handoff", []), "test");
-        await engine.CreateSkillAsync(Skill("game-feel", ["gamedev"]), "test");
+        await engine.CreateSkillAsync(Skill("portal-feel", ["backend"]), "test");
         return engine;
     }
 
@@ -77,42 +77,42 @@ public sealed class ProjectTagSelectionTests : IDisposable
         await using var engine = await LibraryAsync();
         await TestSkillScopes.AllProjectOnlyAsync(engine);
         var rpc = await Initialized(engine);
-        var project = Path.Combine(_projects, "game");
+        var project = Path.Combine(_projects, "portal");
         Directory.CreateDirectory(project);
 
         // One call, two tags: every skill carrying either tag.
-        var first = await Call(rpc, "configure_project", new { path = project, tags = new[] { "blender", "roblox" } });
-        Assert.Equal(["blender-core", "blender-sculpt", "roblox-ui"], Strings(first["project"]!["skills"]));
-        Assert.Equal(2, first["matched"]!["tag:blender"]!.GetValue<int>());
-        Assert.Equal(1, first["matched"]!["tag:roblox"]!.GetValue<int>());
-        Assert.Equal(["blender-core", "blender-sculpt", "roblox-ui"], Strings(first["added"]));
+        var first = await Call(rpc, "configure_project", new { path = project, tags = new[] { "infra", "storefront" } });
+        Assert.Equal(["infra-core", "infra-monitoring", "storefront-ui"], Strings(first["project"]!["skills"]));
+        Assert.Equal(2, first["matched"]!["tag:infra"]!.GetValue<int>());
+        Assert.Equal(1, first["matched"]!["tag:storefront"]!.GetValue<int>());
+        Assert.Equal(["infra-core", "infra-monitoring", "storefront-ui"], Strings(first["added"]));
         Assert.Empty(first["removed"]!.AsArray());
-        Assert.True(File.Exists(Path.Combine(project, ".claude", "skills", "blender-sculpt", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(project, ".claude", "skills", "infra-monitoring", "SKILL.md")));
 
         // Detach by tag: only that tag's skills leave, files included.
-        var removed = await Call(rpc, "configure_project", new { path = project, tags = new[] { "blender" }, mode = "remove" });
-        Assert.Equal(["roblox-ui"], Strings(removed["project"]!["skills"]));
-        Assert.Equal(["blender-core", "blender-sculpt"], Strings(removed["removed"]));
-        Assert.False(File.Exists(Path.Combine(project, ".claude", "skills", "blender-sculpt", "SKILL.md")));
+        var removed = await Call(rpc, "configure_project", new { path = project, tags = new[] { "infra" }, mode = "remove" });
+        Assert.Equal(["storefront-ui"], Strings(removed["project"]!["skills"]));
+        Assert.Equal(["infra-core", "infra-monitoring"], Strings(removed["removed"]));
+        Assert.False(File.Exists(Path.Combine(project, ".claude", "skills", "infra-monitoring", "SKILL.md")));
 
         // Sources work the same way; untagged skills in the project are reported passively.
         var personal = await Call(rpc, "configure_project", new { path = project, sources = new[] { "personal" } });
-        Assert.Equal(["chat-handoff", "game-feel", "roblox-ui"], Strings(personal["project"]!["skills"]));
+        Assert.Equal(["chat-handoff", "portal-feel", "storefront-ui"], Strings(personal["project"]!["skills"]));
         Assert.Equal(["chat-handoff"], Strings(personal["untagged_in_project"]));
 
         // Tags plus sources keep only skills matching both.
-        var narrow = await Call(rpc, "configure_project", new { path = project, tags = new[] { "3d" }, sources = new[] { "acme/blender" }, mode = "replace" });
-        Assert.Equal(["blender-core"], Strings(narrow["project"]!["skills"]));
-        Assert.Equal(["blender-core"], Strings(narrow["selected"]));
+        var narrow = await Call(rpc, "configure_project", new { path = project, tags = new[] { "ops" }, sources = new[] { "acme/infra" }, mode = "replace" });
+        Assert.Equal(["infra-core"], Strings(narrow["project"]!["skills"]));
+        Assert.Equal(["infra-core"], Strings(narrow["selected"]));
         Assert.Null(narrow["untagged_in_project"]);
 
         // 2.0 dropped the single tag/source spellings: the schema rejects them instead of guessing.
-        await Call(rpc, "configure_project", new { path = project, tag = "3d" }, expectError: true);
-        var plural = await Call(rpc, "configure_project", new { path = project, tags = new[] { "3d" } });
-        Assert.Equal(["blender-core", "mesh-tools"], Strings(plural["project"]!["skills"]));
+        await Call(rpc, "configure_project", new { path = project, tag = "ops" }, expectError: true);
+        var plural = await Call(rpc, "configure_project", new { path = project, tags = new[] { "ops" } });
+        Assert.Equal(["infra-core", "metrics-tools"], Strings(plural["project"]!["skills"]));
 
         // A typo never silently does nothing.
-        var error = await Call(rpc, "configure_project", new { path = project, tags = new[] { "blendr" } }, expectError: true);
+        var error = await Call(rpc, "configure_project", new { path = project, tags = new[] { "infrx" } }, expectError: true);
         Assert.Contains("list_tags", error.GetValue<string>());
     }
 
@@ -122,11 +122,11 @@ public sealed class ProjectTagSelectionTests : IDisposable
         await using var engine = await LibraryAsync();
         var rpc = await Initialized(engine);
 
-        var scope = await Call(rpc, "set_skill_delivery", new { scope = "project", sources = new[] { "acme/blender", "acme/roblox" } });
-        Assert.Equal(["blender-core", "blender-sculpt", "roblox-ui"], Strings(scope["scope"]!["changed"]));
+        var scope = await Call(rpc, "set_skill_delivery", new { scope = "project", sources = new[] { "acme/infra", "acme/storefront" } });
+        Assert.Equal(["infra-core", "infra-monitoring", "storefront-ui"], Strings(scope["scope"]!["changed"]));
 
-        var created = await Call(rpc, "configure_project", new { path = Path.Combine(_projects, "art"), create_folder = true, tags = new[] { "3d", "gamedev" } });
-        Assert.Equal(["blender-core", "game-feel", "mesh-tools"], Strings(created["project"]!["skills"]));
+        var created = await Call(rpc, "configure_project", new { path = Path.Combine(_projects, "art"), create_folder = true, tags = new[] { "ops", "backend" } });
+        Assert.Equal(["infra-core", "metrics-tools", "portal-feel"], Strings(created["project"]!["skills"]));
     }
 
     [Fact]
@@ -172,8 +172,8 @@ public sealed class ProjectTagSelectionTests : IDisposable
     [Fact]
     public void ImportResultsFlagUntaggedSkills()
     {
-        Assert.Null(McpJsonRpcHandler.UntaggedImportHint([Skill("tagged", ["blender"])]));
-        var hint = McpJsonRpcHandler.UntaggedImportHint([Skill("tagged", ["blender"]), Skill("bare", [])]);
+        Assert.Null(McpJsonRpcHandler.UntaggedImportHint([Skill("tagged", ["infra"])]));
+        var hint = McpJsonRpcHandler.UntaggedImportHint([Skill("tagged", ["infra"]), Skill("bare", [])]);
         Assert.NotNull(hint);
         Assert.Equal(["bare"], hint.Value.Skills);
         Assert.Contains("manage_tags", hint.Value.Hint);

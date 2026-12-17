@@ -1,6 +1,6 @@
 // Runs the live UI checks against the INSTALLED SkillHub on a hidden desktop, beside the user's own running SkillHub.
 //
-//   node tests/live/run-hidden.mjs [path to SkillHub.exe] [-- verify-live-ui.mjs verify-live-dom.mjs]
+//   node tests/live/run-hidden.mjs [path to SkillHub.exe] [-- verify-live-ui.mjs verify-live-dom.mjs verify-live-directories.mjs]
 //
 // The app starts through ghostrun with --home <temp folder> (its own ~/.skillhub, AI tool folders, WebView2 profile,
 // single-instance lock and MCP pipe) and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<free port>.
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const dash = process.argv.indexOf('--');
 const positional = dash < 0 ? process.argv.slice(2) : process.argv.slice(2, dash);
-const scripts = dash < 0 ? ['verify-live-ui.mjs', 'verify-live-dom.mjs'] : process.argv.slice(dash + 1);
+const scripts = dash < 0 ? ['verify-live-ui.mjs', 'verify-live-dom.mjs', 'verify-live-directories.mjs'] : process.argv.slice(dash + 1);
 const exe = resolve(positional[0] ?? join(process.env.LOCALAPPDATA ?? '', 'SkillHub', 'SkillHub.exe'));
 if (!existsSync(exe)) { console.error(`SkillHub.exe not found: ${exe}`); process.exit(2); }
 

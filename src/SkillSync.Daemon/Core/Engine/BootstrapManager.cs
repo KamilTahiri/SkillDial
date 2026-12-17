@@ -18,7 +18,7 @@ public static class BootstrapManager
         {
             Name = SyncEngine.BootstrapSkillName,
             Title = "SkillHub Bootstrap Protocol",
-            Version = "2.0.1",
+            Version = "2.2.0",
             SourceCategory = "system",
             OriginProvider = "SkillHub System",
             Description = "Rules for SkillHub MCP tools: creating, editing, tagging, importing, scoping or deleting skills, project skill sets and library audits.",
@@ -53,8 +53,8 @@ public static class BootstrapManager
                 7. A `needs_confirmation` result lists scripts: show them, and only after a yes call again with the returned `revision` and `confirm_scripts: true`.
 
                 ## Scope and projects
-                8. Global skills load into every chat. Niche packs (a game engine, a 3D tool, one client's stack) belong in Project-only (`set_skill_delivery` with `scope: "project"`), attached per repository with `configure_project` (tags are followed by default, so skills tagged later arrive too; `tag_mode: "once"` copies today's matches). When `audit` reports a budget `warning` or `over`, suggest this once.
-                9. When the workspace matches a Project-only pack the project lacks (for example `.luau` for Roblox, `.blend` or `bpy` for Blender), offer once to attach it.
+                8. Global skills load into every chat. Niche packs (a framework, a cloud provider, one client's stack) belong in Project-only (`set_skill_delivery` with `scope: "project"`), attached per repository with `configure_project` (tags are followed by default, so skills tagged later arrive too; `tag_mode: "once"` copies today's matches). When `audit` reports a budget `warning` or `over`, suggest this once.
+                9. When the workspace matches a Project-only pack the project lacks (for example `*.tf` files for an infrastructure pack, `.proto` files for a gRPC pack), offer once to attach it.
                 10. Working outside a project folder and the user names a project: `inspect_projects` with `project`, then `get_skill` for the skills you need.
                 11. A folder that groups separate Git repositories: suggest `umbrella: true`, because IDE tools may stop at each `.git` boundary.
 

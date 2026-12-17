@@ -78,28 +78,28 @@ public sealed class ReleaseEightTests : IDisposable
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         await engine.CreateSkillAsync(new CanonicalSkillModel
         {
-            Name = "roblox-ui", Title = "Roblox UI", Description = "Roblox HUD layouts. Use when building Roblox UI.", InstructionsMarkdown = "Body."
+            Name = "storefront-ui", Title = "Storefront UI", Description = "Storefront navbar layouts. Use when building Storefront UI.", InstructionsMarkdown = "Body."
         }, "test");
         await TestSkillScopes.AllProjectOnlyAsync(engine);
-        var umbrella = Path.Combine(_projects, "Roblox Games");
-        var obby = Path.Combine(umbrella, "obby");
-        var tycoon = Path.Combine(umbrella, "tycoon");
-        Directory.CreateDirectory(Path.Combine(obby, ".git", "info"));
-        Directory.CreateDirectory(Path.Combine(tycoon, ".git", "info"));
+        var umbrella = Path.Combine(_projects, "Storefront Portals");
+        var billing = Path.Combine(umbrella, "billing");
+        var inventory = Path.Combine(umbrella, "inventory");
+        Directory.CreateDirectory(Path.Combine(billing, ".git", "info"));
+        Directory.CreateDirectory(Path.Combine(inventory, ".git", "info"));
         foreach (var ignored in new[] { ".vs", ".git", "node_modules", ".idea" }) Directory.CreateDirectory(Path.Combine(umbrella, ignored));
 
         var rpc = new McpJsonRpcHandler(engine, null, engine.Discovery);
         await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""");
-        var created = await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "roblox-ui" }, umbrella = true });
+        var created = await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "storefront-ui" }, umbrella = true });
         Assert.True(created["project"]!["umbrella"]!.GetValue<bool>());
-        Assert.Equal(["obby", "tycoon"], Strings(created["project"]!["children"]));
+        Assert.Equal(["billing", "inventory"], Strings(created["project"]!["children"]));
 
-        foreach (var child in new[] { obby, tycoon })
+        foreach (var child in new[] { billing, inventory })
         {
-            Assert.True(File.Exists(Path.Combine(child, ".claude", "skills", "roblox-ui", "SKILL.md")));
-            Assert.True(File.Exists(Path.Combine(child, ".agents", "skills", "roblox-ui", "SKILL.md")));
+            Assert.True(File.Exists(Path.Combine(child, ".claude", "skills", "storefront-ui", "SKILL.md")));
+            Assert.True(File.Exists(Path.Combine(child, ".agents", "skills", "storefront-ui", "SKILL.md")));
             var exclude = File.ReadAllText(Path.Combine(child, ".git", "info", "exclude"));
-            Assert.Contains("/.claude/skills/roblox-ui/", exclude);
+            Assert.Contains("/.claude/skills/storefront-ui/", exclude);
             Assert.DoesNotContain(Path.GetFileName(child) + "/.claude", exclude);
         }
         // Zero files in the umbrella root or in hidden/tooling folders.
@@ -110,24 +110,24 @@ public sealed class ReleaseEightTests : IDisposable
         // inspect_project_skills shows the umbrella and its children, and a child sees its skills without a .git boundary warning.
         var inspected = await Call(rpc, "inspect_projects", new { path = umbrella });
         Assert.True(inspected["projects"]![0]!["umbrella"]!.GetValue<bool>());
-        Assert.Equal(["obby", "tycoon"], Strings(inspected["projects"]![0]!["children"]));
-        var inside = await Call(rpc, "inspect_projects", new { path = obby });
+        Assert.Equal(["billing", "inventory"], Strings(inspected["projects"]![0]!["children"]));
+        var inside = await Call(rpc, "inspect_projects", new { path = billing });
         Assert.DoesNotContain(Strings(inside["warnings"]), warning => warning.Contains(".git boundary"));
-        Assert.Contains(inside["on_disk"]!.AsArray(), item => item!["slug"]!.GetValue<string>() == "roblox-ui" && item["managed_by_skill_hub"]!.GetValue<bool>());
+        Assert.Contains(inside["on_disk"]!.AsArray(), item => item!["slug"]!.GetValue<string>() == "storefront-ui" && item["managed_by_skill_hub"]!.GetValue<bool>());
 
         // A new subfolder gets the skills from the folder watcher, without a manual sync.
-        var racer = Path.Combine(umbrella, "racer");
-        Directory.CreateDirectory(racer);
-        var deployed = Path.Combine(racer, ".claude", "skills", "roblox-ui", "SKILL.md");
+        var webPortal = Path.Combine(umbrella, "web-portal");
+        Directory.CreateDirectory(webPortal);
+        var deployed = Path.Combine(webPortal, ".claude", "skills", "storefront-ui", "SKILL.md");
         for (var waited = 0; waited < 15000 && !File.Exists(deployed); waited += 100) await Task.Delay(100);
         Assert.True(File.Exists(deployed), "the watcher did not deploy into the new subfolder");
 
         // Back to a single folder: the children's copies and exclude blocks go, the root gets one copy.
         var single = await Call(rpc, "configure_project", new { path = umbrella, skills = Array.Empty<string>(), umbrella = false });
         Assert.False(single["project"]!["umbrella"]!.GetValue<bool>());
-        Assert.False(Directory.Exists(Path.Combine(obby, ".claude", "skills", "roblox-ui")));
-        Assert.DoesNotContain("roblox-ui", File.ReadAllText(Path.Combine(obby, ".git", "info", "exclude")));
-        Assert.True(File.Exists(Path.Combine(umbrella, ".claude", "skills", "roblox-ui", "SKILL.md")));
+        Assert.False(Directory.Exists(Path.Combine(billing, ".claude", "skills", "storefront-ui")));
+        Assert.DoesNotContain("storefront-ui", File.ReadAllText(Path.Combine(billing, ".git", "info", "exclude")));
+        Assert.True(File.Exists(Path.Combine(umbrella, ".claude", "skills", "storefront-ui", "SKILL.md")));
     }
 
     /// <summary>
@@ -139,25 +139,25 @@ public sealed class ReleaseEightTests : IDisposable
     public async Task UpdateSkillReturnsOnlyAfterEveryUmbrellaSubfolderHasTheNewCopy()
     {
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
-        foreach (var name in new[] { "roblox-ui", "roblox-luau", "roblox-development" })
+        foreach (var name in new[] { "storefront-ui", "storefront-typescript", "storefront-development" })
             await engine.CreateSkillAsync(new CanonicalSkillModel
             {
-                Name = name, Title = CanonicalSkillModel.HumanizeSlug(name), Description = "Roblox notes. Use when building Roblox games.", InstructionsMarkdown = "Body."
+                Name = name, Title = CanonicalSkillModel.HumanizeSlug(name), Description = "Storefront notes. Use when building Storefront portals.", InstructionsMarkdown = "Body."
             }, "test");
         await TestSkillScopes.AllProjectOnlyAsync(engine);
-        var umbrella = Path.Combine(_projects, "Games");
-        var children = Enumerable.Range(1, 10).Select(index => $"Game {index:00}").Append("Zombie Night").ToArray();
+        var umbrella = Path.Combine(_projects, "Portals");
+        var children = Enumerable.Range(1, 10).Select(index => $"Portal {index:00}").Append("Web Console").ToArray();
         foreach (var child in children) Directory.CreateDirectory(Path.Combine(umbrella, child));
-        Directory.CreateDirectory(Path.Combine(umbrella, "Zombie Night", ".git", "info"));
+        Directory.CreateDirectory(Path.Combine(umbrella, "Web Console", ".git", "info"));
 
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
         var rpc = new McpJsonRpcHandler(engine, null, engine.Discovery, workspaces);
         await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""");
-        await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "roblox-ui", "roblox-luau", "roblox-development" }, umbrella = true });
+        await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "storefront-ui", "storefront-typescript", "storefront-development" }, umbrella = true });
 
         var updated = await Call(rpc, "save_skill", new
         {
-            name = "roblox-development", expected_hash = ContentHasher.ComputeContentHash(engine.GetSkill("roblox-development")!),
+            name = "storefront-development", expected_hash = ContentHasher.ComputeContentHash(engine.GetSkill("storefront-development")!),
             files = new Dictionary<string, string> { ["references/asset-workflow.md"] = "# Assets\n\nLesson one.\n" }
         });
 
@@ -165,27 +165,27 @@ public sealed class ReleaseEightTests : IDisposable
         foreach (var child in children)
             foreach (var tool in new[] { ".claude", ".agents", ".gemini" })
             {
-                var copy = Path.Combine(umbrella, child, tool, "skills", "roblox-development", "references", "asset-workflow.md");
+                var copy = Path.Combine(umbrella, child, tool, "skills", "storefront-development", "references", "asset-workflow.md");
                 Assert.True(File.Exists(copy), $"{child}/{tool} has no copy yet");
                 Assert.Contains("Lesson one.", File.ReadAllText(copy));
             }
         var project = Assert.Single(updated["projects_updated"]!.AsArray())!;
-        Assert.Equal("Games", project["name"]!.GetValue<string>());
+        Assert.Equal("Portals", project["name"]!.GetValue<string>());
         Assert.Equal(children.Length, project["folders"]!.GetValue<int>());
         Assert.Equal(0, project["issues"]!.GetValue<int>());
-        Assert.Contains("/.claude/skills/roblox-development/", File.ReadAllText(Path.Combine(umbrella, "Zombie Night", ".git", "info", "exclude")));
+        Assert.Contains("/.claude/skills/storefront-development/", File.ReadAllText(Path.Combine(umbrella, "Web Console", ".git", "info", "exclude")));
 
         // In the live app writing the global copies can outlast the debounce, so the background pass starts during the
         // call. The tool still waits for it and still reports the project.
         workspaces.ChangeDebounce = TimeSpan.Zero;
         var early = await Call(rpc, "save_skill", new
         {
-            name = "roblox-development", expected_hash = updated["content_hash"]!.GetValue<string>(),
+            name = "storefront-development", expected_hash = updated["content_hash"]!.GetValue<string>(),
             files = new Dictionary<string, string> { ["references/asset-workflow.md"] = "# Assets\n\nSecond lesson.\n" }
         });
-        Assert.Equal("Games", Assert.Single(early["projects_updated"]!.AsArray())!["name"]!.GetValue<string>());
+        Assert.Equal("Portals", Assert.Single(early["projects_updated"]!.AsArray())!["name"]!.GetValue<string>());
         foreach (var child in children)
-            Assert.Contains("Second lesson.", File.ReadAllText(Path.Combine(umbrella, child, ".claude", "skills", "roblox-development", "references", "asset-workflow.md")));
+            Assert.Contains("Second lesson.", File.ReadAllText(Path.Combine(umbrella, child, ".claude", "skills", "storefront-development", "references", "asset-workflow.md")));
 
         // A skill that no project uses reports no project.
         await engine.CreateSkillAsync(new CanonicalSkillModel
@@ -206,13 +206,13 @@ public sealed class ReleaseEightTests : IDisposable
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         await engine.CreateSkillAsync(new CanonicalSkillModel
         {
-            Name = "roblox-luau", Title = "Roblox Luau", Description = "Luau notes. Use when scripting Roblox.", InstructionsMarkdown = "Body."
+            Name = "storefront-typescript", Title = "Storefront Typescript", Description = "Typescript notes. Use when scripting Storefront.", InstructionsMarkdown = "Body."
         }, "test");
         await TestSkillScopes.AllProjectOnlyAsync(engine);
-        var umbrella = Path.Combine(_projects, "Games");
-        var children = Enumerable.Range(1, 8).Select(index => $"Game {index:00}").ToArray();
+        var umbrella = Path.Combine(_projects, "Portals");
+        var children = Enumerable.Range(1, 8).Select(index => $"Portal {index:00}").ToArray();
         foreach (var child in children) Directory.CreateDirectory(Path.Combine(umbrella, child, "src"));
-        var current = Path.Combine(umbrella, "Game 08", "src");
+        var current = Path.Combine(umbrella, "Portal 08", "src");
 
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
         var rpc = new McpJsonRpcHandler(engine, null, engine.Discovery, workspaces);
@@ -227,22 +227,22 @@ public sealed class ReleaseEightTests : IDisposable
         Assert.Equal(current, session.ClientFolder);
         await Send(new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-06-18" } });
         await Send(new { jsonrpc = "2.0", method = "notifications/initialized" });
-        await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "roblox-luau" }, umbrella = true });
+        await Call(rpc, "configure_project", new { path = umbrella, skills = new[] { "storefront-typescript" }, umbrella = true });
 
         var result = await Send(new
         {
             jsonrpc = "2.0", id = 2, method = "tools/call",
-            @params = new { name = "save_skill", arguments = new { name = "roblox-luau", instructions_markdown = "Updated body.", expected_hash = ContentHasher.ComputeContentHash(engine.GetSkill("roblox-luau")!) } }
+            @params = new { name = "save_skill", arguments = new { name = "storefront-typescript", instructions_markdown = "Updated body.", expected_hash = ContentHasher.ComputeContentHash(engine.GetSkill("storefront-typescript")!) } }
         });
         var payload = JsonNode.Parse(result["result"]!["content"]![0]!["text"]!.GetValue<string>())!;
         var project = Assert.Single(payload["projects_updated"]!.AsArray())!;
-        Assert.Equal("Game 08", project["written_first"]!.GetValue<string>());
+        Assert.Equal("Portal 08", project["written_first"]!.GetValue<string>());
 
-        DateTime Written(string child) => File.GetLastWriteTimeUtc(Path.Combine(umbrella, child, ".claude", "skills", "roblox-luau", "SKILL.md"));
+        DateTime Written(string child) => File.GetLastWriteTimeUtc(Path.Combine(umbrella, child, ".claude", "skills", "storefront-typescript", "SKILL.md"));
         foreach (var child in children)
         {
-            Assert.Contains("Updated body.", File.ReadAllText(Path.Combine(umbrella, child, ".claude", "skills", "roblox-luau", "SKILL.md")));
-            if (child != "Game 08") Assert.True(Written("Game 08") <= Written(child), $"Game 08 was written after {child}");
+            Assert.Contains("Updated body.", File.ReadAllText(Path.Combine(umbrella, child, ".claude", "skills", "storefront-typescript", "SKILL.md")));
+            if (child != "Portal 08") Assert.True(Written("Portal 08") <= Written(child), $"Portal 08 was written after {child}");
         }
 
         // A folder outside every project, or an invalid one, changes nothing.
@@ -256,7 +256,7 @@ public sealed class ReleaseEightTests : IDisposable
     [Fact]
     public void UmbrellaChildrenSkipHiddenSystemAndToolingFolders()
     {
-        var folder = Path.Combine(_projects, "games");
+        var folder = Path.Combine(_projects, "portals");
         foreach (var name in new[] { "alpha", "Beta", ".git", ".vs", "node_modules", "bin", "obj", "$RECYCLE.BIN" }) Directory.CreateDirectory(Path.Combine(folder, name));
         var hidden = Directory.CreateDirectory(Path.Combine(folder, "secret"));
         hidden.Attributes |= FileAttributes.Hidden;

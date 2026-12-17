@@ -115,7 +115,7 @@ export function showIconPicker(app, skill) {
   const feedback = h('div', { role: 'status', class: 'icon-picker-feedback' });
   const grid = h('div', { class: 'icon-picker-grid', role: 'group', 'aria-label': 'Built-in icons' });
   const noMatch = h('p', { class: 'muted icon-picker-empty', hidden: true }, 'No icon matches. Try another word.');
-  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter icons (e.g. code, game, data)', 'aria-label': 'Filter icons',
+  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter icons (e.g. code, data, cloud)', 'aria-label': 'Filter icons',
     'data-control': 'icon-filter', oninput: () => {
       const query = filter.value.trim().toLowerCase();
       let shown = 0;

@@ -33,7 +33,7 @@ public sealed class UmbrellaCleanupBenchmarkTests(ITestOutputHelper output) : ID
         foreach (var name in names) await engine.CreateSkillAsync(Skill(name), "test");
         await engine.SetScopeAsync(names, CanonicalSkillModel.ScopeProject, "test");
         var workspaces = new WorkspaceService(engine, discovery);
-        var umbrella = Path.Combine(_root, "projects", "games");
+        var umbrella = Path.Combine(_root, "projects", "portals");
         for (var child = 0; child < children; child++) Directory.CreateDirectory(Path.Combine(umbrella, $"child-{child:00}"));
         var registered = await workspaces.RegisterAsync(umbrella, null);
         await workspaces.UpdateAsync(registered.Id, names, ["claude", "codex", "gemini"], null, umbrella: true);

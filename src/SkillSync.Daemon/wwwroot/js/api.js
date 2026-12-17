@@ -91,6 +91,10 @@ export const api = {
   relocate: (id, path) => request('/workspaces/' + encode(id) + '/relocate', { method: 'POST', data: { path } }),
   dismissMove: id => request('/workspaces/' + encode(id) + '/dismiss-move', { method: 'POST' }),
   removeWorkspace: (id, removeFiles) => request('/workspaces/' + encode(id) + '?remove_files=' + Boolean(removeFiles), { method: 'DELETE' }),
+  // Linked directories (2.2): another folder of the same project, sharing its skills, tags and exclusions.
+  addDirectory: (projectId, path, umbrella) => request('/workspaces', { method: 'POST', data: { path, follows: projectId, umbrella: Boolean(umbrella) } }),
+  detachDirectory: id => request('/workspaces/' + encode(id) + '/detach', { method: 'POST' }),
+  removeDirectory: id => request('/workspaces/' + encode(id) + '?remove_files=true&directory=true', { method: 'DELETE' }),
   contextBudget: signal => request('/context-budget', { signal }),
   setScope: ({ scope, names, tag, source }) => request('/skills/scope', { method: 'POST', data: { scope, names, tag, source } }),
   libraryDoctor: signal => request('/doctor/library', { signal }),

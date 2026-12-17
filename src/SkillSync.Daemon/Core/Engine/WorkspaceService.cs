@@ -72,6 +72,12 @@ public sealed class WorkspaceRecord
     /// <summary>The path before SkillHub last followed or relocated the folder, shown once as a notice.</summary>
     [JsonPropertyName("moved_from")] public string? MovedFrom { get; set; }
     [JsonPropertyName("moved_at")] public DateTimeOffset? MovedAt { get; set; }
+    /// <summary>
+    /// Linked directory (2.2): the id of the project this folder belongs to. The record keeps its own folder, owned hashes,
+    /// umbrella flag and exclude blocks, and holds a copy of the project's skills, tags, exclusions, targets and name, so a
+    /// build that ignores this field (or a missing primary) still delivers the same skills. Null for a project's primary folder.
+    /// </summary>
+    [JsonPropertyName("follows")] public string? Follows { get; set; }
     [JsonPropertyName("created_at")] public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     [JsonPropertyName("last_synced_at")] public DateTimeOffset? LastSyncedAt { get; set; }
 }
@@ -108,7 +114,9 @@ public sealed record WorkspaceStatus(
     [property: JsonPropertyName("folder_state")] string FolderState = "ok",
     [property: JsonPropertyName("moved_from")] string? MovedFrom = null,
     [property: JsonPropertyName("moved_at")] DateTimeOffset? MovedAt = null,
-    [property: JsonPropertyName("moved_to")] string? MovedTo = null);
+    [property: JsonPropertyName("moved_to")] string? MovedTo = null,
+    // Linked directory (2.2): the primary record of the project this folder belongs to; null for a primary or standalone project.
+    [property: JsonPropertyName("follows")] string? Follows = null);
 
 /// <summary>
 /// Another project that writes into the same folder: the umbrella above a project registered in one of its subfolders, or
@@ -347,7 +355,7 @@ public sealed partial class WorkspaceService : IDisposable
         return synced;
     }
 
-    /// <summary>Project names per chosen skill key (library name or catalog id), for "Project-only · Videogames, SkillHub" labels.</summary>
+    /// <summary>Project names per chosen skill key (library name or catalog id), for "Project-only · billing-api, SkillHub" labels.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> ProjectNamesBySkill() =>
         ReadAll().SelectMany(record => EffectiveSkills(record).Select(skill => (Skill: skill, record.Name)))
             .GroupBy(item => item.Skill, StringComparer.OrdinalIgnoreCase)
@@ -385,9 +393,11 @@ public sealed partial class WorkspaceService : IDisposable
         IReadOnlyList<string>? followTags = null)
     {
         var existing = FindByPath(path) ?? await RegisterAsync(path, null, ct).ConfigureAwait(false);
-        var current = existing.Skills.ToList();
-        var currentTags = (existing.Tags ?? []).ToList();
-        var exclude = (existing.Exclude ?? []).ToList();
+        // A linked directory shares its project's selection: start from the primary's (its copy can only lag behind).
+        var selection = Read(existing.Follows ?? existing.Id);
+        var current = selection.Skills.ToList();
+        var currentTags = selection.Tags.ToList();
+        var exclude = selection.Exclude.ToList();
         var follow = followTags ?? [];
         List<string> chosen, tags;
         switch ((mode ?? "add").Trim().ToLowerInvariant())
@@ -437,6 +447,12 @@ public sealed partial class WorkspaceService : IDisposable
         finally { _gate.Release(); }
     }
 
+    /// <summary>
+    /// Changes a project. Skills, tags, exclusions, targets and the name are the project's selection: for a project with linked
+    /// directories they are written to every directory and each one is projected. Keep local and umbrella belong to the folder
+    /// <paramref name="id"/> names. Every directory is projected inside this one gate pass (never through <see cref="SyncAsync(string, CancellationToken)"/>,
+    /// which takes the gate again and would deadlock).
+    /// </summary>
     public async Task<WorkspaceStatus> UpdateAsync(string id, IReadOnlyList<string>? skills, IReadOnlyList<string>? targets, string? name,
         CancellationToken ct = default, bool? keepLocal = null, bool? umbrella = null,
         IReadOnlyList<string>? tags = null, IReadOnlyList<string>? exclude = null)
@@ -444,26 +460,40 @@ public sealed partial class WorkspaceService : IDisposable
         _engine.EnsureWritable();
         // Validated before the gate: an invalid or reserved tag must not leave a half-updated project.
         var nextTags = tags is null ? null : NormalizeTags(tags);
+        var nextTargets = targets is null ? null
+            : ProviderRegistry.ResolveRequested(targets, "project target").Known.Where(WorkspaceTargets.All.Contains).ToList();
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var record = Read(id);
-            var childrenBefore = ChildProjects(record);
-            if (skills is not null) record.Skills = NormalizeKeys(skills);
-            if (nextTags is not null) record.Tags = nextTags;
-            if (exclude is not null) record.Exclude = NormalizeKeys(exclude);
-            // A hand-picked skill is never excluded.
-            record.Exclude = record.Exclude.Where(key => !record.Skills.Contains(key, StringComparer.OrdinalIgnoreCase)).ToList();
-            if (targets is not null)
+            var members = GroupOf(record);
+            var primary = members[0];
+            if (umbrella is not null && (record.Umbrella == true) != umbrella.Value)
             {
-                record.Targets = ProviderRegistry.ResolveRequested(targets, "project target").Known.Where(WorkspaceTargets.All.Contains).ToList();
+                var before = record.Umbrella;
+                record.Umbrella = umbrella.Value ? true : null;
+                var conflict = SameGroupConflict(members);
+                record.Umbrella = before;
+                if (conflict is not null) throw new ArgumentException(conflict);
             }
-            if (!string.IsNullOrWhiteSpace(name)) record.Name = name.Trim();
+            var childrenBefore = members.ToDictionary(member => member.Id, ChildProjects, StringComparer.Ordinal);
+            var selectionChanged = skills is not null || nextTags is not null || exclude is not null || nextTargets is not null || !string.IsNullOrWhiteSpace(name);
+            if (skills is not null) primary.Skills = NormalizeKeys(skills);
+            if (nextTags is not null) primary.Tags = nextTags;
+            if (exclude is not null) primary.Exclude = NormalizeKeys(exclude);
+            // A hand-picked skill is never excluded.
+            primary.Exclude = primary.Exclude.Where(key => !primary.Skills.Contains(key, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (nextTargets is not null) primary.Targets = nextTargets;
+            if (!string.IsNullOrWhiteSpace(name)) primary.Name = name.Trim();
+            foreach (var member in members.Skip(1)) CopySelection(primary, member);
             if (keepLocal is not null) record.KeepLocal = keepLocal;
             var watchChanged = umbrella is not null && (record.Umbrella == true) != umbrella.Value;
             if (umbrella is not null) record.Umbrella = umbrella.Value ? true : null;
-            await ProjectAsync(record, ct).ConfigureAwait(false);
-            await ReprojectChildrenAsync(record, ct, childrenBefore).ConfigureAwait(false);
+            foreach (var member in members.Where(member => selectionChanged || member.Id == record.Id))
+            {
+                await ProjectAsync(member, ct).ConfigureAwait(false);
+                await ReprojectChildrenAsync(member, ct, childrenBefore[member.Id]).ConfigureAwait(false);
+            }
             if (watchChanged) RefreshUmbrellaWatchers();
             return Status(record);
         }
@@ -560,36 +590,61 @@ public sealed partial class WorkspaceService : IDisposable
         finally { _gate.Release(); }
     }
 
-    /// <summary>Forgets a workspace. With <paramref name="removeFiles"/>, SkillHub first deletes the unedited files it wrote.</summary>
-    public async Task<IReadOnlyList<WorkspaceIssue>> RemoveAsync(string id, bool removeFiles, CancellationToken ct = default)
+    /// <summary>
+    /// Forgets one directory (<paramref name="wholeProject"/> false) or every directory of its project. With
+    /// <paramref name="removeFiles"/>, SkillHub first deletes the unedited files it wrote there. Removing a project's primary
+    /// directory promotes its oldest linked directory, which keeps the project's name, skills and tags.
+    /// </summary>
+    public async Task<IReadOnlyList<WorkspaceIssue>> RemoveAsync(string id, bool removeFiles, CancellationToken ct = default, bool wholeProject = false)
     {
         _engine.EnsureWritable();
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var record = Read(id);
+            var members = GroupOf(record);
             var kept = new List<WorkspaceIssue>();
-            if (removeFiles && Directory.Exists(record.Path))
+            if (wholeProject)
             {
-                record.Skills.Clear();
-                record.Tags.Clear();
-                await ProjectAsync(record, ct).ConfigureAwait(false);
-                kept.AddRange(_issues.GetValueOrDefault(record.Id) ?? []);
+                // Linked directories first, so a crash midway never leaves them without their primary for long.
+                foreach (var member in members.AsEnumerable().Reverse())
+                    kept.AddRange(await RemoveOneAsync(member, removeFiles, ct).ConfigureAwait(false));
             }
-            if (Directory.Exists(record.Path))
+            else
             {
-                foreach (var folder in ExcludeFolders(record, OwnedChildren(record)))
-                {
-                    try { GitExclude.Write(folder, [], ExcludeOwner(record, folder)); }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { kept.Add(new(".git/info/exclude", error.Message)); }
-                }
+                kept.AddRange(await RemoveOneAsync(record, removeFiles, ct).ConfigureAwait(false));
+                // The primary's record is gone first: a crash before the promotion leaves linked directories that still hold
+                // the selection, and RepairGroupsAsync promotes one at the next start.
+                if (members[0].Id == record.Id && members.Count > 1) await PromoteAsync(members.Skip(1).ToList()).ConfigureAwait(false);
             }
-            File.Delete(RecordPath(record.Id));
-            _issues.Remove(record.Id);
             RefreshUmbrellaWatchers();
             return kept;
         }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>Withdraws one record's files (optionally), clears its exclude blocks and deletes the record. Caller holds the gate.</summary>
+    private async Task<List<WorkspaceIssue>> RemoveOneAsync(WorkspaceRecord record, bool removeFiles, CancellationToken ct)
+    {
+        var kept = new List<WorkspaceIssue>();
+        if (removeFiles && Directory.Exists(record.Path))
+        {
+            record.Skills.Clear();
+            record.Tags.Clear();
+            await ProjectAsync(record, ct).ConfigureAwait(false);
+            kept.AddRange(_issues.GetValueOrDefault(record.Id) ?? []);
+        }
+        if (Directory.Exists(record.Path))
+        {
+            foreach (var folder in ExcludeFolders(record, OwnedChildren(record)))
+            {
+                try { GitExclude.Write(folder, [], ExcludeOwner(record, folder)); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { kept.Add(new(".git/info/exclude", error.Message)); }
+            }
+        }
+        File.Delete(RecordPath(record.Id));
+        _issues.Remove(record.Id);
+        return kept;
     }
 
     /// <summary>Every file the workspace should contain, keyed by project-relative path with forward slashes.</summary>
@@ -662,6 +717,7 @@ public sealed partial class WorkspaceService : IDisposable
         }
         var desired = ExpandUmbrella(record, DesiredFiles(record, missing, issues), focus);
         foreach (var slug in missing) issues.Add(new(slug, "This skill is no longer in your library."));
+        AddSameGroupNotes(record, issues);
         if (record.Umbrella == true && UmbrellaChildren(record.Path).Count == 0)
             issues.Add(new(record.Path, "This umbrella folder has no subfolders yet. New subfolders get the skills automatically."));
         var previousChildren = OwnedChildren(record);
@@ -968,7 +1024,7 @@ public sealed partial class WorkspaceService : IDisposable
             git, alsoGlobal, off, umbrella, children, shared.Count > 0 ? shared : null, ServedByUmbrella(record),
             record.Tags, record.Exclude, delivered,
             via.ToDictionary(item => item.Key, item => (IReadOnlyList<string>)item.Value, StringComparer.OrdinalIgnoreCase),
-            state, record.MovedFrom, record.MovedAt, movedTo);
+            state, record.MovedFrom, record.MovedAt, movedTo, PrimaryIdOf(record) is var root && root != record.Id ? root : null);
     }
 
     private string RecordPath(string id)

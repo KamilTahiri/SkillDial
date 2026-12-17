@@ -17,16 +17,16 @@ Open PowerShell (not as administrator) and keep it open. Each step has a box to 
 | # | Do | Expect |
 |---|----|--------|
 | 1 | `powershell -ExecutionPolicy Bypass -File C:\Users\Public\SkillHubColdTest\ColdTest.ps1 -Step Seed` | "Seeded 6 demo skills" |
-| 2 | In **Edge**, open the release page `https://github.com/KamilTahiri/SkillHub/releases/tag/v2.1.0` and download `SkillHub-Setup.exe` | Edge may say the file is not commonly downloaded: choose *Keep* (note the exact wording) |
+| 2 | In **Edge**, open the release page `https://github.com/KamilTahiri/SkillHub/releases/tag/v2.2.0` and download `SkillHub-Setup.exe` | Edge may say the file is not commonly downloaded: choose *Keep* (note the exact wording) |
 | 3 | `... ColdTest.ps1 -Step Verify` | SHA-256 matches; Mark of the Web present; Authenticode `NotSigned` (expected until signing) |
 | 4 | Double-click the setup in Downloads | **SmartScreen**: "Windows protected your PC" → *More info* → *Run anyway*. Note the publisher shown (*Unknown publisher*). No UAC prompt (per-user install) |
 | 5 | Finish setup with *Open SkillHub* ticked | Window opens. If WebView2 is missing, setup says so instead |
 | 6 | First screen | **Inspect-only** sheet: the demo skills, their token cost and the two different `react-testing` copies; nothing written yet |
-| 7 | `... ColdTest.ps1 -Step Status` | Apps & features `SkillHub 2.1.0`; skill library `none (Inspect-only writes nothing)`; no MCP entries |
+| 7 | `... ColdTest.ps1 -Step Status` | Apps & features `SkillHub 2.2.0`; skill library `none (Inspect-only writes nothing)`; no MCP entries |
 | 8 | Click **Enable sync** | Library fills; note how the two `react-testing` copies are presented |
 | 9 | Turn on **Start with Windows** and **Connect** Claude Code (Settings / Connections) | Both show as on |
 | 10 | `... ColdTest.ps1 -Step Status` | Sign-in entry set; MCP Claude Code `registered`; 1+ running process |
-| 11 | Leave SkillHub **running** (tray), then Settings → Apps → Installed apps → **SkillHub** → Uninstall | Listed as plain `SkillHub` (no "version 2.1.0"); uninstall finishes without a "close the app" prompt |
+| 11 | Leave SkillHub **running** (tray), then Settings → Apps → Installed apps → **SkillHub** → Uninstall | Listed as plain `SkillHub` (no "version 2.2.0"); uninstall finishes without a "close the app" prompt |
 | 12 | `... ColdTest.ps1 -Step Check` | All `[ok]`: process stopped, files and Apps entry gone, sign-in entry gone, no SkillHub MCP entry, `example-server` and your skills kept → "Uninstall is clean." |
 
 Write down anything that surprised you (wording, waits, missing explanations): that is the first-impression list.
