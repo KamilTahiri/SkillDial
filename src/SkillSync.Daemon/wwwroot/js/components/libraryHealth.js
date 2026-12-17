@@ -69,7 +69,7 @@ export async function showBudget(app) {
       h('span', {}, data.global_skills + ' global · ' + data.project_only_skills + ' Project-only · ' + data.off_skills + ' Off'),
       h('p', {}, data.message),
       h('small', { class: 'muted' }, 'Comfortable below ' + formatTokens(data.safe_tokens) + '; above ' + formatTokens(data.limit_tokens) +
-        ' Claude Code starts listing skills by name only, so their descriptions stop triggering.'));
+        ' many AI agents shorten or drop skill descriptions, so skills stop triggering reliably.'));
     const bulk = h('div', { class: 'actions budget-bulk' },
       h('span', { class: 'muted' }, 'Selected skills:'),
       ...Object.entries(SCOPES).map(([scope, label]) => button(label, event => busy(event.currentTarget, async () => {

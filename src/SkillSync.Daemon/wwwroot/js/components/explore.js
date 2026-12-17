@@ -372,13 +372,17 @@ export function createExplore(root, app) {
           row.querySelector('.files-badge')?.replaceWith(previewBadge(skill, cached));
           if (cached.description) row.querySelector('.result-description').replaceChildren(cached.description);
         }
-        const pick = !skill.is_installed && skill.repo !== 'local/catalog' && h('input', {
-          type: 'checkbox', class: 'result-pick', checked: chosen.has(key), 'aria-label': 'Select ' + (skill.title || skill.slug),
-          onchange: event => {
-            if (event.target.checked) chosen.set(key, skill); else chosen.delete(key);
-            renderBatch();
-          } });
-        return h('li', { class: 'result-row' + (pick ? ' pickable' : '') }, pick, row, skill.existing_name &&
+        // Every row keeps the checkbox column so titles line up; a skill already in the library has nothing to import,
+        // so its slot stays empty. Offline catalog skills import in a batch like GitHub ones.
+        const pick = skill.is_installed
+          ? h('span', { class: 'result-pick result-pick-spacer', 'aria-hidden': 'true', 'data-pick-spacer': '' })
+          : h('input', {
+            type: 'checkbox', class: 'result-pick', checked: chosen.has(key), 'aria-label': 'Select ' + (skill.title || skill.slug),
+            onchange: event => {
+              if (event.target.checked) chosen.set(key, skill); else chosen.delete(key);
+              renderBatch();
+            } });
+        return h('li', { class: 'result-row pickable' }, pick, row, skill.existing_name &&
           button('Open existing skill', () => app.read(skill.existing_name), 'quiet small result-open'));
       };
     // The count and kind tabs stay pinned while the list scrolls, so the active filter is always visible.
@@ -458,7 +462,7 @@ export function createExplore(root, app) {
         for (const [position, skill] of picked.entries()) {
           status.textContent = 'Importing ' + (position + 1) + ' of ' + picked.length + '…';
           try {
-            const plan = await api.prepare({ repo: skill.repo, path: skill.path, git_ref: skill.git_ref });
+            const plan = await api.prepare({ repo: skill.repo, path: skill.path, git_ref: skill.git_ref, ...(skill.repo === 'local/catalog' ? { source: skill.source } : {}) });
             const response = await api.import(plan, uniqueName(plan.name, taken), deploy.selected());
             done.push(response.skill.title);
             chosen.delete(cacheKey(skill));

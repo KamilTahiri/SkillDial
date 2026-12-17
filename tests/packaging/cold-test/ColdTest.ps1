@@ -10,7 +10,7 @@
                  that differs) and a Claude Code config with an unrelated MCP server, so Inspect-only has something
                  to show and the uninstall check can prove unrelated settings survive.
         Verify   Checks the downloaded setup against the release's published SHA-256 and shows its Mark of the Web
-                 (the zone that makes SmartScreen appear).  -Setup <path to SkillHub-Setup.exe>  -Version 2.0.2
+                 (the zone that makes SmartScreen appear).  -Setup <path to SkillHub-Setup.exe>  -Version 2.1.0
         Status   Shows what SkillHub has registered: install, Apps & features entry, sign-in entry, MCP entries,
                  running processes and the skill library.
         Check    After uninstalling: fails loudly if anything SkillHub registered is left, and confirms the skill
@@ -21,7 +21,7 @@
 param(
     [Parameter(Mandatory)] [ValidateSet('Seed', 'Verify', 'Status', 'Check')] [string]$Step,
     [string]$Setup = (Join-Path $env:USERPROFILE 'Downloads\SkillHub-Setup.exe'),
-    [string]$Version = '2.0.2'
+    [string]$Version = '2.1.0'
 )
 
 $ErrorActionPreference = 'Stop'

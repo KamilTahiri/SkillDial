@@ -15,7 +15,7 @@ public sealed record ProjectCreateResult(bool Created, WorkspaceStatus Project, 
 public sealed record InspectedSkill(string Slug, string Description, IReadOnlyList<string> Tags, string Scope, string Via, bool Inherited, bool AlsoGlobal);
 
 public sealed record InspectedProject(string Id, string Name, string Path, bool Inherited, IReadOnlyList<string> Targets, bool KeepLocal,
-    bool Umbrella = false, IReadOnlyList<string>? Children = null);
+    bool Umbrella = false, IReadOnlyList<string>? Children = null, IReadOnlyList<string>? FollowedTags = null);
 
 public sealed record SkillFolderOnDisk(string Tool, string Slug, string Path, bool ManagedBySkillHub);
 
@@ -56,7 +56,7 @@ public sealed partial class WorkspaceService
     /// choosing skills. Defaults: the standard targets and Keep local on, so Git repositories get <c>.git/info/exclude</c> entries.
     /// </summary>
     public async Task<ProjectCreateResult> CreateAsync(string path, string? name, IReadOnlyList<string> skills, IReadOnlyList<string>? targets,
-        bool? keepLocal, bool createFolder, CancellationToken ct = default, bool? umbrella = null)
+        bool? keepLocal, bool createFolder, CancellationToken ct = default, bool? umbrella = null, IReadOnlyList<string>? followTags = null)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Choose a project folder.");
         var full = Path.GetFullPath(path.Trim().Trim('"')).TrimEnd('\\', '/');
@@ -69,8 +69,9 @@ public sealed partial class WorkspaceService
         var existing = FindByPath(full);
         var created = existing is null;
         var project = existing ?? await RegisterAsync(full, name, ct).ConfigureAwait(false);
-        project = created || skills.Count > 0 || targets is not null || keepLocal is not null || umbrella is not null
-            ? await UpdateAsync(project.Id, project.Skills.Concat(skills).ToList(), targets, created ? null : name, ct, keepLocal, umbrella).ConfigureAwait(false)
+        project = created || skills.Count > 0 || targets is not null || keepLocal is not null || umbrella is not null || followTags is { Count: > 0 }
+            ? await UpdateAsync(project.Id, project.Skills.Concat(skills).ToList(), targets, created ? null : name, ct, keepLocal, umbrella,
+                followTags is { Count: > 0 } ? (project.Tags ?? []).Concat(followTags).ToList() : null).ConfigureAwait(false)
             : project;
         return new ProjectCreateResult(created, project, Locate(full));
     }
@@ -100,9 +101,9 @@ public sealed partial class WorkspaceService
             // An umbrella project writes real copies into each direct subfolder, so there is no .git boundary to cross.
             if (inherited && record.Umbrella != true && git is not null && SkillPaths.IsInside(root, git))
                 warnings.Add($"Skills come from the parent project '{root}', but this folder is its own Git repository ('{git}'). " +
-                    "Claude Code reads parent folders, while IDE tools (Cursor, Copilot, Windsurf, Antigravity IDE) opened on this repository may stop at its .git boundary and not see them. " +
+                    "Command-line agents read parent folders, while IDE tools (Cursor, Copilot, Antigravity IDE) opened on this repository may stop at its .git boundary and not see them. " +
                     "Ask the user whether to keep the umbrella project or attach the skills to this repository too.");
-            foreach (var key in record.Skills)
+            foreach (var key in EffectiveSkills(record))
             {
                 var model = _engine.GetSkill(key);
                 var slug = model?.Name ?? key;
@@ -133,7 +134,7 @@ public sealed partial class WorkspaceService
             .Select(record => (Record: record, Root: Path.GetFullPath(record.Path).TrimEnd('\\', '/')))
             .Where(item => SkillPaths.IsInside(full, item.Root) && !string.Equals(item.Root, full, StringComparison.OrdinalIgnoreCase))
             .OrderBy(item => item.Root, StringComparer.OrdinalIgnoreCase).Take(50)
-            .Select(item => new NearbyProject(item.Record.Id, item.Record.Name, item.Root, item.Record.Umbrella == true, item.Record.Skills))
+            .Select(item => new NearbyProject(item.Record.Id, item.Record.Name, item.Root, item.Record.Umbrella == true, EffectiveSkills(item.Record)))
             .ToList();
         var guidance = records.Count > 0
             ? "Judge relevance from slug, description and tags against the files in this workspace. If you are unsure whether a skill belongs here, " +
@@ -145,7 +146,8 @@ public sealed partial class WorkspaceService
         return new ProjectInspection(full, exists, git,
             records.Select(item => new InspectedProject(item.Record.Id, item.Record.Name, item.Root,
                 !string.Equals(item.Root, full, StringComparison.OrdinalIgnoreCase), item.Record.Targets, item.Record.KeepLocal != false,
-                item.Record.Umbrella == true, item.Record.Umbrella == true && Directory.Exists(item.Root) ? UmbrellaChildren(item.Root) : null)).ToList(),
+                item.Record.Umbrella == true, item.Record.Umbrella == true && Directory.Exists(item.Root) ? UmbrellaChildren(item.Root) : null,
+                item.Record.Tags.Count > 0 ? item.Record.Tags : null)).ToList(),
             skills, onDisk, globals, location.Umbrella, warnings, guidance, below.Count > 0 ? below : null);
     }
 
@@ -192,7 +194,7 @@ public sealed partial class WorkspaceService
             var repos = children.Where(child => IsGitRoot(Path.Combine(full, child))).ToList();
             if (repos.Count > 0)
                 warnings.Add($"This umbrella folder holds separate Git repositories ({string.Join(", ", repos.Take(6))}{(repos.Count > 6 ? ", …" : string.Empty)}). " +
-                    "Claude Code finds skills in parent folders, but IDE tools (Cursor, Copilot, Windsurf, Antigravity IDE) opened on one of those repositories may stop at its .git boundary. " +
+                    "Command-line agents find skills in parent folders, but IDE tools (Cursor, Copilot, Antigravity IDE) opened on one of those repositories may stop at its .git boundary. " +
                     "Offer umbrella mode (umbrella: true), which copies the pack into each direct subfolder and its .git/info/exclude so every tool sees it, " +
                     "or attach the pack to the specific repositories they open in an IDE.");
         }

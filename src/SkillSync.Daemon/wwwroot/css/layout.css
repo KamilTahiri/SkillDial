@@ -67,20 +67,28 @@ body { min-height: 100vh; }
   white-space: nowrap;
 }
 .provider-overview-dot {
+  position: relative;
   flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--live);
-  box-shadow: 0 0 0 0 rgb(var(--live-glow) / .5), 0 0 6px rgb(var(--live-glow) / .55);
-  animation: live-breathe 2.6s ease-in-out infinite;
 }
-.provider-overview.has-issues .provider-overview-dot { background: var(--warn); box-shadow: 0 0 6px var(--warn); animation: none; }
-.provider-overview.offline .provider-overview-dot, .provider-overview.no-providers .provider-overview-dot {
-  background: var(--muted);
-  box-shadow: none;
-  animation: none;
+/* The "live" pulse is a crisp ring that only scales and fades (compositor-only): a blurred, semi-transparent glow
+   repainted every frame and shimmered in screen recordings and GIFs. */
+.provider-overview-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1.5px solid var(--live);
+  border-radius: 50%;
+  opacity: 0;
+  animation: live-ring 2.6s ease-out infinite;
 }
+.provider-overview.has-issues .provider-overview-dot { background: var(--warn); }
+.provider-overview.has-issues .provider-overview-dot::after,
+.provider-overview.offline .provider-overview-dot::after, .provider-overview.no-providers .provider-overview-dot::after { content: none; animation: none; }
+.provider-overview.offline .provider-overview-dot, .provider-overview.no-providers .provider-overview-dot { background: var(--muted); }
 .provider-overview-icons { display: flex; align-items: center; gap: 4px; }
 /* Icons are shown up to three; the total count only appears where the icons are hidden (narrow windows). */
 .provider-overview-count { display: none; }
@@ -330,3 +338,4 @@ body { min-height: 100vh; }
 .ui-icon.icon-claude { color: var(--p-claude); }
 .ui-icon.icon-gemini { color: var(--p-gemini); }
 .ui-icon.icon-codex { color: var(--text); }
+.explore-results .result-pick-spacer { display: block; cursor: default; }

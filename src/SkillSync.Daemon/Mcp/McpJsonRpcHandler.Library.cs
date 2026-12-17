@@ -67,12 +67,19 @@ public sealed partial class McpJsonRpcHandler
         return JsonSerializer.Serialize(Workspaces.Inspect(path!), SnakeJson);
     }
 
-    private string ExecuteListProjects() =>
-        JsonSerializer.Serialize(new
+    private string ExecuteListProjects()
+    {
+        try { Workspaces.FollowMovedFoldersAsync().GetAwaiter().GetResult(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        return JsonSerializer.Serialize(new
         {
             projects = Workspaces.List().Select(project => new
             {
-                project.Id, project.Name, project.Path, project.Exists, project.Skills, project.Targets, project.KeepLocal, project.GitRepo,
+                project.Id, project.Name, project.Path, project.Exists,
+                folder_state = project.FolderState == "ok" ? null : project.FolderState, moved_to = project.MovedTo, moved_from = project.MovedFrom,
+                skills = project.Delivered ?? project.Skills, followed_tags = project.Tags is { Count: > 0 } ? project.Tags : null,
+                from_tags = FromTags(project), excluded = project.Exclude is { Count: > 0 } ? project.Exclude : null,
+                project.Targets, project.KeepLocal, project.GitRepo,
                 project.Umbrella, project.Children, also_global = project.AlsoGlobal, served_by_umbrella = project.ServedByUmbrella, project.MissingSkills, project.OffSkills, project.LastSyncedAt,
                 issues = project.Issues, shared_with = project.SharedWith
             }),
@@ -80,6 +87,16 @@ public sealed partial class McpJsonRpcHandler
             hint = "Choose skills (or whole tag/source packs) for a repository with configure_project. " +
                 "Outside a project folder: inspect the project the user means (inspect_projects with project: its name) and load its skills with get_skill."
         }, SnakeJson);
+    }
+
+    /// <summary>Skills a project receives through a followed tag, with the tags that deliver each; null when none.</summary>
+    private static Dictionary<string, IReadOnlyList<string>>? FromTags(WorkspaceStatus project)
+    {
+        var viaTags = (project.DeliveredBy ?? new Dictionary<string, IReadOnlyList<string>>())
+            .Where(item => item.Value.Any(reason => reason.StartsWith('#')))
+            .ToDictionary(item => item.Key, item => (IReadOnlyList<string>)item.Value.Where(reason => reason.StartsWith('#')).ToList(), StringComparer.OrdinalIgnoreCase);
+        return viaTags.Count > 0 ? viaTags : null;
+    }
 
     /// <summary>
     /// create_project and set_project_skills in one tool: a folder that is not a project yet is registered (with its umbrella
@@ -92,58 +109,102 @@ public sealed partial class McpJsonRpcHandler
         var targets = args["targets"] is JsonArray ? ReadStringList(args["targets"]) : null;
         var keepLocal = args["keep_local"]?.GetValue<bool>();
         var umbrella = args["umbrella"]?.GetValue<bool>();
+        // A folder moved to another drive (or copied): point the existing project at its new folder first.
+        WorkspaceStatus? relocated = null;
+        if (args["previous_path"]?.GetValue<string>() is { Length: > 0 } previousPath)
+        {
+            var previous = Workspaces.FindByPath(previousPath) ?? throw new ArgumentException(
+                $"No project is registered at '{previousPath}'. inspect_projects lists every project with its path.");
+            relocated = await Workspaces.RelocateAsync(previous.Id, path, ct).ConfigureAwait(false);
+        }
+        // follow (default): tags become subscriptions, so skills that get the tag later arrive too. once: copy today's matches.
+        var tagMode = (args["tag_mode"]?.GetValue<string>() ?? "follow").Trim().ToLowerInvariant();
+        if (tagMode is not ("follow" or "once")) throw new ArgumentException("tag_mode must be follow or once.");
+        var requestedTags = ReadStringOrList(args, "tag", "tags").Select(SyncEngine.NormalizeTag).Where(tag => tag.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var hasSources = ReadStringOrList(args, "source", "sources").Count > 0;
+        // Tags combined with sources select their intersection, which cannot be followed: those stay a one-time selection.
+        List<string>? follow = tagMode == "follow" && !hasSources && requestedTags.Count > 0 ? requestedTags : null;
+        var selection = args;
+        if (follow is not null)
+        {
+            selection = (JsonObject)args.DeepClone();
+            selection.Remove("tag");
+            selection.Remove("tags");
+        }
         var existing = Workspaces.FindByPath(path);
+        var followMatches = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in follow ?? [])
+        {
+            // A typo never silently subscribes to nothing; unfollowing a tag the project follows works even when no skill has it any more.
+            var count = _syncEngine.SelectPack(tag, null).Count;
+            var unfollowing = mode == "remove" && existing?.Tags?.Contains(tag, StringComparer.OrdinalIgnoreCase) == true;
+            if (count == 0 && !unfollowing) throw new ArgumentException($"No library skills have the tag '{tag}'. list_tags shows the tags in use.");
+            followMatches["tag:" + tag] = count;
+        }
         // Registering a folder, or changing only folder settings (umbrella mode, Keep local, targets), needs no skill names.
-        var settingsOnly = existing is null || umbrella is not null || keepLocal is not null || targets is not null;
-        var names = ResolveSkillSelection(args, required: false, out var matched);
+        var settingsOnly = existing is null || umbrella is not null || keepLocal is not null || targets is not null || follow is not null;
+        var names = ResolveSkillSelection(selection, required: false, out var matched);
+        foreach (var (key, count) in followMatches) matched[key] = count;
         if (existing is not null && names.Count == 0 && !settingsOnly && mode != "replace")
         {
-            // Registering a folder twice is idempotent: report the project as it is.
+            // Registering a folder twice is idempotent: report the project as it is (or as it was just relocated).
             return JsonSerializer.Serialize(new
             {
-                status = "unchanged",
+                status = relocated is not null ? "relocated" : "unchanged",
+                relocated_from = relocated?.MovedFrom,
                 project = new
                 {
-                    existing.Id, existing.Name, existing.Path, existing.Skills, existing.Targets, existing.KeepLocal, existing.GitRepo,
+                    existing.Id, existing.Name, existing.Path, skills = existing.Delivered ?? existing.Skills,
+                    followed_tags = existing.Tags is { Count: > 0 } ? existing.Tags : null, existing.Targets, existing.KeepLocal, existing.GitRepo,
                     also_global = existing.AlsoGlobal, existing.Issues, existing.Umbrella, existing.Children, shared_with = existing.SharedWith
                 },
-                message = "This folder is already a SkillHub project. Name skills, tags or sources to change its skills."
+                message = relocated is not null
+                    ? "The project now uses this folder. Its skills, followed tags and settings were kept, and its copies were checked."
+                    : "This folder is already a SkillHub project. Name skills, tags or sources to change its skills."
             }, SnakeJson);
         }
         ScopeChangeResult? scope = null;
-        if (args["make_project_only"]?.GetValue<bool>() == true && mode != "remove" && names.Count > 0)
-            scope = await _syncEngine.SetScopeAsync(names, CanonicalSkillModel.ScopeProject, "mcp:configure_project", ct).ConfigureAwait(false);
+        var scoped = follow is null ? names : names.Concat(follow.SelectMany(tag => _syncEngine.SelectPack(tag, null)).Select(skill => skill.Name))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (args["make_project_only"]?.GetValue<bool>() == true && mode != "remove" && scoped.Count > 0)
+            scope = await _syncEngine.SetScopeAsync(scoped, CanonicalSkillModel.ScopeProject, "mcp:configure_project", ct).ConfigureAwait(false);
 
         WorkspaceStatus project;
         ProjectLocation? location = null;
-        var before = existing?.Skills.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var before = (existing?.Delivered ?? existing?.Skills)?.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (existing is null)
         {
             if (mode == "remove") names = [];
             var created = await Workspaces.CreateAsync(path, args["name"]?.GetValue<string>(), names, targets, keepLocal,
-                args["create_folder"]?.GetValue<bool>() ?? false, ct, umbrella).ConfigureAwait(false);
+                args["create_folder"]?.GetValue<bool>() ?? false, ct, umbrella, mode == "remove" ? null : follow).ConfigureAwait(false);
             project = created.Project;
             location = created.Location;
         }
         else
         {
-            project = await Workspaces.SetSkillsByPathAsync(path, names, mode, targets, keepLocal, ct, umbrella).ConfigureAwait(false);
+            project = await Workspaces.SetSkillsByPathAsync(path, names, mode, targets, keepLocal, ct, umbrella, follow).ConfigureAwait(false);
         }
+        var delivered = project.Delivered ?? project.Skills;
         return JsonSerializer.Serialize(new
         {
             status = existing is null ? "created" : "synced",
+            relocated_from = relocated?.MovedFrom,
             project = new
             {
-                project.Id, project.Name, project.Path, project.Skills, project.Targets, project.KeepLocal, project.GitRepo,
+                project.Id, project.Name, project.Path, skills = delivered, followed_tags = project.Tags is { Count: > 0 } ? project.Tags : null,
+                from_tags = FromTags(project), excluded = project.Exclude is { Count: > 0 } ? project.Exclude : null,
+                project.Targets, project.KeepLocal, project.GitRepo,
                 files_written = project.FileCount, also_global = project.AlsoGlobal, project.Issues, project.Umbrella, project.Children, shared_with = project.SharedWith
             },
             mode,
+            tag_mode = requestedTags.Count > 0 ? (follow is not null ? "follow" : "once") : null,
             selected = names.Count > 0 && matched.Count > 0 ? names : null,
             matched = matched.Count > 0 ? matched : null,
-            added = project.Skills.Where(skill => !before.Contains(skill)).ToList(),
-            removed = before.Where(skill => !project.Skills.Contains(skill, StringComparer.OrdinalIgnoreCase)).OrderBy(skill => skill, StringComparer.Ordinal).ToList(),
+            added = delivered.Where(skill => !before.Contains(skill)).ToList(),
+            removed = before.Where(skill => !delivered.Contains(skill, StringComparer.OrdinalIgnoreCase)).OrderBy(skill => skill, StringComparer.Ordinal).ToList(),
             made_project_only = scope?.Changed,
-            untagged_in_project = UntaggedAmong(project.Skills),
+            untagged_in_project = UntaggedAmong(delivered),
             umbrella = location?.Umbrella,
             warnings = location?.Warnings,
             message = project.AlsoGlobal is { Count: > 0 } alsoGlobal
@@ -207,23 +268,36 @@ public sealed partial class McpJsonRpcHandler
                 if (sources.Count == 0) throw new ArgumentException("from is required: the tag (or tags) to rename or merge.");
                 var existed = _syncEngine.ListTags().Any(tag => tag.Tag == into && tag.SkillCount > 0);
                 var updated = new Dictionary<string, int>();
+                var projects = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var source in sources)
-                    updated[source] = (await _syncEngine.ChangeTagAsync(source, into, ct).ConfigureAwait(false)).UpdatedSkills;
+                {
+                    var change = await Workspaces.ChangeTagAsync(source, into, ct).ConfigureAwait(false);
+                    updated[source] = change.UpdatedSkills;
+                    projects.UnionWith(change.Projects);
+                }
                 return JsonSerializer.Serialize(new
                 {
                     action, status = updated.Values.Sum() > 0 ? "updated" : "unchanged", into,
-                    merged_into_existing = existed, updated_skills = updated
+                    merged_into_existing = existed, updated_skills = updated,
+                    projects_following = projects.Count > 0 ? projects : null
                 }, SnakeJson);
             }
             case "delete":
             {
                 if (tags.Count == 0) throw new ArgumentException("tags is required: the tags to delete.");
                 var updated = new Dictionary<string, int>();
+                var unfollowed = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var tag in tags)
-                    updated[tag] = (await _syncEngine.ChangeTagAsync(tag, null, ct).ConfigureAwait(false)).UpdatedSkills;
+                {
+                    var change = await Workspaces.ChangeTagAsync(tag, null, ct).ConfigureAwait(false);
+                    updated[tag] = change.UpdatedSkills;
+                    unfollowed.UnionWith(change.Projects);
+                }
                 return JsonSerializer.Serialize(new
                 {
-                    action, status = updated.Values.Sum() > 0 ? "deleted" : "unchanged", tags, updated_skills = updated
+                    action, status = updated.Values.Sum() > 0 ? "deleted" : "unchanged", tags, updated_skills = updated,
+                    // These projects followed a deleted tag: its skills no longer reach them.
+                    projects_unfollowed = unfollowed.Count > 0 ? unfollowed : null
                 }, SnakeJson);
             }
             default:

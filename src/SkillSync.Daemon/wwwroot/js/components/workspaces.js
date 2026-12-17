@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { Latest, skillKey } from '../state.js';
+import { Latest, skillKey, tagSlug } from '../state.js';
 import { icon } from '../icons.js';
 import { h, button, heading, field, modal, busy, notify, errorText, confirmAction, copy, fill, relativeTime } from '../ui.js';
 import { applyScope } from './libraryHealth.js';
@@ -8,7 +8,11 @@ import { appearanceFor, skillBadge } from '../skillBadge.js';
 /**
  * Projects: give a repository its own skill set. SkillHub writes the chosen skills into the project's
  * .claude/skills, .agents/skills and .gemini/skills folders and keeps them current. Cursor and Copilot read those folders.
+ * A project can also follow tags (2.1): every skill with a followed tag is delivered, including skills tagged later.
  */
+const tagsOf = skill => (skill.tags ?? []).map(tag => String(tag).trim().toLowerCase()).filter(Boolean);
+const canFollow = skill => !skill.is_catalog_only && skill.source_category !== 'system';
+const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
 export function createWorkspaces(root, app) {
   const jobs = new Latest();
   let data = { workspaces: [], targets: [] };
@@ -18,7 +22,7 @@ export function createWorkspaces(root, app) {
   const body = h('div', { class: 'stack' });
   const add = button([icon('plus'), 'Add project'], () => addProject(), 'primary');
   root.append(heading('Projects', h('div', { class: 'actions' }, add), [
-    h('p', { class: 'muted' }, 'Give a project folder its own set of skills. SkillHub copies them into the project’s AI folders, so everyone who opens the repository gets them.'),
+    h('p', { class: 'muted page-subtitle', 'data-projects-subtitle': '' }, 'Folders that get their own skills: pick skills, or subscribe to tags so new ones arrive automatically.'),
     h('p', { class: 'muted', 'data-umbrella-note': '' }, 'Tip: for a folder that groups several projects (such as Roblox Games), add the umbrella folder once and turn on ' +
       'Umbrella folder: SkillHub then writes the skills into each project inside it, so IDE tools that stop at a project’s own .git still see them.')]),
   body);
@@ -54,9 +58,10 @@ export function createWorkspaces(root, app) {
       h('button', { type: 'button', class: 'workspace-tab', 'aria-pressed': String(item.id === selectedId), 'data-workspace': item.id,
         onclick: () => { selectedId = item.id; render(); } },
         h('strong', {}, item.name),
-        h('small', { class: 'muted' }, item.skills.length + (item.skills.length === 1 ? ' skill' : ' skills') +
+        h('small', { class: 'muted' }, plural((item.delivered ?? item.skills).length, 'skill', 'skills') +
+          (item.tags?.length ? ' · ' + item.tags.map(tag => '#' + tag).join(' ') : '') +
           (item.umbrella ? ' · umbrella, ' + (item.children?.length ?? 0) + (item.children?.length === 1 ? ' folder' : ' folders') : '') +
-          (item.issues.length ? ' · needs attention' : '')))));
+          (item.folder_state && item.folder_state !== 'ok' ? ' · folder missing' : item.issues.length ? ' · needs attention' : '')))));
     const current = data.workspaces.find(item => item.id === selectedId);
     body.replaceChildren(h('div', { class: 'workspace-layout' }, list, current ? detail(current) : null));
   }
@@ -66,14 +71,19 @@ export function createWorkspaces(root, app) {
     const library = app.snapshot.skills.filter(skill => skill.source_category !== 'system' || skill.name === '00-skillhub-bootstrap')
       .sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name));
     const byKey = new Map(library.map(skill => [skillKey(skill), skill]));
+    // Hand-picked skills, followed tags and skills excluded from those tags: the three things Save & sync writes.
     const chosen = new Set(workspace.skills);
+    const followed = new Set(workspace.tags ?? []);
+    const excluded = new Set(workspace.exclude ?? []);
     const targets = new Set(workspace.targets);
     let keepLocal = workspace.keep_local !== false;
     let umbrella = workspace.umbrella === true;
     let bulk = null;
     let refreshDialog = null;
     const isGlobal = skill => (skill.always_loaded_tokens ?? 0) > 0;
-    const saved = new Set(workspace.skills);
+    // What the project received at the last sync, and why ("manual", "#tag").
+    const saved = new Set(workspace.delivered ?? workspace.skills);
+    const savedVia = workspace.delivered_by ?? {};
     const servedGlobal = new Set(workspace.also_global ?? []);
     const servedByUmbrella = new Set(workspace.served_by_umbrella ?? []);
     // Skills an umbrella above this folder already writes here: shown for context, managed on the umbrella.
@@ -85,14 +95,22 @@ export function createWorkspaces(root, app) {
     const activeSearch = h('input', { class: 'input', type: 'search', placeholder: 'Search active skills', 'data-active-search': '',
       'aria-label': 'Search skills active in ' + workspace.name });
     const tagFilter = h('select', { class: 'select', 'aria-label': 'Filter active skills by tag', 'data-active-tag': '' });
+    const autoSync = h('div', { class: 'autosync', 'data-autosync': '' });
+    const sameSet = (a, b) => [...a].sort().join() === [...b].sort().join();
+    // Followed tags that deliver a skill right now (with the pending, unsaved choices).
+    const viaTags = skill => canFollow(skill) ? tagsOf(skill).filter(tag => followed.has(tag)) : [];
+    const deliveredByTags = key => { const skill = byKey.get(key); return !!skill && viaTags(skill).length > 0 && !excluded.has(key); };
+    const isActive = key => chosen.has(key) || deliveredByTags(key);
+    const current = () => new Set([...chosen, ...library.map(skillKey).filter(deliveredByTags)]);
     const dirty = () => {
-      const changed = [...chosen].sort().join() !== [...workspace.skills].sort().join() || [...targets].sort().join() !== [...workspace.targets].sort().join() ||
-        keepLocal !== (workspace.keep_local !== false) || umbrella !== (workspace.umbrella === true);
+      const changed = !sameSet(chosen, workspace.skills) || !sameSet(followed, workspace.tags ?? []) || !sameSet(excluded, workspace.exclude ?? []) ||
+        !sameSet(targets, workspace.targets) || keepLocal !== (workspace.keep_local !== false) || umbrella !== (workspace.umbrella === true);
       save.disabled = !changed;
       bulk?.refresh();
-      const pending = [...chosen].filter(key => !saved.has(key)).length + [...saved].filter(key => !chosen.has(key)).length;
-      count.textContent = chosen.size + (chosen.size === 1 ? ' skill' : ' skills') +
-        (pending ? ' · ' + pending + (pending === 1 ? ' unsaved change' : ' unsaved changes') : '');
+      const now = current();
+      const pending = [...now].filter(key => !saved.has(key)).length + [...saved].filter(key => !now.has(key)).length +
+        (sameSet(followed, workspace.tags ?? []) ? 0 : 1);
+      count.textContent = plural(now.size, 'skill', 'skills') + (pending ? ' · ' + plural(pending, 'unsaved change', 'unsaved changes') : '');
       foot.dataset.pending = String(changed);
     };
     const scopeOf = skill => skill.is_catalog_only ? 'template' : skill.scope ?? 'global';
@@ -104,19 +122,51 @@ export function createWorkspaces(root, app) {
       template: 'A built-in starter. Adding it here writes a copy into this project only.'
     };
     const scopeChip = skill => h('span', { class: 'scope-badge', 'data-scope': scopeOf(skill), title: SCOPE_TITLE[scopeOf(skill)] }, SCOPE_TEXT[scopeOf(skill)]);
-    const toggle = (key, on) => { if (on) chosen.add(key); else chosen.delete(key); renderSkills(); refreshDialog?.(); dirty(); };
+    const changed = () => { renderSkills(); renderAutoSync(); refreshDialog?.(); dirty(); };
+    const toggle = (key, on) => {
+      if (on) { chosen.add(key); excluded.delete(key); } else chosen.delete(key);
+      changed();
+    };
+    const follow = (tag, on) => { if (on) followed.add(tag); else followed.delete(tag); changed(); };
     const label = skill => skill.title || skill.name;
     const matches = (skill, query) => !query ||
       (label(skill) + ' ' + skill.name + ' ' + (skill.description ?? '') + ' ' + (skill.tags ?? []).join(' ')).toLowerCase().includes(query);
-    const tagsOf = skill => (skill.tags ?? []).map(tag => String(tag).trim().toLowerCase()).filter(Boolean);
 
-    // One active skill as a compact card: what it is, where it is served from, and a real Remove button.
+    // Remove on a skill a followed tag delivers: stop following the tag, or exclude just this skill.
+    function removeTagged(skill, tags) {
+      const key = skillKey(skill);
+      const choices = tags.map(tag => {
+        const affected = library.filter(other => canFollow(other) && tagsOf(other).includes(tag) && isActive(skillKey(other))).length;
+        return button('Stop syncing #' + tag + ' (removes ' + plural(affected, 'skill', 'skills') + ')', () => { dialog.close(); follow(tag, false); },
+          '', { 'data-unfollow-tag': tag });
+      });
+      const exclude = button('Exclude only this skill', () => { dialog.close(); chosen.delete(key); excluded.add(key); changed(); }, 'primary',
+        { 'data-exclude-skill': key });
+      const dialog = modal('Remove ' + label(skill), [
+        h('p', {}, label(skill) + ' reaches ' + workspace.name + ' because the project follows ' + tags.map(tag => '#' + tag).join(' and ') + '.'),
+        h('p', { class: 'muted' }, 'Stop syncing a tag to remove all of its skills, or exclude just this one: the tag keeps syncing everything else, now and in the future.')],
+      [...choices, exclude]);
+      dialog.dataset.removeTaggedDialog = '';
+    }
+
+    // One active skill as a compact card: what it is, how it got here, where it is served from, and a real Remove button.
     function card(skill) {
       const key = skillKey(skill);
-      const isNew = chosen.has(key) && !saved.has(key);
-      const leaving = !chosen.has(key);
+      const active = isActive(key);
+      const isNew = active && !saved.has(key);
+      const leaving = !active;
       const global = !skill.is_catalog_only && isGlobal(skill);
       const parent = !global && (servedByUmbrella.has(key) ? umbrellaFor(key) : null);
+      const tags = viaTags(skill);
+      const viaTagNow = tags.length > 0 && !excluded.has(key);
+      const keep = () => {
+        if (excluded.has(key)) { excluded.delete(key); changed(); return; }
+        const before = (savedVia[key] ?? []).filter(reason => reason.startsWith('#')).map(reason => reason.slice(1));
+        if (workspace.skills.includes(key) || !before.length) toggle(key, true);
+        else { before.forEach(tag => followed.add(tag)); changed(); }
+      };
+      // Hand-picked first: removing that leaves the skill delivered by its tag; the next Remove offers the tag choices.
+      const remove = () => chosen.has(key) ? toggle(key, false) : removeTagged(skill, tags);
       return h('li', { class: 'workspace-card' + (leaving ? ' is-leaving' : ''), 'data-row-skill': key },
         h('div', { class: 'workspace-card-head' },
           skillBadge(skill, appearanceFor(skill, app.snapshot.appearance), { className: 'small' }),
@@ -124,12 +174,15 @@ export function createWorkspaces(root, app) {
             skill.is_catalog_only && h('small', { class: 'muted' }, ' · ' + (skill.origin_provider || 'Built-in'))),
             h('small', { class: 'muted' }, skill.description ?? '')),
           leaving
-            ? button('Keep', () => toggle(key, true), 'small', { 'data-keep-skill': key })
-            : button([icon('close'), 'Remove'], () => toggle(key, false), 'small workspace-remove',
+            ? button('Keep', keep, 'small', { 'data-keep-skill': key })
+            : button([icon('close'), 'Remove'], remove, 'small workspace-remove',
               { 'aria-label': 'Remove ' + label(skill) + ' from ' + workspace.name, 'data-remove-skill': key })),
         h('div', { class: 'workspace-card-meta' }, scopeChip(skill),
+          viaTagNow && tags.map(tag => h('span', { class: 'via-badge', 'data-via-tag': tag,
+            title: 'Synced automatically because this project follows #' + tag + '.' }, 'via #' + tag)),
+          chosen.has(key) && h('span', { class: 'via-badge manual', 'data-manual': key, title: 'Added to this project by hand.' }, 'Added manually'),
           isNew && h('span', { class: 'state-badge', 'data-state': 'new' }, 'New · Save & sync to apply'),
-          leaving && h('span', { class: 'state-badge', 'data-state': 'leaving' }, 'Will be removed'),
+          leaving && h('span', { class: 'state-badge', 'data-state': 'leaving' }, excluded.has(key) ? 'Excluded · will be removed' : 'Will be removed'),
           parent && h('span', { class: 'state-badge', 'data-state': 'inherited', 'data-served-umbrella': key,
             title: 'The umbrella project ' + parent.name + ' already writes this skill into this folder, so it is synced once, from there.' },
             'Served by umbrella · ' + parent.name),
@@ -139,8 +192,8 @@ export function createWorkspaces(root, app) {
     // A Global skill is served from the tools' global folders, so SkillHub writes no project copy. Offer the two fixes.
     function flags(skill, global) {
       const key = skillKey(skill);
-      const off = chosen.has(key) && skill.scope === 'off';
-      if (!(global && chosen.has(key)) && !off) return null;
+      const off = isActive(key) && skill.scope === 'off';
+      if (!(global && isActive(key)) && !off) return null;
       return h('div', { class: 'workspace-skill-flags' },
         global && h('span', { class: 'redundant-badge', 'data-redundant': skill.name, 'data-served-global': key,
           title: 'Global skills load in every chat from the tools’ global folders, so SkillHub writes no second copy into this project.' }, 'Served from Global'),
@@ -155,22 +208,57 @@ export function createWorkspaces(root, app) {
         }), 'small'));
     }
 
+    // Auto-sync tags: the project's subscriptions, right under its name, with + Add tag and the excluded skills.
+    function renderAutoSync() {
+      const known = [...new Set(library.filter(canFollow).flatMap(tagsOf))].sort();
+      const counts = tag => library.filter(skill => canFollow(skill) && tagsOf(skill).includes(tag)).length;
+      const chips = [...followed].sort().map(tag => h('span', { class: 'chip tag-chip autosync-chip', 'data-followed-tag': tag },
+        '#' + tag, h('small', { class: 'muted', title: plural(counts(tag), 'skill has', 'skills have') + ' this tag' }, ' · ' + plural(counts(tag), 'skill', 'skills')),
+        button([icon('close')], () => follow(tag, false), 'small icon-only quiet',
+          { 'aria-label': 'Stop syncing #' + tag + ' to ' + workspace.name, title: 'Stop syncing #' + tag, 'data-unfollow': tag })));
+      const listId = 'autosync-tags-' + workspace.id;
+      const input = h('input', { class: 'input autosync-input', type: 'text', list: listId, placeholder: 'Tag name', 'aria-label': 'Tag to sync automatically',
+        'data-follow-input': '', hidden: true });
+      const options = h('datalist', { id: listId }, known.filter(tag => !followed.has(tag)).map(tag => h('option', { value: tag }, '#' + tag + ' · ' + plural(counts(tag), 'skill', 'skills'))));
+      const commit = () => {
+        const text = input.value.replace(/^#/, '').trim();
+        if (!text) { input.hidden = true; addTag.hidden = false; return; }
+        try { follow(tagSlug(text), true); } catch (error) { notify(error.message, { tone: 'error' }); }
+      };
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); commit(); }
+        if (event.key === 'Escape') { event.preventDefault(); input.value = ''; commit(); }
+      });
+      input.addEventListener('change', () => { if (known.includes(input.value.replace(/^#/, '').trim().toLowerCase())) commit(); });
+      const addTag = button([icon('plus'), 'Add tag'], () => { addTag.hidden = true; input.hidden = false; input.focus(); }, 'small', { 'data-add-followed-tag': '' });
+      const stale = [...excluded].filter(key => { const skill = byKey.get(key); return skill && viaTags(skill).length > 0; });
+      fill(autoSync,
+        h('div', { class: 'autosync-head' }, h('strong', {}, 'Auto-sync tags'),
+          h('small', { class: 'muted' }, 'Any skill with these tags syncs here automatically, now and in the future.')),
+        h('div', { class: 'chips autosync-chips' }, chips, input, options, addTag),
+        !followed.size && h('small', { class: 'muted autosync-empty' }, 'No tags yet. Add one to keep this project in step with a tag, such as #gamedev.'),
+        stale.length > 0 && h('details', { class: 'autosync-excluded', 'data-excluded': '' },
+          h('summary', {}, plural(stale.length, 'skill excluded', 'skills excluded') + ' from auto-sync'),
+          h('ul', {}, stale.map(key => h('li', {}, h('span', {}, label(byKey.get(key))),
+            button('Restore', () => { excluded.delete(key); changed(); }, 'small quiet', { 'data-restore-skill': key }))))));
+    }
+
     function renderTagOptions(active) {
-      const current = tagFilter.value;
+      const value = tagFilter.value;
       const tags = [...new Set(active.flatMap(tagsOf))].sort();
       tagFilter.replaceChildren(h('option', { value: '' }, 'All tags'), ...tags.map(tag => h('option', { value: tag }, '#' + tag)));
-      tagFilter.value = tags.includes(current) ? current : '';
+      tagFilter.value = tags.includes(value) ? value : '';
       tagFilter.hidden = tags.length === 0;
     }
 
     function renderSkills() {
-      const activeKeys = [...new Set([...saved, ...chosen])];
+      const activeKeys = [...new Set([...saved, ...current()])];
       const active = activeKeys.map(key => byKey.get(key)).filter(Boolean).sort((a, b) => label(a).localeCompare(label(b)));
       renderTagOptions(active);
       const query = activeSearch.value.trim().toLowerCase();
       const tag = tagFilter.value;
       const visible = active.filter(skill => matches(skill, query) && (!tag || tagsOf(skill).includes(tag)));
-      const inherited = fromUmbrella.flatMap(parent => parent.skills.filter(key => !chosen.has(key)).map(key => ({ key, parent, skill: byKey.get(key) })))
+      const inherited = fromUmbrella.flatMap(parent => parent.skills.filter(key => !isActive(key)).map(key => ({ key, parent, skill: byKey.get(key) })))
         .filter(({ skill, key }) => (!query || (skill ? matches(skill, query) : key.includes(query))) && (!tag || (skill && tagsOf(skill).includes(tag))));
       activeList.replaceChildren(
         ...visible.map(card),
@@ -183,7 +271,7 @@ export function createWorkspaces(root, app) {
             title: 'Written into this folder by the umbrella project ' + parent.name + '. Change it there.' }, 'From umbrella · ' + parent.name)))));
       if (!activeList.children.length) activeList.append(h('li', { class: 'workspace-empty-note muted' }, active.length || inherited.length
         ? 'No active skill matches this search.'
-        : 'No skills in this project yet. Use + Add skills to choose some, by name or a whole tag or source at once.'));
+        : 'No skills in this project yet. Use + Add skills to choose some, or add a tag above to sync its skills automatically.'));
       activeSearch.closest('.workspace-active-tools')?.toggleAttribute('hidden', active.length + inherited.length < 2);
     }
 
@@ -212,7 +300,7 @@ export function createWorkspaces(root, app) {
               { 'aria-label': 'Add ' + label(skill) + ' to ' + workspace.name, 'data-add-skill': key })));
       };
       const render = () => {
-        const activeKeys = new Set([...saved, ...chosen]);
+        const activeKeys = new Set([...saved, ...current()]);
         const query = search.value.trim().toLowerCase();
         const wanted = scopeFilter.value;
         const order = { project: 0, off: 1, template: 2, global: 3 };
@@ -221,12 +309,12 @@ export function createWorkspaces(root, app) {
           .sort((a, b) => order[scopeOf(a)] - order[scopeOf(b)] || label(a).localeCompare(label(b)));
         list.replaceChildren(...visible.map(row));
         if (!visible.length) list.append(h('li', { class: 'workspace-empty-note muted' }, rest.length ? 'No skills match this search.' : 'Every library skill is already in this project.'));
-        const added = [...chosen].filter(key => !saved.has(key)).length;
-        summary.textContent = rest.length + ' in the library' + (added ? ' · ' + added + (added === 1 ? ' skill' : ' skills') + ' added, not saved yet' : '');
+        const added = [...current()].filter(key => !saved.has(key)).length;
+        summary.textContent = rest.length + ' in the library' + (added ? ' · ' + plural(added, 'skill', 'skills') + ' added, not saved yet' : '');
       };
       search.addEventListener('input', render);
       scopeFilter.addEventListener('change', render);
-      bulk = bulkPicker(library, chosen, () => { renderSkills(); render(); dirty(); });
+      bulk = bulkPicker(library, { chosen, followed, excluded }, changed);
       const saveNow = button([icon('check'), 'Save & sync'], () => { dialog.close(); save.click(); }, 'primary', { 'data-add-save': '' });
       const dialog = modal('Add skills to ' + workspace.name, [
         bulk?.node ?? '',
@@ -256,8 +344,10 @@ export function createWorkspaces(root, app) {
     const keepLocalBox = h('input', { type: 'checkbox', checked: keepLocal, disabled: !workspace.git_repo, 'data-keep-local': '',
       onchange: event => { keepLocal = event.target.checked; dirty(); } });
     const save = button([icon('check'), 'Save & sync project'], () => busy(save, async () => {
-      const next = await api.updateWorkspace(workspace.id, { skills: [...chosen], targets: [...targets], keep_local: keepLocal, umbrella });
-      notify('Synced ' + next.skills.length + (next.skills.length === 1 ? ' skill' : ' skills') + ' to ' + next.name + '.', { tone: 'success' });
+      const next = await api.updateWorkspace(workspace.id, { skills: [...chosen], targets: [...targets], keep_local: keepLocal, umbrella,
+        tags: [...followed].sort(), exclude: [...excluded].sort() });
+      const total = (next.delivered ?? next.skills).length;
+      notify('Synced ' + plural(total, 'skill', 'skills') + ' to ' + next.name + '.', { tone: 'success' });
       await load(workspace.id);
       // Library cards name the projects that use each Project-only skill.
       app.refresh?.();
@@ -268,8 +358,10 @@ export function createWorkspaces(root, app) {
       notify('Project files are up to date.');
     }, error => feedback.replaceChildren(errorText(error.message))));
     const remove = button('Remove project', async () => {
-      const deleteFiles = await confirmAction('Remove ' + workspace.name,
-        'Stop managing this project? SkillHub will delete the unedited skill files it wrote there. Files you edited in the project stay.', 'Remove project');
+      const missing = workspace.folder_state && workspace.folder_state !== 'ok';
+      const deleteFiles = await confirmAction('Remove ' + workspace.name, missing
+        ? 'Stop managing this project? Its folder was not found, so there are no files to delete; SkillHub only forgets the project.'
+        : 'Stop managing this project? SkillHub will delete the unedited skill files it wrote there. Files you edited in the project stay.', 'Remove project');
       if (!deleteFiles) return;
       busy(remove, async () => {
         const result = await api.removeWorkspace(workspace.id, true);
@@ -282,15 +374,26 @@ export function createWorkspaces(root, app) {
     const foot = h('footer', { class: 'workspace-foot' }, feedback, save,
       h('small', { class: 'field-help' }, 'Edit skills in SkillHub; project copies update automatically. Copies edited inside the project are never overwritten.'));
     renderSkills();
+    renderAutoSync();
     dirty();
+    const missing = workspace.folder_state && workspace.folder_state !== 'ok';
     const view = h('section', { class: 'workspace-detail', 'aria-label': workspace.name },
       h('header', { class: 'workspace-head' },
-        h('div', {}, h('h2', {}, workspace.name),
+        h('div', { class: 'workspace-head-main' }, h('h2', {}, workspace.name),
           h('p', { class: 'path muted' }, workspace.path, ' ', button([icon('copy')], () => copy(workspace.path), 'small icon-only quiet', { 'aria-label': 'Copy project path', title: 'Copy path' })),
           h('p', { class: 'muted' }, workspace.exists ? workspace.file_count + ' files written · ' +
             (workspace.last_synced_at ? 'synced ' + relativeTime(workspace.last_synced_at) : 'not synced yet') : 'The folder was not found.')),
-        h('div', { class: 'actions' }, addSkills, sync, remove)),
-      workspace.issues.length > 0 && h('div', { class: 'workspace-issues' }, h('strong', {}, 'Needs attention'),
+        h('div', { class: 'actions' }, addSkills, !missing && sync, remove),
+        autoSync),
+      missing && folderMissing(workspace),
+      workspace.moved_from && !missing && h('div', { class: 'workspace-note move-note', 'data-moved-from': '' },
+        h('span', {}, icon('check'), h('strong', {}, ' Folder move followed. '),
+          'This project was at ', h('code', { class: 'path' }, workspace.moved_from),
+          workspace.moved_at ? ' until ' + relativeTime(workspace.moved_at) + '. ' : '. ',
+          'SkillHub found it here automatically and kept its skills and settings.'),
+        button('Dismiss', event => busy(event.currentTarget, async () => { await api.dismissMove(workspace.id); await load(workspace.id); }), 'small quiet',
+          { 'data-dismiss-move': '' })),
+      workspace.issues.length > 0 && !missing && h('div', { class: 'workspace-issues' }, h('strong', {}, 'Needs attention'),
         h('ul', {}, workspace.issues.map(issue => h('li', {}, h('code', { class: 'path' }, issue.path), ' — ', issue.problem)))),
       redundantAll.length > 0 && h('div', { class: 'workspace-note', 'data-redundant-summary': '' },
         h('strong', {}, redundantAll.length + (redundantAll.length === 1 ? ' skill is' : ' skills are') + ' served from Global'),
@@ -314,50 +417,112 @@ export function createWorkspaces(root, app) {
           : 'This folder is not a Git repository, so there is nothing to exclude.')),
       foot);
     // A new project opens the picker straight away: choosing skills is the first thing to do.
-    if (!workspace.skills.length && !fromUmbrella.length && openPickerFor === workspace.id) queueMicrotask(() => { if (view.isConnected) openAddSkills(); });
+    if (!workspace.skills.length && !followed.size && !fromUmbrella.length && openPickerFor === workspace.id) queueMicrotask(() => { if (view.isConnected) openAddSkills(); });
     openPickerFor = null;
     return view;
   }
 
+  /** "Folder missing": the folder moved to another drive, was copied, or is in the Recycle Bin. One click to relocate. */
+  function folderMissing(workspace) {
+    const recycled = workspace.folder_state === 'recycled';
+    const moved = workspace.folder_state === 'moved';
+    return h('div', { class: 'workspace-missing', role: 'alert', 'data-folder-missing': workspace.folder_state },
+      h('div', {}, h('strong', {}, recycled ? 'Folder in the Recycle Bin' : moved ? 'Folder moved' : 'Folder missing'),
+        h('p', { class: 'muted' }, recycled
+          ? 'The project folder was deleted. Restore it from the Recycle Bin to keep syncing, or remove this project.'
+          : moved
+            ? 'The folder is now at ' + workspace.moved_to + '. SkillHub follows it as soon as sync is turned on.'
+            : 'SkillHub cannot find ' + workspace.path + '. If you moved it to another drive or copied it, point the project at its new folder. Its skills, tags and settings are kept.')),
+      !moved && h('div', { class: 'actions' },
+        button('Relocate folder…', () => relocate(workspace), 'primary small', { 'data-relocate': '' })));
+  }
+
+  function relocate(workspace) {
+    const path = h('input', { class: 'input', type: 'text', placeholder: 'D:\\Projects\\' + workspace.name, autofocus: true, 'data-relocate-path': '' });
+    const report = h('div', { role: 'status', class: 'relocate-report', 'data-relocate-report': '' });
+    let checked = null;
+    const check = button('Check folder', () => busy(check, async () => {
+      checked = null;
+      apply.disabled = true;
+      const preview = await api.relocatePreview(workspace.id, path.value.trim());
+      checked = preview.path;
+      apply.disabled = false;
+      fill(report, h('p', {}, preview.owned_files
+        ? preview.found + ' of ' + preview.owned_files + ' SkillHub files found here' + (preview.edited ? ' (' + preview.edited + ' edited, which stay as they are)' : '') + '.'
+        : 'This project had no SkillHub files yet.'),
+        h('small', { class: 'muted' }, 'Relocating keeps the project’s skills, tags and settings, then syncs: missing copies are written again and edited ones are never overwritten.'));
+    }, error => { checked = null; apply.disabled = true; fill(report, errorText(error.message)); }), '', { 'data-relocate-check': '' });
+    const apply = button('Relocate', () => busy(apply, async () => {
+      const next = await api.relocate(workspace.id, checked ?? path.value.trim());
+      dialog.close();
+      notify(next.name + ' now uses ' + next.path + '.', { tone: 'success' });
+      await load(workspace.id);
+    }, error => fill(report, errorText(error.message))), 'primary', { 'data-relocate-apply': '', disabled: true });
+    path.addEventListener('input', () => { checked = null; apply.disabled = true; report.replaceChildren(); });
+    path.addEventListener('keydown', event => { if (event.key === 'Enter') check.click(); });
+    const dialog = modal('Relocate ' + workspace.name, [
+      field('New folder', path, 'Paste the full path where the project lives now.'), report], [check, apply]);
+    dialog.dataset.relocateDialog = '';
+  }
+
   /**
-   * "Add by tag / source": attach (or detach) every library skill with a tag or from one source pack in one click.
-   * It edits the selection only; Save & sync writes it, like ticking the boxes one by one. Matches the server's tag/source
-   * selection (configure_project): managed skills only, never catalog entries or SkillHub's own system skills.
+   * "Add by tag / source" in + Add skills. A tag can be followed (Subscribe: skills that get the tag later arrive too) or
+   * added once (today's skills, hand-picked from then on); a source pack is added or removed as a whole. It edits the
+   * selection only; Save & sync writes it. Managed skills only, never catalog entries or SkillHub's own system skills.
    */
-  function bulkPicker(library, chosen, onChange) {
+  function bulkPicker(library, { chosen, followed, excluded }, onChange) {
     const groups = packGroups(library);
     if (!groups.tags.length && !groups.sources.length) return null;
     const all = [...groups.tags, ...groups.sources];
-    const option = group => h('option', { value: group.id }, group.label + ' · ' + group.keys.length + (group.keys.length === 1 ? ' skill' : ' skills'));
+    const option = group => h('option', { value: group.id }, group.label + ' · ' + plural(group.keys.length, 'skill', 'skills'));
     const select = h('select', { class: 'select', 'aria-label': 'Choose a tag or source', 'data-bulk-select': '' },
       h('option', { value: '' }, 'Choose a tag or source…'),
       groups.tags.length > 0 && h('optgroup', { label: 'Tags' }, groups.tags.map(option)),
       groups.sources.length > 0 && h('optgroup', { label: 'Sources' }, groups.sources.map(option)));
     const status = h('small', { class: 'muted bulk-status', role: 'status', 'aria-live': 'polite', 'data-bulk-status': '' });
+    const help = h('small', { class: 'field-help bulk-help', 'data-bulk-help': '' });
     const current = () => all.find(group => group.id === select.value);
+    const tagOf = group => group?.id.startsWith('tag:') ? group.id.slice(4) : null;
     const apply = adding => {
       const group = current();
       if (!group) return;
       const changed = group.keys.filter(key => chosen.has(key) !== adding);
-      for (const key of changed) adding ? chosen.add(key) : chosen.delete(key);
+      for (const key of changed) adding ? (chosen.add(key), excluded.delete(key)) : chosen.delete(key);
       onChange();
       status.textContent = changed.length
-        ? (adding ? 'Added ' : 'Removed ') + changed.length + (changed.length === 1 ? ' skill' : ' skills') + ' (' + group.label + '). Save & sync to apply.'
+        ? (adding ? 'Added ' : 'Removed ') + plural(changed.length, 'skill', 'skills') + ' (' + group.label + '). Save & sync to apply.'
         : 'Nothing to change for ' + group.label + '.';
     };
+    const subscribe = button([icon('sync'), 'Subscribe (auto-sync)'], () => {
+      const tag = tagOf(current());
+      if (!tag) return;
+      const on = !followed.has(tag);
+      if (on) followed.add(tag); else followed.delete(tag);
+      onChange();
+      status.textContent = on ? 'Following #' + tag + ': its skills sync now and whenever a skill gets the tag. Save & sync to apply.'
+        : 'Stopped following #' + tag + '. Save & sync to apply.';
+    }, 'small primary', { 'data-bulk-follow': '' });
     const addAll = button([icon('plus'), 'Add all'], () => apply(true), 'small', { 'data-bulk-add': '' });
     const removeAll = button('Remove all', () => apply(false), 'small quiet', { 'data-bulk-remove': '' });
     const refresh = () => {
       const group = current();
+      const tag = tagOf(group);
       const inProject = group ? group.keys.filter(key => chosen.has(key)).length : 0;
+      subscribe.hidden = !tag;
+      if (tag) subscribe.lastChild.textContent = followed.has(tag) ? 'Unsubscribe' : 'Subscribe (auto-sync)';
+      addAll.lastChild.textContent = tag ? 'Add current ' + (group.keys.length - inProject || group.keys.length) + ' once' : 'Add all';
       addAll.disabled = !group || inProject === group.keys.length;
       removeAll.disabled = !group || inProject === 0;
       addAll.title = group ? (group.keys.length - inProject) + ' of ' + group.keys.length + ' not in this project yet' : '';
+      help.textContent = tag
+        ? 'Subscribe keeps this project in step with #' + tag + ': skills that get the tag later arrive too. Add once copies today’s skills only.'
+        : '';
+      help.hidden = !tag;
     };
     select.addEventListener('change', () => { status.textContent = ''; refresh(); });
     refresh();
     const node = h('div', { class: 'bulk-picker', role: 'group', 'aria-label': 'Add by tag or source', 'data-bulk-picker': '' },
-      h('span', { class: 'bulk-label' }, 'Add by tag / source'), select, addAll, removeAll, status);
+      h('span', { class: 'bulk-label' }, 'Add by tag / source'), select, subscribe, addAll, removeAll, help, status);
     return { node, refresh };
   }
 
@@ -368,7 +533,7 @@ export function createWorkspaces(root, app) {
     for (const skill of library) {
       if (skill.is_catalog_only || skill.source_category === 'system') continue;
       const key = skillKey(skill);
-      for (const tag of new Set((skill.tags ?? []).map(tag => String(tag).trim().toLowerCase()).filter(Boolean))) {
+      for (const tag of new Set(tagsOf(skill))) {
         if (!tags.has(tag)) tags.set(tag, []);
         tags.get(tag).push(key);
       }

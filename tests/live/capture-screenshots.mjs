@@ -5,7 +5,7 @@
 // demo-harness.mjs seeds the profile, runs the app on a hidden desktop (ghostrun) and checks every screenshot for your
 // user name, your home path and the names of your real skills before it is saved; a match aborts without saving.
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { delay, forbidden, startDemoApp } from './demo-harness.mjs';
 
@@ -41,11 +41,12 @@ try {
   await delay(1000);
   await shot('library');
 
-  // 3. Projects: a project and an umbrella folder.
+  // 3. Projects: a project that hand-picks skills and follows #testing (Auto-sync tags), plus an umbrella folder.
   await evaluate(`(async () => {
     const { api } = await import('/js/api.js');
+    await api.batchTags(['playwright-e2e', 'react-testing'], ['testing'], []);
     const web = await api.addWorkspace(${JSON.stringify(join(home, 'Projects', 'acme-web'))}, 'acme-web');
-    await api.updateWorkspace(web.id, { skills: ['playwright-e2e', 'terraform-plan', 'pdf-forms'], targets: ['claude', 'codex', 'gemini'] });
+    await api.updateWorkspace(web.id, { skills: ['terraform-plan', 'pdf-forms'], tags: ['testing'], targets: ['claude', 'codex', 'gemini'] });
     const studio = await api.addWorkspace(${JSON.stringify(join(home, 'Projects', 'game-studio'))}, 'game-studio');
     await api.updateWorkspace(studio.id, { skills: ['incident-runbook'], targets: ['claude', 'codex'], umbrella: true });
     return web.id;
@@ -54,8 +55,28 @@ try {
   await until('[...document.querySelectorAll("#projects-screen .workspace-tab")].some(b => b.textContent.includes("acme-web"))', 'projects');
   await evaluate('[...document.querySelectorAll("#projects-screen .workspace-tab")].find(b => b.textContent.includes("acme-web")).click()');
   await until('document.querySelectorAll("#projects-screen .workspace-card").length >= 3', 'project cards');
+  await until('document.querySelector("#projects-screen [data-followed-tag=testing]")', 'auto-sync chip');
   await delay(800);
   await shot('projects');
+
+  // 3b. A project whose folder disappeared: SkillHub keeps the record and offers Relocate folder…
+  const gone = join(home, 'Projects', 'old-api');
+  await mkdir(gone, { recursive: true });
+  await evaluate(`(async () => {
+    const { api } = await import('/js/api.js');
+    const old = await api.addWorkspace(${JSON.stringify(gone)}, 'old-api');
+    await api.updateWorkspace(old.id, { skills: ['api-docs', 'sql-review'], targets: ['claude', 'codex'] });
+  })()`);
+  await rm(gone, { recursive: true, force: true });
+  await evaluate('location.reload()');
+  await until('document.readyState === "complete" && document.querySelector("[data-route=projects]")', 'reload');
+  await evaluate('document.querySelector("dialog[open]")?.close()');
+  await click('[data-route=projects]');
+  await until('[...document.querySelectorAll("#projects-screen .workspace-tab")].some(b => b.textContent.includes("old-api"))', 'old-api tab');
+  await evaluate('[...document.querySelectorAll("#projects-screen .workspace-tab")].find(b => b.textContent.includes("old-api")).click()');
+  await until('document.querySelector("#projects-screen [data-folder-missing]")', 'folder missing notice');
+  await delay(800);
+  await shot('projects-missing');
 
   // 4. Explore: a public repository with a bundle preview open.
   await click('[data-route=explore]');

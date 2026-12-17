@@ -1839,7 +1839,7 @@ dialog.wide-dialog { width: min(980px, calc(100% - 24px)); }
   justify-content: flex-start;
 }
 
-@keyframes live-breathe { 0%, 100% { box-shadow: 0 0 0 0 rgb(var(--live-glow) / .5), 0 0 6px rgb(var(--live-glow) / .55); } 50% { box-shadow: 0 0 0 5px rgb(var(--live-glow) / 0), 0 0 9px rgb(var(--live-glow) / .35); } }
+@keyframes live-ring { 0% { transform: scale(.55); opacity: .85; } 70%, 100% { transform: scale(1.45); opacity: 0; } }
 @keyframes collection-enter { from { opacity: .72; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes preview-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -2415,3 +2415,50 @@ dialog.workspace-add-dialog .dialog-foot [data-add-summary] { margin-right: auto
 .inspect-findings li[data-tone="warn"] .status-badge { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 .inspect-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .inspect-prompt { width: min(480px, calc(100vw - 32px)); }
+
+/* Projects 2.1: auto-sync tags in the project header, "via #tag" badges, folder missing / move notices. */
+.workspace-head-main { flex: 1 1 320px; min-width: 0; }
+.page-subtitle { margin: 4px 0 0; }
+.autosync { flex: 1 1 100%; display: grid; gap: 6px; margin-top: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); }
+.autosync-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.autosync-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.autosync-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 6px; background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.autosync-chip .btn.icon-only { min-height: 22px; padding: 2px; }
+.autosync-chip .ui-icon { width: 14px; height: 14px; }
+.autosync-input { width: 180px; min-height: 30px; }
+.autosync-empty { font-size: .86rem; }
+.autosync-excluded summary { cursor: pointer; font-size: .86rem; color: var(--secondary); }
+.autosync-excluded ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.autosync-excluded li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.via-badge { display: inline-flex; align-items: center; min-height: 22px; padding: 0 7px; border-radius: 4px; font-size: .84rem; font-weight: 600; white-space: nowrap;
+  color: var(--accent); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.via-badge.manual { color: var(--secondary); background: var(--raised); border-color: var(--line); }
+.workspace-missing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--warn); border-left-width: 4px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 8%, var(--surface-1)); }
+.workspace-missing strong { color: var(--warn); }
+.workspace-missing p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.move-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.move-note > span { overflow-wrap: anywhere; }
+.move-note .ui-icon { width: 15px; height: 15px; vertical-align: -2px; color: var(--ok); }
+.relocate-report p { margin: 0; }
+.bulk-help { flex-basis: 100%; }
+
+/* Library Select mode (2.1): hidden until Select is clicked; every row keeps the checkbox column so rows stay aligned. */
+.library-row.selecting { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
+.row-pick { justify-self: center; width: 18px; height: 18px; margin: 0 0 0 8px; accent-color: var(--accent); cursor: pointer; }
+.row-pick-spacer { display: block; cursor: default; }
+@media (max-width: 600px) {
+  .library-row.selecting { grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .library-row.selecting .library-row-status { grid-column: 2 / -1; padding-inline-start: 46px; }
+  .library-row.selecting .row-actions { grid-column: 3; }
+}
+.select-bar { position: sticky; top: 0; z-index: 3; display: grid; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 10px; background: var(--surface-1); box-shadow: var(--e2); }
+.select-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.select-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.select-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.select-tag-input { width: 140px; min-height: 30px; }
+
+/* Hover never moves the Always-loaded meter: a half-pixel lift shifted its text and could flicker at the bottom edge. */
+.btn.ctx-meter:hover:not(:disabled), .btn.ctx-meter:active:not(:disabled) { transform: none; }

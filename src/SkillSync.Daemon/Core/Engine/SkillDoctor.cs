@@ -134,7 +134,7 @@ public static class SkillDoctor
             if (skill.Description.Length > DescriptionLimit)
                 findings.Add(new("description-length", "error", $"Description is {skill.Description.Length} characters; Claude and Codex truncate or reject descriptions over {DescriptionLimit}."));
             else if (skill.Description.Trim().Length + 1 + (skill.WhenToUse ?? string.Empty).Trim().Length > DescriptionLimit && !string.IsNullOrWhiteSpace(skill.WhenToUse))
-                findings.Add(new("description-combined-length", "error", $"Description and “When to use” together are {skill.Description.Trim().Length + 1 + skill.WhenToUse.Trim().Length} characters. Codex, Gemini, Copilot and Windsurf receive them as one description and truncate or reject it over {DescriptionLimit}."));
+                findings.Add(new("description-combined-length", "error", $"Description and “When to use” together are {skill.Description.Trim().Length + 1 + skill.WhenToUse.Trim().Length} characters. Codex, Gemini and Copilot receive them as one description and truncate or reject it over {DescriptionLimit}."));
             else if (skill.Description.Length < 40)
                 findings.Add(new("description-short", "warning", "Description is very short. Say what the skill does and when to use it so agents trigger it reliably."));
             if (!Regex.IsMatch(skill.Description + " " + skill.WhenToUse, @"\b(use|when|whenever|if)\b", RegexOptions.IgnoreCase))

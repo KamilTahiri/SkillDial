@@ -127,18 +127,31 @@ public static class SkillRestEndpoints
             Results.Ok(new { enabled = preferences.SetOnboardingCompleted(RequireEnabled(request)).OnboardingCompleted }));
 
         // Project workspaces: per-project skill sets projected into the project's own AI folders.
-        api.MapGet("/workspaces", (WorkspaceService workspaces) => Results.Json(new
+        api.MapGet("/workspaces", async (WorkspaceService workspaces, CancellationToken ct) =>
+        {
+            // Opening Projects follows folders that were moved or renamed on the same drive (inspect-only: only reported).
+            try { await workspaces.FollowMovedFoldersAsync(ct).ConfigureAwait(false); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+            return Results.Json(new
         {
             workspaces = workspaces.List(),
             targets = WorkspaceTargets.All.Select(target => new
             {
                 id = target, label = WorkspaceTargets.Label(target), @default = WorkspaceTargets.Defaults.Contains(target)
             })
-        }, WebJsonOptions));
+        }, WebJsonOptions);
+        });
         api.MapPost("/workspaces", async (WorkspaceCreateRequest request, WorkspaceService workspaces, CancellationToken ct) =>
             Results.Json(await workspaces.RegisterAsync(request.Path, request.Name, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPut("/workspaces/{id}", async (string id, WorkspaceUpdateRequest request, WorkspaceService workspaces, CancellationToken ct) =>
-            Results.Json(await workspaces.UpdateAsync(id, request.Skills, request.Targets, request.Name, ct, request.KeepLocal, request.Umbrella).ConfigureAwait(false), WebJsonOptions));
+            Results.Json(await workspaces.UpdateAsync(id, request.Skills, request.Targets, request.Name, ct, request.KeepLocal, request.Umbrella,
+                request.Tags, request.Exclude).ConfigureAwait(false), WebJsonOptions));
+        api.MapGet("/workspaces/{id}/relocate-preview", (string id, string path, WorkspaceService workspaces) =>
+            Results.Json(workspaces.PreviewRelocate(id, path), WebJsonOptions));
+        api.MapPost("/workspaces/{id}/relocate", async (string id, WorkspaceRelocateRequest request, WorkspaceService workspaces, CancellationToken ct) =>
+            Results.Json(await workspaces.RelocateAsync(id, request.Path, ct).ConfigureAwait(false), WebJsonOptions));
+        api.MapPost("/workspaces/{id}/dismiss-move", async (string id, WorkspaceService workspaces, CancellationToken ct) =>
+            Results.Json(await workspaces.DismissMoveNoticeAsync(id, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPost("/workspaces/{id}/sync", async (string id, WorkspaceService workspaces, CancellationToken ct) =>
             Results.Json(await workspaces.SyncAsync(id, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapDelete("/workspaces/{id}", async (string id, bool? remove_files, WorkspaceService workspaces, CancellationToken ct) =>
@@ -562,12 +575,17 @@ public static class SkillRestEndpoints
         api.MapGet("/tags", (SyncEngine engine) => Results.Json(engine.ListTags(), WebJsonOptions));
         api.MapPost("/tags", async (TagDeleteRequest request, SyncEngine engine, CancellationToken ct) =>
             Results.Ok(new { tag = await engine.CreateTagAsync(request.Tag, ct).ConfigureAwait(false) }));
-        api.MapPost("/tags/rename", async (TagRenameRequest request, SyncEngine engine, CancellationToken ct) =>
-            Results.Json(await engine.ChangeTagAsync(request.OldTag, request.NewTag, ct).ConfigureAwait(false), WebJsonOptions));
-        api.MapPost("/tags/delete", async (TagDeleteRequest request, SyncEngine engine, CancellationToken ct) =>
-            Results.Json(await engine.ChangeTagAsync(request.Tag, null, ct).ConfigureAwait(false), WebJsonOptions));
-        api.MapPost("/tags/undo/{id:guid}", async (Guid id, SyncEngine engine, CancellationToken ct) =>
-            Results.Ok(new { updated_skills = await engine.UndoTagChangeAsync(id, ct).ConfigureAwait(false) }));
+        // Through the project service, so projects subscribed to the tag follow the rename (or drop a deleted tag).
+        api.MapPost("/tags/rename", async (TagRenameRequest request, WorkspaceService workspaces, CancellationToken ct) =>
+            Results.Json(await workspaces.ChangeTagAsync(request.OldTag, request.NewTag, ct).ConfigureAwait(false), WebJsonOptions));
+        api.MapPost("/tags/delete", async (TagDeleteRequest request, WorkspaceService workspaces, CancellationToken ct) =>
+            Results.Json(await workspaces.ChangeTagAsync(request.Tag, null, ct).ConfigureAwait(false), WebJsonOptions));
+        api.MapPost("/tags/undo/{id:guid}", async (Guid id, WorkspaceService workspaces, CancellationToken ct) =>
+            Results.Ok(new { updated_skills = await workspaces.UndoTagChangeAsync(id, ct).ConfigureAwait(false) }));
+        // Library Select mode: add or remove tags on several skills in one write per skill.
+        api.MapPost("/skills/tags/batch", async (SkillTagBatchRequest request, SyncEngine engine, CancellationToken ct) =>
+            Results.Json(await engine.EditTagsAsync(request.Names ?? [], (request.Add ?? []).Select(SyncEngine.NormalizeTag).ToList(),
+                (request.Remove ?? []).Select(SyncEngine.NormalizeTag).ToList(), "ui:select", ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPatch("/skills/{name}/tags", async (string name, SkillTagPatch request, SyncEngine engine, CancellationToken ct) =>
             SkillResult(engine, await engine.SetSkillTagsAsync(name, request.Tag, request.Add, ct).ConfigureAwait(false)));
 
@@ -774,7 +792,9 @@ public sealed record ConflictRecoveryRequest(string Id, string Revision);
 public sealed record FolderOpenRequest(string Path);
 public sealed record WorkspaceCreateRequest(string Path, string? Name);
 public sealed record WorkspaceUpdateRequest(IReadOnlyList<string>? Skills, IReadOnlyList<string>? Targets, string? Name,
-    [property: System.Text.Json.Serialization.JsonPropertyName("keep_local")] bool? KeepLocal = null, bool? Umbrella = null);
+    [property: System.Text.Json.Serialization.JsonPropertyName("keep_local")] bool? KeepLocal = null, bool? Umbrella = null,
+    IReadOnlyList<string>? Tags = null, IReadOnlyList<string>? Exclude = null);
+public sealed record WorkspaceRelocateRequest(string Path);
 public sealed record SkillPackExportRequest(IReadOnlyList<string>? Names);
 public sealed record SkillPackUploadRequest([property: System.Text.Json.Serialization.JsonPropertyName("file_name")] string? FileName, string? Data);
 public sealed record TagRenameRequest(
@@ -785,6 +805,7 @@ public sealed record TagDeleteRequest(
 
 
 public sealed record SkillTagPatch(string Tag, bool Add);
+public sealed record SkillTagBatchRequest(IReadOnlyList<string>? Names, IReadOnlyList<string>? Add, IReadOnlyList<string>? Remove);
 
 internal sealed record ThemeRequest(string Theme);
 

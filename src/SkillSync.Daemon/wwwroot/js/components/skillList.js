@@ -108,6 +108,77 @@ export function createLibrary(root, app) {
     densityButton.title = label;
   }
   applyDensity();
+  // Select mode: checkboxes stay hidden until the user clicks Select, so the library list stays clean.
+  let selecting = false;
+  const selected = new Set();
+  let selectableVisible = [];
+  const selectable = skill => !skill.is_catalog_only && skill.source_category !== 'system';
+  const selectButton = button([icon('check'), 'Select'], () => setSelecting(!selecting), '', {
+    id: 'library-select', 'aria-pressed': 'false', title: 'Select several skills to change their scope, tags or projects at once' });
+  const selectBar = h('div', { class: 'select-bar', hidden: true, role: 'region', 'aria-label': 'Selected skills', 'data-select-bar': '' });
+  function setSelecting(on) {
+    selecting = on;
+    if (!on) selected.clear();
+    selectButton.setAttribute('aria-pressed', String(on));
+    selectButton.replaceChildren(icon(on ? 'close' : 'check'), on ? 'Done' : 'Select');
+    root.classList.toggle('is-selecting', on);
+    render();
+  }
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && selecting && !event.target.closest?.('dialog, .filter-menu, input[type=text], input[type=search]')) {
+      event.preventDefault();
+      setSelecting(false);
+      selectButton.focus();
+    }
+  });
+  function renderSelectBar() {
+    selectBar.hidden = !selecting;
+    if (!selecting) { selectBar.replaceChildren(); return; }
+    const names = [...selected];
+    const none = names.length === 0;
+    const allVisible = selectableVisible.length > 0 && selectableVisible.every(name => selected.has(name));
+    const after = async message => { notify(message, { tone: 'success' }); await app.refresh(); app.refreshBudget?.(); };
+    const tagInput = h('input', { class: 'input select-tag-input', type: 'text', placeholder: 'tag', 'aria-label': 'Tag for the selected skills',
+      'data-select-tag': '', list: 'select-bar-tags' });
+    const tagList = h('datalist', { id: 'select-bar-tags' }, tagsForCollection().map(tag => h('option', { value: tag })));
+    const tagAction = adding => event => busy(event.currentTarget, async () => {
+      const tag = tagSlug(tagInput.value.replace(/^#/, ''));
+      const result = await api.batchTags(names, adding ? [tag] : [], adding ? [] : [tag]);
+      await after((adding ? 'Tagged ' : 'Removed #' + tag + ' from ') + result.changed.length + (result.changed.length === 1 ? ' skill' : ' skills') +
+        (adding ? ' #' + tag : '') + (result.skipped.length ? ' (' + result.skipped.length + ' skipped)' : '') + '.');
+    });
+    selectBar.replaceChildren(
+      h('div', { class: 'select-bar-head' },
+        h('strong', { role: 'status', 'data-select-count': '' }, names.length + ' selected'),
+        button(allVisible ? 'Clear selection' : 'Select all ' + selectableVisible.length, () => {
+          if (allVisible) selected.clear(); else selectableVisible.forEach(name => selected.add(name));
+          render();
+        }, 'quiet small', { 'data-select-all': '' })),
+      h('div', { class: 'select-bar-actions' },
+        h('span', { class: 'select-bar-group', role: 'group', 'aria-label': 'Scope' }, h('span', { class: 'muted' }, 'Scope'),
+          ...Object.entries(SCOPES).map(([scope, label]) => button(label, event => busy(event.currentTarget, async () => {
+            await applyScope(app, { names }, scope);
+          }), 'small', { disabled: none, 'data-select-scope': scope }))),
+        h('span', { class: 'select-bar-group', role: 'group', 'aria-label': 'Tags' }, h('span', { class: 'muted' }, 'Tag'), tagInput, tagList,
+          button([icon('plus'), 'Add'], tagAction(true), 'small', { disabled: none, 'data-select-add-tag': '' }),
+          button('Remove', tagAction(false), 'small quiet', { disabled: none, 'data-select-remove-tag': '' })),
+        button([icon('projects'), 'Add to project…'], () => addSelectionToProject(names), 'small', { disabled: none, 'data-select-project': '' })));
+  }
+  async function addSelectionToProject(names) {
+    const { workspaces } = await api.workspaces();
+    if (!workspaces.length) { notify('Add a project first in the Projects tab.'); return; }
+    const choice = select(workspaces.map(project => [project.id, project.name]), workspaces[0].id, { 'aria-label': 'Project', 'data-select-project-choice': '' });
+    const feedback = h('div', { role: 'status' });
+    const add = button('Add ' + names.length + (names.length === 1 ? ' skill' : ' skills'), () => busy(add, async () => {
+      const project = workspaces.find(item => item.id === choice.value);
+      const next = await api.updateWorkspace(project.id, { skills: [...new Set([...project.skills, ...names])] });
+      dialog.close();
+      notify('Added ' + names.length + (names.length === 1 ? ' skill' : ' skills') + ' to ' + next.name + '.', { tone: 'success' });
+      await app.refresh();
+    }, error => feedback.replaceChildren(errorText(error.message))), 'primary', { 'data-select-project-apply': '' });
+    const dialog = modal('Add to a project', [field('Project', choice,
+      'SkillHub writes the selected skills into that project’s AI folders. Global skills are already active everywhere, so no project copy is written for them.'), feedback], add);
+  }
   const results = h('div', { id: 'library-results' });
   const summary = h('div', { class: 'sync-summary', hidden: true });
   const collectionView = h('div', { class: 'stack library-view' }, summary, results);
@@ -131,9 +202,9 @@ export function createLibrary(root, app) {
       })));
   root.append(h('div', { class: 'stack library-body' }, count,
     h('div', { class: 'library-search-row', role: 'search', 'aria-label': 'Library' },
-      h('div', { class: 'search-field' }, search), filtersButton, sorter, densityButton,
+      h('div', { class: 'search-field' }, search), filtersButton, sorter, densityButton, selectButton,
       button([icon('plus'), 'New skill'], () => app.newSkill(), 'primary', { id: 'new-skill' })),
-    healthRow, navigation, filterPanel, active, collectionView));
+    healthRow, navigation, filterPanel, active, selectBar, collectionView));
 
   function toggleFilters() {
     filterPanel.hidden = !filterPanel.hidden;
@@ -397,8 +468,18 @@ export function createLibrary(root, app) {
           menu);
         const updateBadge = update && button([icon('sync'), 'Update'], () => reviewUpdate(app, skill), 'small update-badge',
           { title: update.repo + ' has a newer version', 'aria-label': 'Review the upstream update for ' + (skill.title || skill.name) });
-        return h('li', { class: 'result-row library-row' }, row, h('div', { class: 'library-row-status' }, updateBadge, providers, exceptions), quick);
+        // In Select mode every row keeps a checkbox column; skills that cannot be changed keep an empty slot, so rows stay aligned.
+        const pick = selecting && (selectable(skill)
+          ? h('input', { type: 'checkbox', class: 'row-pick', checked: selected.has(skill.name), 'data-select-skill': skill.name,
+            'aria-label': 'Select ' + (skill.title || skill.name), onchange: event => {
+              if (event.target.checked) selected.add(skill.name); else selected.delete(skill.name);
+              renderSelectBar();
+            } })
+          : h('span', { class: 'row-pick row-pick-spacer', 'aria-hidden': 'true', title: 'SkillHub’s own and built-in skills are not part of bulk actions' }));
+        return h('li', { class: 'result-row library-row' + (selecting ? ' selecting' : '') }, pick, row,
+          h('div', { class: 'library-row-status' }, updateBadge, providers, exceptions), quick);
       };
+      selectableVisible = ordered.filter(selectable).map(skill => skill.name);
       const list = h('ul', { class: 'results library-cards' }, ordered.slice(0, limit).map(libraryRow));
       // Templates stay out of provider sync (they would cost context in every chat): say so once above the list.
       const templateNote = collection === 'template' && !allScope && h('p', { class: 'collection-note', 'data-template-note': '' }, icon('info'),
@@ -412,6 +493,8 @@ export function createLibrary(root, app) {
         return index;
       }, list, 'skills');
     }
+    if (state !== 'ready' || !visible.length) selectableVisible = [];
+    renderSelectBar();
     if (focused) root.querySelector('[data-control="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
   }
 
@@ -420,6 +503,7 @@ export function createLibrary(root, app) {
     update(data) {
       snapshot = data;
       budget.refresh();
+      for (const name of [...selected]) if (!data.skills.some(skill => skill.name === name && selectable(skill))) selected.delete(name);
       installed = installedProviders(data.providers);
       health = new WeakMap();
       if (filters.provider && !installed.includes(filters.provider)) filters.provider = '';
@@ -472,9 +556,11 @@ function showTagManager(app, initialTags, onUsage) {
             const next = tagSlug(editor.value);
             if (next === tag) { dialog.close(); return; }
             const existing = tags.find(item => item.tag === next);
-            if (!await confirmAction(existing ? 'Merge tags' : 'Rename tag', existing
+            const following = await subscribersOf(tag);
+            const projectsNote = following.length ? ' Projects that auto-sync #' + tag + ' (' + following.map(item => item.name).join(', ') + ') follow #' + next + ' instead.' : '';
+            if (!await confirmAction(existing ? 'Merge tags' : 'Rename tag', (existing
               ? 'Move #' + tag + ' to #' + next + ' on ' + count + ' skills. #' + next + ' already has ' + existing.skill_count + ' skills.'
-              : 'Rename #' + tag + ' to #' + next + ' on ' + count + ' skills.', existing ? 'Merge tags' : 'Rename tag', false)) return;
+              : 'Rename #' + tag + ' to #' + next + ' on ' + count + ' skills.') + projectsNote, existing ? 'Merge tags' : 'Rename tag', false)) return;
             const result = await api.renameTag(tag, next);
             dialog.close();
             await after(result);
@@ -482,12 +568,43 @@ function showTagManager(app, initialTags, onUsage) {
           const dialog = modal('Rename #' + tag, [field('New tag name', editor), feedback], save);
         }, 'small', { 'aria-label': 'Rename #' + tag }),
         button('Delete', async () => {
-          if (!(await confirmAction('Delete #' + tag, 'Remove this tag from ' + count + ' skills?', 'Delete tag'))) return;
-          try { await after(await api.deleteTag(tag)); } catch (error) { outcome.replaceChildren(errorText(error.message)); }
+          const following = await subscribersOf(tag);
+          const pin = following.length ? await confirmDeleteFollowed(tag, count, following) : await confirmAction('Delete #' + tag, 'Remove this tag from ' + count + ' skills?', 'Delete tag');
+          if (pin === false) return;
+          try {
+            // Pinning first: those skills become hand-picked in each project, so deleting the tag removes nothing there.
+            if (pin === 'pin') for (const project of following) {
+              const viaTag = Object.entries(project.delivered_by ?? {}).filter(([, reasons]) => reasons.includes('#' + tag)).map(([key]) => key);
+              await api.updateWorkspace(project.id, { skills: [...new Set([...project.skills, ...viaTag])] });
+            }
+            await after(await api.deleteTag(tag));
+          } catch (error) { outcome.replaceChildren(errorText(error.message)); }
         }, 'small danger', { 'aria-label': 'Delete #' + tag })))));
   }
+  async function subscribersOf(tag) {
+    try { return (await api.workspaces()).workspaces.filter(project => (project.tags ?? []).includes(tag)); }
+    catch { return []; }
+  }
+  /** Resolves 'pin' (keep the skills in the projects), true (delete and let them leave) or false (cancel). */
+  function confirmDeleteFollowed(tag, count, following) {
+    return new Promise(resolve => {
+      let answer = false;
+      const keep = h('input', { type: 'checkbox', checked: true, 'data-pin-followed': '' });
+      const cancel = button('Cancel', () => dialog.close(), '', { autofocus: true });
+      const accept = button('Delete tag', () => { answer = keep.checked ? 'pin' : true; dialog.close(); }, 'danger');
+      const dialog = modal('Delete #' + tag, [
+        h('p', {}, 'Remove this tag from ' + count + (count === 1 ? ' skill' : ' skills') + '?'),
+        h('p', {}, (following.length === 1 ? 'The project ' : 'The projects ') + following.map(item => item.name).join(', ') +
+          ' auto-sync #' + tag + '. Without the tag, its skills stop syncing there.'),
+        h('label', { class: 'checkbox-row' }, keep, ' Keep these skills in ' + (following.length === 1 ? 'that project' : 'those projects') + ' (add them by hand)')],
+      [cancel, accept]);
+      dialog.dataset.deleteFollowedTag = '';
+      dialog.addEventListener('close', () => resolve(answer), { once: true });
+    });
+  }
   async function after(result) {
-    outcome.replaceChildren(h('p', {}, result.updated_skills + ' skills updated.'));
+    outcome.replaceChildren(h('p', {}, result.updated_skills + ' skills updated.' +
+      (result.projects?.length ? ' Auto-sync updated in ' + result.projects.join(', ') + '.' : '')));
     if (result.undo_id) {
       const undo = button('Undo', () => busy(undo, async () => {
         await api.undoTag(result.undo_id);

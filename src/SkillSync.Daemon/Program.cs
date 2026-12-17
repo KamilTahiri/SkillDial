@@ -399,6 +399,9 @@ public static class Program
         {
             try { await workspaces.RetireRemovedTargetsAsync().ConfigureAwait(false); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException) { }
+            // 2.1: follow project folders moved or renamed while SkillHub was closed, and record folder identities.
+            try { await workspaces.FollowMovedFoldersAsync().ConfigureAwait(false); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException) { }
         });
 
         app.Use(access.InvokeAsync);

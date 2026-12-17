@@ -44,15 +44,15 @@ public sealed record ContextBudgetReport(
 
 /// <summary>
 /// The always-loaded cost of the library: every globally synced skill puts its name, description and "when to use" into
-/// every conversation of every tool that lists skills. Rule-file tools that load whole rules (Cline, Roo Code) also pay
-/// for the body. Estimates use four characters per token, like Skill Doctor.
+/// every conversation of every tool that lists skills. Estimates use four characters per token, like Skill Doctor.
 /// </summary>
 public static class ContextBudget
 {
     /// <summary>
-    /// Claude Code shares one skill-listing budget (a small share of the context window) between every skill, command
-    /// and plugin; once it is used up, it lists further skills by name only, so their descriptions can no longer
-    /// trigger them. Keeping SkillHub's share near 2k tokens leaves room for plugins; past 4k descriptions get dropped.
+    /// AI coding agents give skill listings a small share of the context window, shared with commands and plugins; once it
+    /// is used up they shorten descriptions or list skills by name only, so those descriptions can no longer trigger them.
+    /// Keeping SkillHub's share near 2k tokens leaves room for the rest; past about 4k descriptions get dropped.
+    /// The user interface never names one agent here: the limit is a property of skill listings in general.
     /// </summary>
     public const int SafeTokens = 2000;
     public const int LimitTokens = 4000;
@@ -103,8 +103,8 @@ public static class ContextBudget
         var state = tokens > LimitTokens ? "over" : tokens > SafeTokens ? "warning" : "ok";
         var message = state switch
         {
-            "over" => $"About {Format(tokens)} tokens of skill descriptions load into every chat. Claude Code shares a small listing budget with plugins and starts listing skills by name only, so some descriptions never trigger. Move niche packs to Project-only.",
-            "warning" => $"About {Format(tokens)} tokens of skill descriptions load into every chat. That is getting close to where Claude Code drops descriptions; consider making niche packs Project-only.",
+            "over" => $"About {Format(tokens)} tokens of skill descriptions load into every chat. AI coding agents keep only a small budget for skill listings, so above about {Format(LimitTokens)} they shorten or skip descriptions and skills trigger unreliably. Move niche packs to Project-only.",
+            "warning" => $"About {Format(tokens)} tokens of skill descriptions load into every chat. That is getting close to where AI coding agents start shortening or skipping skill descriptions; consider making niche packs Project-only.",
             _ => $"About {Format(tokens)} tokens of skill descriptions load into every chat. That is within a comfortable budget."
         };
         return new ContextBudgetReport(tokens, characters, managed.Count(skill => skill.IsGlobal),

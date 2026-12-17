@@ -47,7 +47,9 @@ const template = { ...sample, name: 'template', catalog_id: 'fixture-template', 
 const system = { ...sample, name: 'bootstrap', source_category: 'system', tags: ['system', 'skillhub', 'meta-skill'] };
 const item = name => ({ slug: name.toLowerCase(), title: name, description: name, repo: 'fixture/repo',
   path: name + '/SKILL.md', git_ref: 'main', kind: name === 'Skill 29' ? 'doc' : 'skill', group: name === 'Skill 29' ? 'docs' : 'skills',
-  file_count: name === 'Fast' ? 1 : 0, stars: name === 'Fast' ? 18400 : undefined });
+  file_count: name === 'Fast' ? 1 : 0, stars: name === 'Fast' ? 18400 : undefined,
+  // Skill 3 is already in the library (an empty checkbox slot keeps it aligned); Skill 5 is an offline catalog skill, pickable too.
+  is_installed: name === 'Skill 3', ...(name === 'Skill 5' ? { repo: 'local/catalog', source: 'local/catalog/skill-5', git_ref: 'LOCAL' } : {}) });
 
 async function fixtureServer() {
   let releaseSlow;
@@ -62,7 +64,7 @@ async function fixtureServer() {
       { kind: 'codex-twice', skill: 'react-testing', message: 'Codex lists this skill twice.', paths: ['/c', '/d'] }],
     enable_sync: { skills_to_adopt: 3, copies_to_write: 3, reviews_needed: 1, bootstrap_tools: ['Claude', 'ChatGPT / Codex'], library_path: '/lib',
       steps: ['Copy 3 skills into your SkillHub library at /lib.', 'Write 3 missing copies so each installed tool has the same skills.'] } };
-  const fixture = { mode: 'active', enabled: false, appearance: {}, appearanceRequests: [], manyProviders: false, scopeRequests: [], triggerPrompts: [], updateApplied: false, onboarded: true, workspaces: [], workspaceUpdate: null, packUpload: null, packApply: null, releaseSlow, slowFinished: false, theme: 'dark', tray: true, startup: true, reviewed: null, applied: null, preparing: new Map(), prefetched: new Map(), skillsShPages: [], events: null, reads: 0 };
+  const fixture = { mode: 'active', enabled: false, appearance: {}, appearanceRequests: [], manyProviders: false, scopeRequests: [], triggerPrompts: [], updateApplied: false, onboarded: true, workspaces: [], workspaceUpdate: null, tagBatches: [], relocated: null, packUpload: null, packApply: null, releaseSlow, slowFinished: false, theme: 'dark', tray: true, startup: true, reviewed: null, applied: null, preparing: new Map(), prefetched: new Map(), skillsShPages: [], events: null, reads: 0 };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const send = (value, status = 200) => {
@@ -173,11 +175,31 @@ async function fixtureServer() {
       }
       if (route === '/workspaces/ws1' && req.method === 'PUT') {
         const current = fixture.workspaces[0];
-        Object.assign(current, { skills: data.skills, targets: data.targets, file_count: data.skills.length * data.targets.length,
-          last_synced_at: '2026-11-15T10:00:00Z', keep_local: data.keep_local, also_global: data.skills.filter(name => name === 'fixture'),
+        // Followed tags deliver every managed skill that has them (minus exclusions), as WorkspaceService.EffectiveSkills does.
+        const tags = data.tags ?? current.tags ?? [], exclude = data.exclude ?? current.exclude ?? [];
+        const by = Object.fromEntries(data.skills.map(name => [name, ['manual']]));
+        for (const skill of [sample, healthy, needsAttention]) {
+          const via = (skill.tags ?? []).filter(tag => tags.includes(tag)).map(tag => '#' + tag);
+          if (via.length && (!exclude.includes(skill.name) || data.skills.includes(skill.name))) by[skill.name] = [...(by[skill.name] ?? []), ...via];
+        }
+        const delivered = Object.keys(by).sort();
+        Object.assign(current, { skills: data.skills, targets: data.targets, file_count: delivered.length * data.targets.length, tags, exclude, delivered, delivered_by: by,
+          last_synced_at: '2026-11-15T10:00:00Z', keep_local: data.keep_local, also_global: delivered.filter(name => name === 'fixture'),
           umbrella: data.umbrella === true, children: data.umbrella ? ['obby', 'tycoon'] : null });
         fixture.workspaceUpdate = data;
         return send(current);
+      }
+      if (route === '/workspaces/ws1/relocate-preview') return send({ path: url.searchParams.get('path'), owned_files: 4, found: 3, edited: 1, umbrella: false, children: null });
+      if (route === '/workspaces/ws1/relocate' && req.method === 'POST') {
+        const current = fixture.workspaces[0];
+        fixture.relocated = data;
+        Object.assign(current, { moved_from: current.path, moved_at: '2026-11-15T11:00:00Z', path: data.path, exists: true, folder_state: 'ok', issues: [] });
+        return send(current);
+      }
+      if (route === '/workspaces/ws1/dismiss-move' && req.method === 'POST') { delete fixture.workspaces[0].moved_from; return send(fixture.workspaces[0]); }
+      if (route === '/skills/tags/batch' && req.method === 'POST') {
+        fixture.tagBatches.push(data);
+        return send({ changed: data.names, unchanged: [], skipped: [] });
       }
       if (route === '/skillpacks/preview') {
         fixture.packUpload = data;
@@ -617,6 +639,14 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.equal(await evaluate('document.querySelector("[data-control=deselect-all]").textContent'), 'Deselect all');
       await textButton('Deselect all');
       await wait('document.querySelector(".batch-bar").hidden');
+      // Every row keeps the checkbox column: an installed skill gets an empty slot, an offline catalog skill a real checkbox.
+      assert.deepEqual(await evaluate(`(() => {
+        const rows = [...document.querySelectorAll("#explore-screen .result-row")];
+        const row = title => rows.find(item => ["", " review"].some(end => item.querySelector(".result-title")?.textContent === title + end));
+        const lefts = new Set(rows.slice(0, 8).map(item => Math.round(item.querySelector(".result-button").getBoundingClientRect().left)));
+        return { slot: row("Skill 3").firstElementChild.matches("span.result-pick-spacer"), catalog: row("Skill 5").firstElementChild.matches("input.result-pick"),
+          aligned: lefts.size, every: rows.every(item => item.firstElementChild.classList.contains("result-pick")) };
+      })()`), { slot: true, catalog: true, aligned: 1, every: true });
       await wait('document.querySelector("#explore-screen .result-row:nth-child(2) .result-title")?.textContent === "Fast review"');
       assert.equal(fixture.preparing.size, 0);
       await click('#explore-screen .result-row:nth-child(1) button');
@@ -902,6 +932,25 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await click('[data-control="category-user"]');
       await wait('!document.querySelector("[data-template-note]")');
 
+      // Library Select mode: no checkboxes until Select is clicked; SkillHub's own and built-in skills keep an empty slot.
+      assert.equal(await evaluate('document.querySelector("#library-screen .row-pick")'), null, 'checkboxes are hidden by default');
+      await click('#library-select');
+      await wait('document.querySelector("#library-screen [data-select-skill=fixture]") && !document.querySelector("[data-select-bar]").hidden');
+      assert.equal(await evaluate('document.querySelector("#library-select").getAttribute("aria-pressed")'), 'true');
+      assert.equal(await evaluate('document.querySelector("[data-select-add-tag]").disabled'), true, 'nothing selected yet');
+      await click('[data-select-all]');
+      await wait('/^3 selected/.test(document.querySelector("[data-select-count]").textContent)');
+      await evaluate('(() => { const box = document.querySelector("[data-select-tag]"); box.value = "#Review"; })()');
+      await click('[data-select-add-tag]');
+      await until(() => fixture.tagBatches.length === 1, 'the batch tag request was not sent');
+      assert.deepEqual([...fixture.tagBatches[0].names].sort(), ['conflicted', 'fixture', 'mirrored']);
+      assert.deepEqual([fixture.tagBatches[0].add, fixture.tagBatches[0].remove], [['review'], []]);
+      await click('[data-select-scope=project]');
+      await until(() => fixture.scopeRequests.at(-1)?.names?.length === 3, 'bulk scope was not sent');
+      await click('#library-select');
+      await wait('!document.querySelector("#library-screen .row-pick") && document.querySelector("[data-select-bar]").hidden', 'Done did not leave Select mode');
+      const scopesBeforeProjects = fixture.scopeRequests.length;
+
       // Projects: add a folder, choose skills and targets, save.
       await click('[data-route="projects"]');
       await wait('document.querySelector("#projects-screen .workspaces-empty")');
@@ -932,7 +981,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await click('.workspace-targets input[data-target="gemini"]');
       await click('.workspace-foot .primary');
       await until(() => fixture.workspaceUpdate, 'Workspace update was not sent');
-      assert.deepEqual(fixture.workspaceUpdate, { skills: ['fixture'], targets: ['claude', 'codex', 'gemini'], keep_local: true, umbrella: false });
+      assert.deepEqual(fixture.workspaceUpdate, { skills: ['fixture'], targets: ['claude', 'codex', 'gemini'], keep_local: true, umbrella: false, tags: [], exclude: [] });
       await wait('document.querySelector(".workspace-detail")?.textContent.includes("3 files written")');
       // Saved skills are cards with a real Remove button: its own border and surface, red on hover.
       assert.deepEqual(await evaluate(`(() => { const remove = document.querySelector("[data-active-skills] .workspace-card[data-row-skill=fixture] [data-remove-skill=fixture]");
@@ -946,10 +995,10 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.equal(await evaluate('document.querySelector("[data-keep-local]").checked'), true);
       await evaluate('window.__detailBeforeScope = document.querySelector(".workspace-detail")');
       await click('[data-make-project-only="fixture"]');
-      await until(() => fixture.scopeRequests.length === 2, 'Project-only switch was not sent');
+      await until(() => fixture.scopeRequests.length === scopesBeforeProjects + 1, 'Project-only switch was not sent');
       // The switch refreshes the library and then re-renders the project: wait for it, or the next click lands on the old view.
       await wait('document.querySelector(".workspace-detail") && document.querySelector(".workspace-detail") !== window.__detailBeforeScope', 'project did not re-render after the scope switch');
-      assert.deepEqual(fixture.scopeRequests[1], { scope: 'project', names: ['fixture'] });
+      assert.deepEqual(fixture.scopeRequests[scopesBeforeProjects], { scope: 'project', names: ['fixture'] });
       assert.doesNotMatch(await evaluate('document.querySelector("main").textContent'), /github\/instructions/);
       assert.match(await evaluate('document.querySelector("[data-umbrella-note]")?.textContent ?? ""'), /umbrella folder once/);
       assert.equal(await evaluate('document.querySelector("#projects-screen .page-heading .actions .btn").hidden'), false);
@@ -1017,6 +1066,54 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.match(await evaluate('document.querySelector("[data-bulk-status]").textContent'), /Removed 2 skills \(#two\)/);
       await click('[data-add-save]');
       await until(() => fixture.workspaceUpdate?.skills?.join() === 'conflicted', 'Tag selection was not saved: ' + JSON.stringify(fixture.workspaceUpdate));
+
+      // Auto-sync tags: subscribe to #three from + Add skills; its skills arrive "via #three", next to the hand-picked one.
+      await size(1280, 900, 1);
+      await wait('innerWidth === 1280');
+      assert.match(await evaluate('document.querySelector("[data-projects-subtitle]").textContent'), /subscribe to tags so new ones arrive automatically/);
+      await wait('document.querySelector(".workspace-foot .primary")?.disabled && document.querySelector("[data-autosync]")', 'the project did not settle after saving');
+      assert.match(await evaluate('document.querySelector("[data-autosync]").textContent'), /Auto-sync tags[\s\S]*No tags yet/);
+      await click('[data-open-add-skills]');
+      await wait('document.querySelector("dialog[open] [data-bulk-follow]")');
+      await chooseBulk('tag:three');
+      assert.match(await evaluate('document.querySelector("[data-bulk-add]").textContent'), /Add current \d+ once/);
+      assert.match(await evaluate('document.querySelector("[data-bulk-help]").textContent'), /skills that get the tag later arrive too/);
+      await click('[data-bulk-follow]');
+      assert.match(await evaluate('document.querySelector("[data-bulk-status]").textContent'), /Following #three/);
+      assert.equal(await evaluate('document.querySelector("[data-bulk-follow]").textContent'), 'Unsubscribe');
+      await click('[data-add-save]');
+      await until(() => fixture.workspaceUpdate?.tags?.join() === 'three', 'the followed tag was not saved: ' + JSON.stringify(fixture.workspaceUpdate));
+      assert.deepEqual(fixture.workspaceUpdate.skills, ['conflicted']);
+      await wait('document.querySelector("[data-autosync] [data-followed-tag=three]") && document.querySelector("[data-row-skill=mirrored] [data-via-tag=three]")', 'auto-sync chip or via badge missing');
+      assert.ok(await evaluate('!!document.querySelector("[data-row-skill=conflicted] [data-manual=conflicted]")'), 'hand-picked skills say Added manually');
+      assert.match(await evaluate('document.querySelector(".workspace-tab.active, .workspace-tab[aria-current=true], .workspace-tab")?.textContent'), /#three/);
+      // Removing a tag-delivered skill asks: stop syncing the tag, or exclude only this skill.
+      await click('[data-remove-skill="mirrored"]');
+      await wait('document.querySelector("dialog[open][data-remove-tagged-dialog] [data-unfollow-tag=three]")', 'the remove-tagged choice did not open');
+      assert.match(await evaluate('document.querySelector("[data-unfollow-tag=three]").textContent'), /Stop syncing #three \(removes \d+ skills?\)/);
+      await click('[data-exclude-skill="mirrored"]');
+      await wait('document.querySelector(".workspace-card.is-leaving[data-row-skill=mirrored]")?.textContent.includes("Excluded")');
+      await click('.workspace-foot .primary');
+      await until(() => fixture.workspaceUpdate?.exclude?.join() === 'mirrored', 'the exclusion was not saved: ' + JSON.stringify(fixture.workspaceUpdate));
+      await wait('document.querySelector("[data-excluded] [data-restore-skill=mirrored]")', 'excluded skills are listed with Restore');
+
+      // Folder missing: Relocate folder… checks the new place, then keeps the project's skills and tags.
+      Object.assign(fixture.workspaces[0], { exists: false, folder_state: 'missing' });
+      await click('[data-route="library"]');
+      await click('[data-route="projects"]');
+      await wait('document.querySelector("[data-folder-missing=missing] [data-relocate]")', 'Folder missing notice did not appear');
+      assert.match(await evaluate('document.querySelector(".workspace-tab small").textContent'), /folder missing/);
+      await click('[data-relocate]');
+      await wait('document.querySelector("dialog[open][data-relocate-dialog] [data-relocate-path]")');
+      assert.equal(await evaluate('document.querySelector("[data-relocate-apply]").disabled'), true, 'Relocate waits for a check');
+      await evaluate('(() => { const box = document.querySelector("[data-relocate-path]"); box.value = "D:/code/demo-app"; box.dispatchEvent(new Event("input")); })()');
+      await click('[data-relocate-check]');
+      await wait('/3 of 4 SkillHub files found here \\(1 edited/.test(document.querySelector("[data-relocate-report]").textContent)', 'relocate preview missing');
+      await click('[data-relocate-apply]');
+      await until(() => fixture.relocated?.path === 'D:/code/demo-app', 'relocate was not sent');
+      await wait('document.querySelector("[data-moved-from]") && !document.querySelector("[data-folder-missing]")', 'the move note did not replace the missing notice');
+      await click('[data-dismiss-move]');
+      await wait('!document.querySelector("[data-moved-from]")', 'Dismiss did not hide the move note');
 
       // Relative times are English whatever the system locale is.
       await send('Emulation.setLocaleOverride', { locale: 'de-DE' });

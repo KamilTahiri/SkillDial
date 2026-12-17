@@ -559,6 +559,9 @@ public sealed partial class SyncEngine : IAsyncDisposable
 
     private Task PersistAsync() => _storage.SaveLedgerAsync(_ledger);
 
+    /// <summary>Reports something SkillHub did on its own outside the skill engine (a project folder it followed) in the activity feed.</summary>
+    public void PublishNotice(string source, string action, string details) => PublishActivity(string.Empty, source, action, details);
+
     private void PublishActivity(string slug, string source, string action, string details)
     {
         var item = new SyncActivityNotification(DateTimeOffset.UtcNow, slug, source, action, details, Interlocked.Increment(ref _activitySequence));

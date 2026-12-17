@@ -8,8 +8,15 @@
 // The pointer, the caption pill (bottom left, clear of the app's toasts) and the budget pulse are overlays drawn by this script, never part of the app.
 //
 // Smooth and deterministic: every frame is captured on its own and stamped 1/20 s (a pause is one frame with a longer
-// duration), the pointer moves a fixed eased step per frame, and the page's animation clock is slowed to the capture
-// speed (Animation.setPlaybackRate) so the app's own transitions play out evenly across frames.
+// duration) and the pointer moves a fixed eased step per frame. Two things used to make the GIF flicker:
+//  - Hover flashes: a real mouseMoved on every step lit up each card, tab and button the pointer crossed for a frame or
+//    two. Now only the drawn pointer travels; the real mouse moves once to an inert spot when a glide starts and once
+//    onto the target when it arrives, and each glide checks that nothing else was hovered on the way.
+//  - Wall-clock animations: CSS transitions ran on real time while screenshots took a varying time, so they stuttered.
+//    Every page animation is now paused and stepped by exactly 1/20 s per frame (Web Animations currentTime); endless
+//    ones (the status dot) are held still, so they never shimmer in the GIF.
+// After encoding, the frames are scanned for flashes (a region that changes for one frame and changes back), and any
+// flash fails the run.
 // demo-harness.mjs runs the app on a hidden desktop with its own home; every frame is checked for your user name,
 // home path and real skill names before it is written, and a match aborts the recording. The GIF (two-pass palette)
 // and the preview MP4 (H.264, outside the repository by default) are encoded from the same frames and timing.
@@ -87,7 +94,9 @@ try {
       element.showPopover();
       return element;
     };
-    const glow = layer('demo-glow', 'inset:auto;left:0;top:0;width:0;height:0;border-radius:8px;opacity:0', '');
+    // A crisp, solid outline only: a blurred glow shimmered under GIF dithering, and even a faint tint made the meter's
+    // pale bar track flip in and out of the palette.
+    const glow = layer('demo-glow', 'inset:auto;left:0;top:0;width:0;height:0;border-radius:10px;opacity:0;box-sizing:border-box', '');
     const caption = layer('demo-caption', 'inset:auto;left:24px;bottom:22px;opacity:0',
       '<span style="display:block;white-space:nowrap;padding:9px 18px;border-radius:999px;background:rgba(17,24,39,.86);color:#fff;' +
       'font:600 15px/1.25 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:.01em;box-shadow:0 6px 22px rgba(0,0,0,.28)"></span>');
@@ -101,9 +110,39 @@ try {
       caption.firstChild.textContent = text;
       caption.style.opacity = String(captionOpacity);
       const meter = document.getElementById('context-budget-meter').getBoundingClientRect();
-      Object.assign(glow.style, { left: meter.left - 3 + 'px', top: meter.top - 3 + 'px', width: meter.width + 6 + 'px', height: meter.height + 6 + 'px',
-        opacity: String(strength > 0 ? 1 : 0),
-        boxShadow: '0 0 0 ' + (2 + 3 * strength) + 'px rgba(20,184,166,' + (0.85 * strength) + '), 0 0 ' + (18 * strength) + 'px ' + (4 * strength) + 'px rgba(99,102,241,' + (0.45 * strength) + ')' });
+      // Two-pixel steps of a solid ring: whole pixels encode cleanly, and the ring grows and shrinks with the pulse.
+      const gap = 2 + 2 * Math.round(2 * strength);
+      Object.assign(glow.style, { left: meter.left - gap + 'px', top: meter.top - gap + 'px', width: meter.width + 2 * gap + 'px', height: meter.height + 2 * gap + 'px',
+        opacity: String(strength > 0 ? 1 : 0), border: '3px solid #14b8a6', background: 'transparent' });
+    };
+    // Deterministic animation clock: pause every page animation and move it forward by exactly one frame per capture.
+    // Endless animations are held at one moment, so idle frames stay identical.
+    const held = new WeakSet();
+    window.__demoStep = ms => {
+      for (const animation of document.getAnimations()) {
+        if (animation.playState === 'finished' || held.has(animation)) continue;
+        const end = animation.effect?.getComputedTiming().endTime;
+        if (animation.playState === 'running') animation.pause();
+        if (!Number.isFinite(end)) { animation.currentTime = 400; held.add(animation); continue; }
+        const next = (animation.currentTime ?? 0) + ms;
+        if (next >= end) animation.finish(); else animation.currentTime = next;
+      }
+    };
+    // The control that would show a hover state under the real mouse ('' when only plain page background is hovered).
+    window.__demoHovered = () => {
+      const element = [...document.querySelectorAll(':hover')].at(-1)?.closest('button, a, summary, label, input, select, [role=button], .result-row, .library-row, .btn');
+      return element ? element.tagName + (element.id ? '#' + element.id : '') + (element.dataset.control ? '[' + element.dataset.control + ']' : '') : '';
+    };
+    // A spot that shows no hover state: the page background beside the content, or the open dialog's own padding.
+    window.__demoInert = () => {
+      const plain = new Set(['HTML', 'BODY', 'MAIN', 'SECTION', 'DIALOG', 'HEADER', 'H1', 'H2', 'P', 'DIV']);
+      const ok = element => element && plain.has(element.tagName) && !element.closest('button, a, summary, label, input, select, li, .btn, [role=button], .result-row, .library-row');
+      for (const y of [innerHeight - 12, innerHeight - 40, innerHeight * 0.5, 90]) {
+        for (const x of [innerWidth - 10, 10, innerWidth * 0.5]) {
+          if (ok(document.elementFromPoint(x, y))) return { x, y };
+        }
+      }
+      return { x: innerWidth - 10, y: innerHeight - 12 };
     };
     // Pointer above caption above glow above any open dialog.
     window.__demoRaise = () => { for (const element of [glow, caption, pointer]) { element.hidePopover(); element.showPopover(); } };
@@ -112,7 +151,7 @@ try {
   const state = { x: VIEW.width * 0.62, y: VIEW.height * 0.5, ring: 0, caption: CAPTIONS[0], captionOpacity: 0 };
   let glowFrames = [];
   const capture = async () => {
-    await evaluate(`window.__demo(${JSON.stringify({ ...state, glow: glowFrames[0] ?? 0 })})`);
+    await evaluate(`window.__demoStep(${1000 / FPS}); window.__demo(${JSON.stringify({ ...state, glow: glowFrames[0] ?? 0 })})`);
     await assertPrivate('frame ' + (list.length + 1));
     const { data } = await send('Page.captureScreenshot', { format: 'png' });
     return data;
@@ -135,17 +174,28 @@ try {
     if (!box) throw new Error('Not found: ' + expression);
     return box;
   };
-  const glideTo = async (to, steps) => {
+  // Only the drawn pointer travels. The real mouse leaves the previous target for an inert spot when the glide starts
+  // and lands on the new target when it arrives, so no card, tab or button flashes its hover state on the way.
+  const mouseTo = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  // hover: false leaves the real mouse on the inert spot (for targets that are only pointed at, never clicked: the budget
+  // meter flipped between its normal and hover colours from frame to frame while the mouse rested on it).
+  const glideTo = async (to, steps, { hover = true } = {}) => {
     const from = { x: state.x, y: state.y };
+    const inert = await evaluate('window.__demoInert()');
+    await mouseTo(inert.x, inert.y);
+    const resting = await evaluate('window.__demoHovered()');
     for (let step = 1; step <= steps; step++) {
       const t = easeInOutCubic(step / steps);
       state.x = from.x + (to.x - from.x) * t;
       state.y = from.y + (to.y - from.y) * t;
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: state.x, y: state.y });
+      if (step < steps) {
+        const hovered = await evaluate('window.__demoHovered()');
+        if (hovered !== resting) throw new Error(`hover changed during a glide (${resting} -> ${hovered})`);
+      } else if (hover) await mouseTo(state.x, state.y);
       await frame();
     }
   };
-  const moveTo = async (expression, steps = 16, anchor) => glideTo(await point(expression, anchor), steps);
+  const moveTo = async (expression, steps = 16, anchor, options) => glideTo(await point(expression, anchor), steps, options);
   const press = async () => {
     for (const type of ['mousePressed', 'mouseReleased']) {
       await send('Input.dispatchMouseEvent', { type, x: state.x, y: state.y, button: 'left', clickCount: 1 });
@@ -161,13 +211,10 @@ try {
   // A 0.8 s glow (16 frames at 20 fps): a quick rise, then a slower fade.
   const pulse = () => { glowFrames = Array.from({ length: 16 }, (_, i) => Math.sin(Math.PI * ((i + 1) / 17)) ** 0.7); };
 
-  // Slow the page's animation clock to the measured capture speed, so CSS transitions span the frames evenly.
+  // The page's animations follow the frame clock (__demoStep), not wall time; this only reports the capture speed.
   let spent = 0;
   for (let i = 0; i < 5; i++) { const start = performance.now(); await capture(); spent += performance.now() - start; }
-  const rate = Math.min(1, Math.max(0.1, (1000 / FPS) / (spent / 5)));
-  await send('Animation.enable');
-  await send('Animation.setPlaybackRate', { playbackRate: rate });
-  console.log(`capture ~${Math.round(spent / 5)} ms/frame, page animations at ${rate.toFixed(2)}x`);
+  console.log(`capture ~${Math.round(spent / 5)} ms/frame, page animations stepped ${1000 / FPS} ms per frame`);
 
   const BAR = { x: 0.88, y: 0.62 };
   const row = `document.querySelector("[data-control=row-${SKILL}]").closest(".result-row, li, article")`;
@@ -176,7 +223,7 @@ try {
   before = await budgetText();
   await showCaption(0);
   await frame(30);
-  await moveTo('document.querySelector("#context-budget-meter")', 14, BAR);
+  await moveTo('document.querySelector("#context-budget-meter")', 14, BAR, { hover: false });
   pulse();
   await frames_(16);
   await frame(22);
@@ -191,7 +238,7 @@ try {
   await frames_(3);
   await until(`${row}.querySelector("[data-scope=project]") && document.querySelector("#context-budget-meter .ctx-label").textContent !== ${JSON.stringify(before)}`, SKILL + ' set to Project-only', 10000);
   after = await budgetText();
-  await moveTo('document.querySelector("#context-budget-meter")', 12, BAR);
+  await moveTo('document.querySelector("#context-budget-meter")', 12, BAR, { hover: false });
   pulse();
   await frames_(16);
   await frame(30);
@@ -243,10 +290,34 @@ try {
   ffmpeg([...input, '-vf', `${scale},palettegen=max_colors=128:stats_mode=diff`, palette], 'GIF palette pass');
   ffmpeg([...input, '-i', palette, '-lavfi', `${scale}[v];[v][1:v]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`, '-loop', '0', ...length, out], 'GIF encode pass');
   ffmpeg([...input, '-vf', scale, '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', ...length, preview], 'MP4 encode');
+  const flashes = scanFlashes();
+  if (flashes.length) throw new Error('Flicker: ' + flashes.length + ' frame(s) change and change back: ' + flashes.slice(0, 8).join(', '));
   const size = async path => ((await stat(path)).size / 1024 / 1024).toFixed(2) + ' MB';
   console.log(`budget: ${before} -> ${after}`);
   console.log(`saved ${out}: ${await size(out)}, ${seconds.toFixed(2)} s at ${FPS} fps (${list.length} captured frames, every one checked against ${forbidden.length} personal terms)`);
   console.log(`saved ${preview}: ${await size(preview)}, same frames and timing`);
+  console.log(`flicker scan: ${list.length} captured frames, no frame flashes and returns`);
 } finally {
   await rm(frames, { recursive: true, force: true });
+}
+
+/**
+ * Finds hover flashes and stutter: frame i differs clearly from both neighbours while those two are nearly the same, so
+ * a region changed for a single frame and changed back. Frames are compared as 240-pixel-wide grayscale images.
+ */
+function scanFlashes() {
+  const width = 240, height = Math.round(VIEW.height * width / VIEW.width);
+  const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', join(frames, '%04d.png'), '-vf', `scale=${width}:${height}:flags=area,format=gray`,
+    '-f', 'rawvideo', '-'], { maxBuffer: 1 << 30 });
+  if (raw.status !== 0) throw new Error('flicker scan: ffmpeg failed');
+  const size = width * height;
+  const count = Math.floor(raw.stdout.length / size);
+  const frame = i => raw.stdout.subarray(i * size, (i + 1) * size);
+  const changed = (a, b) => { let n = 0; for (let k = 0; k < size; k++) if (Math.abs(a[k] - b[k]) > 18) n++; return n; };
+  const found = [];
+  for (let i = 1; i + 1 < count; i++) {
+    const before = changed(frame(i - 1), frame(i)), after = changed(frame(i), frame(i + 1)), across = changed(frame(i - 1), frame(i + 1));
+    if (Math.min(before, after) > 60 && across < 0.2 * Math.min(before, after)) found.push(`#${i + 1} (${before}/${after}/${across} px)`);
+  }
+  return found;
 }
