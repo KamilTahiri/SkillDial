@@ -1118,7 +1118,9 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.deepEqual(fixture.workspaceUpdate.skills, ['conflicted']);
       await wait('document.querySelector("[data-autosync] [data-followed-tag=three]") && document.querySelector("[data-row-skill=mirrored] [data-via-tag=three]")', 'auto-sync chip or via badge missing');
       assert.ok(await evaluate('!!document.querySelector("[data-row-skill=conflicted] [data-manual=conflicted]")'), 'hand-picked skills say Added manually');
-      assert.match(await evaluate('document.querySelector(".workspace-tab.active, .workspace-tab[aria-current=true], .workspace-tab")?.textContent'), /#three/);
+      // The project list refreshes after the detail, so wait for its summary instead of reading it once.
+      await wait('/#three/.test(document.querySelector(".workspace-tab.active, .workspace-tab[aria-current=true], .workspace-tab")?.textContent ?? "")',
+        'the project tab does not show #three');
       // Removing a tag-delivered skill asks: stop syncing the tag, or exclude only this skill.
       await click('[data-remove-skill="mirrored"]');
       await wait('document.querySelector("dialog[open][data-remove-tagged-dialog] [data-unfollow-tag=three]")', 'the remove-tagged choice did not open');
