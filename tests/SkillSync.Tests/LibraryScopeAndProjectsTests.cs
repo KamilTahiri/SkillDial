@@ -12,8 +12,8 @@ namespace SkillSync.Tests;
 /// <summary>1.5.0: learning note only on user-authored skills, scope and the always-loaded budget, project workspaces, library Doctor and trigger tester.</summary>
 public sealed class LibraryScopeAndProjectsTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-scope-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-scope-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-projects-" + Guid.NewGuid().ToString("N"));
 
     public LibraryScopeAndProjectsTests()
     {
@@ -104,7 +104,7 @@ public sealed class LibraryScopeAndProjectsTests : IDisposable
         Assert.Equal(before.Tokens - before.Packs[0].Tokens, after.Tokens);
         Assert.Equal(2, after.ProjectOnlySkills);
         Assert.Equal("project", engine.GetSkill("storefront-ui")!.Scope);
-        Assert.Contains("scope: project", File.ReadAllText(Path.Combine(_root, ".skillhub", "skills", "storefront-ui", "SKILL.md")));
+        Assert.Contains("scope: project", File.ReadAllText(Path.Combine(_root, ".skilldial", "skills", "storefront-ui", "SKILL.md")));
 
         // Idempotent, and global brings the copies back.
         Assert.Empty((await engine.SetScopeAsync(["storefront-ui"], "project", "test")).Changed);

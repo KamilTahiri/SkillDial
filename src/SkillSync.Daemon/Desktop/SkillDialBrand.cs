@@ -3,19 +3,19 @@ using System.Globalization;
 namespace SkillSync.Daemon.Desktop;
 
 /// <summary>
-/// The single definition of the SkillHub mark: four rounded skill modules on a flat ink tile, the fourth one teal and
+/// The single definition of the SkillDial mark: four rounded skill modules on a flat ink tile, the fourth one teal and
 /// pulled slightly out, as if a module is being plugged into the library. <see cref="Svg"/> is written to
-/// <c>wwwroot/img/skillhub-logo.svg</c> (header, favicon, welcome guide) and <c>docs/brand/skillhub-logo.svg</c> (README);
-/// <see cref="SkillHubIconRenderer"/> draws the same geometry for the window, taskbar and installer icons, and the
+/// <c>wwwroot/img/skilldial-logo.svg</c> (header, favicon, welcome guide) and <c>docs/brand/skilldial-logo.svg</c> (README);
+/// <see cref="SkillDialIconRenderer"/> draws the same geometry for the window, taskbar and installer icons, and the
 /// glyph-only variant (no tile, colours chosen for the taskbar theme) for the tray. Coordinates are in a 64-unit square.
 /// </summary>
-public static class SkillHubBrand
+public static class SkillDialBrand
 {
     /// <summary>
-    /// The icon file next to SkillHub.exe and used by the Start menu shortcut. Its name changes with the mark so
+    /// The icon file next to SkillDial.exe and used by the Start menu shortcut. Its name changes with the mark so
     /// Explorer's icon cache, which is keyed by path, cannot keep showing an older design.
     /// </summary>
-    public const string IconFileName = "skillhub-v3.ico";
+    public const string IconFileName = "skilldial.ico";
 
     public const float ViewBox = 64f;
     public const float TileInset = 2f;
@@ -55,7 +55,7 @@ public static class SkillHubBrand
         var size = ViewBox - TileInset * 2;
         var edgeInset = TileInset + EdgeStroke / 2;
         return
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-label=\"SkillHub\">\n" +
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-label=\"SkillDial\">\n" +
             $"  <rect x=\"{F(TileInset)}\" y=\"{F(TileInset)}\" width=\"{F(size)}\" height=\"{F(size)}\" rx=\"{F(TileRadius)}\" fill=\"{TileColor}\"/>\n" +
             $"  <rect x=\"{F(edgeInset)}\" y=\"{F(edgeInset)}\" width=\"{F(ViewBox - edgeInset * 2)}\" height=\"{F(ViewBox - edgeInset * 2)}\" rx=\"{F(TileRadius - EdgeStroke / 2)}\" " +
             $"fill=\"none\" stroke=\"#fff\" stroke-opacity=\"{F(EdgeOpacity)}\" stroke-width=\"{F(EdgeStroke)}\"/>\n" +

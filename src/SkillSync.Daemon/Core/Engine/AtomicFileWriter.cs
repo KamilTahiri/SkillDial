@@ -44,7 +44,7 @@ public static class AtomicFileWriter
 
     /// <summary>
     /// Writes through a temp file and a rename, so readers see the old or the new file and never a partial one. With
-    /// <paramref name="durable"/> the bytes are flushed to the disk before the rename; generated copies that SkillHub can
+    /// <paramref name="durable"/> the bytes are flushed to the disk before the rename; generated copies that SkillDial can
     /// always write again (project folders) skip that flush, which costs tens of milliseconds per file on Windows.
     /// </summary>
     public static async Task WriteTextAtomicallyAsync(string targetPath, string content, CancellationToken ct = default, bool durable = true)

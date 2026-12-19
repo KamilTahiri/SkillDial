@@ -21,7 +21,7 @@ public sealed record SkillRevisionSnapshot(
     [property: JsonPropertyName("hash")] string Hash);
 
 /// <summary>
-/// Plain-file revision history: one JSON snapshot per canonical write under <c>~/.skillhub/history/&lt;slug&gt;/</c>,
+/// Plain-file revision history: one JSON snapshot per canonical write under <c>~/.skilldial/history/&lt;slug&gt;/</c>,
 /// newest 30 kept. Consecutive identical states are stored once.
 /// </summary>
 public sealed class SkillHistory(string root)
@@ -66,7 +66,7 @@ public sealed class SkillHistory(string root)
 
     /// <summary>
     /// Saves the version that is about to be replaced when history does not have it yet (for example a skill written before
-    /// history existed, or edited outside SkillHub). Skipped when any stored snapshot already has this revision or content.
+    /// history existed, or edited outside SkillDial). Skipped when any stored snapshot already has this revision or content.
     /// Returns true when a baseline was written.
     /// </summary>
     public bool RecordBaseline(string slug, long revision, string markdown, IReadOnlyDictionary<string, string> files)

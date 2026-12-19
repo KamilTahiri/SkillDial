@@ -4,7 +4,7 @@ using SkillSync.Daemon.Watchers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
-/// <summary>A folder that groups several projects (e.g. <c>client-projects\</c>), where one SkillHub project can serve all of them.</summary>
+/// <summary>A folder that groups several projects (e.g. <c>client-projects\</c>), where one SkillDial project can serve all of them.</summary>
 public sealed record UmbrellaHint(string Path, IReadOnlyList<string> Projects, IReadOnlyList<string> SeparateGitRepos, string Advice);
 
 public sealed record ProjectLocation(UmbrellaHint? Umbrella, IReadOnlyList<string> Warnings);
@@ -17,7 +17,7 @@ public sealed record InspectedSkill(string Slug, string Description, IReadOnlyLi
 public sealed record InspectedProject(string Id, string Name, string Path, bool Inherited, IReadOnlyList<string> Targets, bool KeepLocal,
     bool Umbrella = false, IReadOnlyList<string>? Children = null, IReadOnlyList<string>? FollowedTags = null);
 
-public sealed record SkillFolderOnDisk(string Tool, string Slug, string Path, bool ManagedBySkillHub);
+public sealed record SkillFolderOnDisk(string Tool, string Slug, string Path, bool ManagedBySkillDial);
 
 public sealed record ProjectInspection(
     string Path,
@@ -77,7 +77,7 @@ public sealed partial class WorkspaceService
     }
 
     /// <summary>
-    /// What reaches the AI tools in <paramref name="path"/>: skills from a SkillHub project registered for this folder or
+    /// What reaches the AI tools in <paramref name="path"/>: skills from a SkillDial project registered for this folder or
     /// for a parent folder, skill folders found on disk, and where the Git boundary sits. Metadata only.
     /// </summary>
     public ProjectInspection Inspect(string path)
@@ -122,9 +122,9 @@ public sealed partial class WorkspaceService
         var owned = records.SelectMany(item => item.Record.Owned.Keys.Select(relative =>
             Path.GetFullPath(Path.Combine(item.Root, relative)))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var onDisk = exists ? FindSkillFolders(full, owned) : [];
-        var foreign = onDisk.Where(item => !item.ManagedBySkillHub).Select(item => item.Slug).Distinct().ToList();
+        var foreign = onDisk.Where(item => !item.ManagedBySkillDial).Select(item => item.Slug).Distinct().ToList();
         if (foreign.Count > 0)
-            warnings.Add($"Skill files not managed by SkillHub are in this folder: {string.Join(", ", foreign)}. Leave them alone unless the user asks.");
+            warnings.Add($"Skill files not managed by SkillDial are in this folder: {string.Join(", ", foreign)}. Leave them alone unless the user asks.");
 
         var globals = _engine.ListSkills().Where(skill => !skill.IsCatalogOnly && ContextBudget.SkillTokens(skill) > 0)
             .Select(skill => skill.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
@@ -139,7 +139,7 @@ public sealed partial class WorkspaceService
         var guidance = records.Count > 0
             ? "Judge relevance from slug, description and tags against the files in this workspace. If you are unsure whether a skill belongs here, " +
               "ask the user about those specific skills before adding or removing anything (configure_project)."
-            : "No SkillHub project covers this folder, so project-bound skills are not on disk here. When the user refers to a specific project or domain, " +
+            : "No SkillDial project covers this folder, so project-bound skills are not on disk here. When the user refers to a specific project or domain, " +
               (below.Count > 0 ? "match it against projects_below (or inspect_projects), " : "match it against inspect_projects, ") +
               "call inspect_projects with that project's name or path, and load the skills you need with get_skill.";
 
@@ -209,7 +209,7 @@ public sealed partial class WorkspaceService
             {
                 var repos = siblings.Where(child => IsGitRoot(Path.Combine(parent, child))).ToList();
                 umbrella = new UmbrellaHint(parent, siblings.Take(12).ToList(), repos.Take(12).ToList(),
-                    $"'{Path.GetFileName(full)}' sits in '{parent}' with {siblings.Count - 1} other project(s). Prefer one SkillHub project on the umbrella folder so the pack is not copied into every project" +
+                    $"'{Path.GetFileName(full)}' sits in '{parent}' with {siblings.Count - 1} other project(s). Prefer one SkillDial project on the umbrella folder so the pack is not copied into every project" +
                     (repos.Count > 0 ? "; these projects have their own .git and IDE tools may stop at that boundary, so ask the user whether to use umbrella mode (umbrella: true), which copies the pack into each subfolder." : "."));
             }
         }

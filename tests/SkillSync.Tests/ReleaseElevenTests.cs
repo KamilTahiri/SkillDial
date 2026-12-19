@@ -16,8 +16,8 @@ namespace SkillSync.Tests;
 public sealed class ReleaseElevenTests : IDisposable
 {
     private const string Commit = "0123456789abcdef0123456789abcdef01234567";
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-v111-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-v111-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-v111-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-v111-projects-" + Guid.NewGuid().ToString("N"));
 
     public ReleaseElevenTests()
     {
@@ -141,7 +141,7 @@ public sealed class ReleaseElevenTests : IDisposable
         var rpc = new McpJsonRpcHandler(engine);
         var init = JsonNode.Parse((await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"""))!)!;
         var instructions = init["result"]!["instructions"]!.GetValue<string>();
-        Assert.Contains("00-skillhub-bootstrap", instructions);
+        Assert.Contains("00-skilldial-bootstrap", instructions);
 
         var result = await Call(rpc, "test_skill_trigger", new { prompt = "commit and push the release" });
         var top = result["candidates"]![0]!;
@@ -156,7 +156,7 @@ public sealed class ReleaseElevenTests : IDisposable
         Assert.DoesNotContain(tools, tool => tool!["name"]!.GetValue<string>() == "test_skill_triggers");
 
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
-        Assert.Contains("skillhub", bootstrap.Tags);
+        Assert.Contains("skilldial", bootstrap.Tags);
         Assert.Contains("library audits", bootstrap.Description);
         Assert.Contains("`test_skill_trigger` with X", bootstrap.InstructionsMarkdown);
     }
@@ -178,7 +178,7 @@ public sealed class ReleaseElevenTests : IDisposable
         var later = new SkillImporterService(engine, new HttpClient(offline));
         Assert.Single((await later.SearchSkillsShPageAsync("pdf", 0, 40)).Skills);
         Assert.Empty(offline.Requests);
-        var cache = Path.Combine(engine.Discovery.SkillHubRoot, "cache", "skills-sh");
+        var cache = Path.Combine(engine.Discovery.SkillDialRoot, "cache", "skills-sh");
         foreach (var file in Directory.GetFiles(cache)) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-2));
         var json = File.ReadAllText(Directory.GetFiles(cache).Single());
         File.WriteAllText(Directory.GetFiles(cache).Single(), json.Replace(DateTimeOffset.UtcNow.Year.ToString(), "2000"));

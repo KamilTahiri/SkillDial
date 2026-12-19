@@ -30,7 +30,7 @@ internal static class JsonMcpConfigEditor
                IsRegistration(text, server, legacy: false);
     }
 
-    /// <summary>The command of the SkillHub registration (an entry that runs mcp-stdio), or null when there is none.</summary>
+    /// <summary>The command of the SkillDial registration (an entry that runs mcp-stdio), or null when there is none.</summary>
     public static string? RegisteredCommand(string text)
     {
         text = text.TrimStart('﻿');
@@ -55,14 +55,10 @@ internal static class JsonMcpConfigEditor
         var registration = JsonSerializer.Serialize(new { command, args });
         if (root.Find("mcpServers") is not { } servers)
         {
-            return Set(text, root, "mcpServers", "{\"skillhub\":" + registration + "}");
+            return Set(text, root, "mcpServers", "{\"skilldial\":" + registration + "}");
         }
+        text = RemoveLegacy(text, servers.ValueStart);
         var serverMap = ReadObject(text, servers.ValueStart);
-        if (serverMap.Find(InstallManager.LegacyMcpServerKey) is { } legacy && IsRegistration(text, legacy, legacy: true))
-        {
-            text = Remove(text, serverMap, legacy);
-            serverMap = ReadObject(text, servers.ValueStart);
-        }
         if (serverMap.Find(InstallManager.McpServerKey) is not { } current)
         {
             return Set(text, serverMap, InstallManager.McpServerKey, registration);
@@ -90,9 +86,32 @@ internal static class JsonMcpConfigEditor
         {
             text = Remove(text, serverMap, current);
         }
-        serverMap = ReadObject(text, servers.ValueStart);
-        return serverMap.Find(InstallManager.LegacyMcpServerKey) is { } legacy && IsRegistration(text, legacy, legacy: true)
-            ? Remove(text, serverMap, legacy) : text;
+        return RemoveLegacy(text, servers.ValueStart);
+    }
+
+    /// <summary>True when the file still holds a registration under an earlier product's key (SkillHub, SkillSync).</summary>
+    public static bool HasLegacyRegistration(string text)
+    {
+        text = text.TrimStart('\uFEFF');
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var root = ReadObject(text, 0);
+        if (root.Find("mcpServers") is not { } servers) return false;
+        var serverMap = ReadObject(text, servers.ValueStart);
+        return InstallManager.LegacyMcpServerKeys.Any(key => serverMap.Find(key) is { } legacy && IsRegistration(text, legacy, legacy: true));
+    }
+
+    /// <summary>Removes every registration under an earlier product's key; entries someone else named that way stay.</summary>
+    private static string RemoveLegacy(string text, int serversStart)
+    {
+        foreach (var key in InstallManager.LegacyMcpServerKeys)
+        {
+            var serverMap = ReadObject(text, serversStart);
+            if (serverMap.Find(key) is { } legacy && IsRegistration(text, legacy, legacy: true))
+            {
+                text = Remove(text, serverMap, legacy);
+            }
+        }
+        return text;
     }
 
     private static bool IsRegistration(string text, Property property, bool legacy)
@@ -106,8 +125,13 @@ internal static class JsonMcpConfigEditor
             return false;
         }
         return !legacy || entry.TryGetProperty("command", out var command) && command.ValueKind == JsonValueKind.String &&
-            (command.GetString()?.Contains("skillsync", StringComparison.OrdinalIgnoreCase) ?? false);
+            IsLegacyCommand(command.GetString());
     }
+
+    /// <summary>A command of an earlier SkillHub or SkillSync install (the executable path names the product).</summary>
+    internal static bool IsLegacyCommand(string? command) =>
+        command is not null && (command.Contains("skillhub", StringComparison.OrdinalIgnoreCase) ||
+                                command.Contains("skillsync", StringComparison.OrdinalIgnoreCase));
 
     private static ObjectSlice ReadObject(string text, int start)
     {

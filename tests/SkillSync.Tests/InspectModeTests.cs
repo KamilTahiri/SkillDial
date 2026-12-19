@@ -14,7 +14,7 @@ namespace SkillSync.Tests;
 /// <summary>2.0 Inspect-only first launch: a fresh PC is read, never written, until the user enables sync.</summary>
 public sealed class InspectModeTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-inspect-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-inspect-" + Guid.NewGuid().ToString("N"));
 
     public InspectModeTests()
     {
@@ -39,14 +39,14 @@ public sealed class InspectModeTests : IDisposable
         File.WriteAllText(path, content);
     }
 
-    /// <summary>Every file and folder outside ~/.skillhub, with a content hash and write time.</summary>
+    /// <summary>Every file and folder outside ~/.skilldial, with a content hash and write time.</summary>
     private Dictionary<string, string> ToolFolders()
     {
-        var skillHub = Path.Combine(_root, ".skillhub");
+        var skillDial = Path.Combine(_root, ".skilldial");
         var state = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in Directory.EnumerateFileSystemEntries(_root, "*", SearchOption.AllDirectories))
         {
-            if (entry.StartsWith(skillHub, StringComparison.OrdinalIgnoreCase)) continue;
+            if (entry.StartsWith(skillDial, StringComparison.OrdinalIgnoreCase)) continue;
             state[entry] = File.Exists(entry)
                 ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(entry))) + "@" + File.GetLastWriteTimeUtc(entry).Ticks
                 : "dir";
@@ -107,7 +107,7 @@ public sealed class InspectModeTests : IDisposable
         Assert.Equal(before, ToolFolders());
         Assert.False(File.Exists(discovery.LedgerFilePath));
         Assert.Empty(Directory.EnumerateFileSystemEntries(discovery.CanonicalSkillsRoot));
-        // Only SkillHub's own mode file (and its lock) were written.
+        // Only SkillDial's own mode file (and its lock) were written.
         Assert.Equal(SyncModeFile.Inspect, SyncModeFile.Read(discovery));
     }
 
@@ -134,13 +134,13 @@ public sealed class InspectModeTests : IDisposable
         // The differing Codex copy was not overwritten: it waits for review.
         Assert.Contains("Use Vitest instead.", File.ReadAllText(Path.Combine(_root, ".agents", "skills", "react-testing", "SKILL.md")));
         Assert.Equal(3, preview.SkillsToAdopt);
-        // SkillHub's own skill is never a hidden cost: the preview names its tokens, and the active budget counts it.
+        // SkillDial's own skill is never a hidden cost: the preview names its tokens, and the active budget counts it.
         var bootstrapTokens = ContextBudget.SkillTokens(BootstrapManager.CreateBootstrapSkillModel());
         Assert.InRange(bootstrapTokens, 1, 90);
         Assert.Contains(preview.Steps, step => step.Contains($"about {bootstrapTokens} always-loaded tokens", StringComparison.Ordinal));
         var budget = ContextBudget.Calculate(engine.ListLibraryWithContents());
         Assert.Equal(bootstrapTokens, Assert.Single(budget.Packs, pack => pack.Kind == "system").Tokens);
-        // The adopted original stays Claude's (never overwritten) and is reported as such, next to the copy SkillHub wrote,
+        // The adopted original stays Claude's (never overwritten) and is reported as such, next to the copy SkillDial wrote,
         // so the Library shows the source tool as present instead of looking unsynced.
         var adopted = engine.GetSkill("pdf-forms")!.Destinations;
         var original = Assert.Single(adopted, target => target.Provider == "claude");

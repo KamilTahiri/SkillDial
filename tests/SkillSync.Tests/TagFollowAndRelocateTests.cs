@@ -11,8 +11,8 @@ namespace SkillSync.Tests;
 /// <summary>2.1.0: projects that follow tags (live auto-sync) and project folders that were moved, renamed or relocated.</summary>
 public sealed class TagFollowAndRelocateTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-follow-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-follow-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-follow-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-follow-projects-" + Guid.NewGuid().ToString("N"));
 
     public TagFollowAndRelocateTests()
     {
@@ -148,7 +148,7 @@ public sealed class TagFollowAndRelocateTests : IDisposable
     }
 
     [Fact]
-    public async Task RelocatingACopiedFolderKeepsItsSkillHubCopies()
+    public async Task RelocatingACopiedFolderKeepsItsSkillDialCopies()
     {
         await using var engine = await LibraryAsync();
         using var workspaces = new WorkspaceService(engine, engine.Discovery);
@@ -204,7 +204,7 @@ public sealed class TagFollowAndRelocateTests : IDisposable
             id = (await workspaces.SetSkillsByPathAsync(project, ["chat-handoff"], "add", null, null)).Id;
         }
         SyncModeFile.Write(discovery, SyncModeFile.Inspect);
-        var record = Path.Combine(discovery.SkillHubRoot, "workspaces", id + ".json");
+        var record = Path.Combine(discovery.SkillDialRoot, "workspaces", id + ".json");
         var before = File.ReadAllText(record);
         var moved = Path.Combine(_projects, "portal-moved");
         Directory.Move(project, moved);

@@ -248,7 +248,7 @@ internal sealed class SkillStorage(ProviderDiscoveryService discovery)
         }
         if (currentHash != previousHash)
         {
-            throw new SkillConflictException($"'{path}' changed while SkillHub was preparing the write.");
+            throw new SkillConflictException($"'{path}' changed while SkillDial was preparing the write.");
         }
         await AtomicFileWriter.WriteTextAtomicallyAsync(path, text).ConfigureAwait(false);
     }

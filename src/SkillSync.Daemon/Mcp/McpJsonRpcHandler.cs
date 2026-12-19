@@ -186,12 +186,12 @@ public sealed partial class McpJsonRpcHandler
             },
             ["serverInfo"] = new JsonObject
             {
-                ["name"] = "skillhub",
+                ["name"] = "skilldial",
                 ["version"] = ProductVersion.Current
             },
-            ["instructions"] = "SkillHub is the single source of truth for AI skills on this machine (Claude, Gemini/Antigravity, Codex, and Cursor and Copilot through those folders). " +
+            ["instructions"] = "SkillDial is the single source of truth for AI skills on this machine (Claude, Gemini/Antigravity, Codex, and Cursor and Copilot through those folders). " +
                 "Create, edit, tag, import and place skills only through these tools, never by copying SKILL.md files between tool folders. " +
-                "Before an import or any skill or project change, read the 00-skillhub-bootstrap skill: it holds the placement, scope and tagging rules."
+                "Before an import or any skill or project change, read the 00-skilldial-bootstrap skill: it holds the placement, scope and tagging rules."
         };
 
         return SerializeResult(idNode, result);
@@ -277,7 +277,7 @@ public sealed partial class McpJsonRpcHandler
     }
 
     /// <summary>
-    /// Agents with a schema cached from SkillHub 1.x may still name tools that no longer get their own copies (cursor,
+    /// Agents with a schema cached from SkillDial 1.x may still name tools that no longer get their own copies (cursor,
     /// copilot, windsurf, cline, roocode) or send Cursor rule fields. Those are removed before validation and reported as
     /// notes. A call that names only retired tools fails with a clear message instead of succeeding as a no-op.
     /// </summary>
@@ -324,7 +324,7 @@ public sealed partial class McpJsonRpcHandler
     internal TimeSpan ProjectFlushTimeout { get; set; } = TimeSpan.FromSeconds(90);
 
     /// <summary>
-    /// Waits until SkillHub has written the change into every project folder that uses the skill, then lists those
+    /// Waits until SkillDial has written the change into every project folder that uses the skill, then lists those
     /// projects in the result. Without this wait an agent that checks its project right after the call can still see the
     /// old copy in an umbrella's last subfolders.
     /// </summary>
@@ -349,7 +349,7 @@ public sealed partial class McpJsonRpcHandler
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            result["projects_note"] = "SkillHub is still writing this change into your project folders; check them again in a minute.";
+            result["projects_note"] = "SkillDial is still writing this change into your project folders; check them again in a minute.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
         {

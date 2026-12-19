@@ -1,7 +1,7 @@
-SkillHub
+SkillDial
 Copyright 2026 Kamil Tahiri
 
-SkillHub source and the repository's SkillHub icon are licensed under the Apache License, Version 2.0.
+SkillDial source and the repository's SkillDial icon are licensed under the Apache License, Version 2.0.
 
 Packaged third-party components include the .NET runtime (Microsoft, MIT), WebView2 SDK
 (Microsoft, distributed under its package license), and YamlDotNet (Antoine Aubry, MIT).

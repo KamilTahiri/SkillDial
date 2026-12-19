@@ -32,7 +32,7 @@ public sealed partial class McpJsonRpcHandler
             },
             collisions = report.Collisions,
             missing_references = report.MissingReferences,
-            // SkillHub 2.0 stopped writing some folders; copies there that someone edited were left in place.
+            // SkillDial 2.0 stopped writing some folders; copies there that someone edited were left in place.
             retired_copies_kept = _syncEngine.RetiredCopies is { Kept.Count: > 0 } retired ? retired.Kept : null,
             skills = report.Skills.Where(skill => all || skill.Findings.Count > 0).Select(skill => new
             {
@@ -201,7 +201,7 @@ public sealed partial class McpJsonRpcHandler
                     ? $"This folder is now a directory of the project {existing.Name}: it gets the same skills, followed tags and exclusions, and keeps its own umbrella and Git settings."
                     : relocated is not null
                     ? "The project now uses this folder. Its skills, followed tags and settings were kept, and its copies were checked."
-                    : "This folder is already a SkillHub project. Name skills, tags or sources to change its skills."
+                    : "This folder is already a SkillDial project. Name skills, tags or sources to change its skills."
             }, SnakeJson);
         }
         ScopeChangeResult? scope = null;

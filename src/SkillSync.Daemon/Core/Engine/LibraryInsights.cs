@@ -51,14 +51,14 @@ public static class ContextBudget
     /// <summary>
     /// AI coding agents give skill listings a small share of the context window, shared with commands and plugins; once it
     /// is used up they shorten descriptions or list skills by name only, so those descriptions can no longer trigger them.
-    /// Keeping SkillHub's share near 2k tokens leaves room for the rest; past about 4k descriptions get dropped.
+    /// Keeping SkillDial's share near 2k tokens leaves room for the rest; past about 4k descriptions get dropped.
     /// The user interface never names one agent here: the limit is a property of skill listings in general.
     /// </summary>
     public const int SafeTokens = 2000;
     public const int LimitTokens = 4000;
 
     public const string PersonalPack = "personal";
-    public const string SystemPack = "skillhub";
+    public const string SystemPack = "skilldial";
 
     public static string PackOf(CanonicalSkillModel skill) =>
         skill.SourceCategory == "system" ? SystemPack
@@ -67,7 +67,7 @@ public static class ContextBudget
     public static string PackLabel(string pack) => pack switch
     {
         PersonalPack => "Personal skills",
-        SystemPack => "SkillHub system",
+        SystemPack => "SkillDial system",
         _ when pack.StartsWith("built-in:", StringComparison.Ordinal) => pack["built-in:".Length..] + " (built-in)",
         _ => pack
     };
@@ -269,7 +269,7 @@ public sealed record LibraryReport(
 /// <summary>Skill Doctor across the whole library: per-skill findings, trigger collisions, missing companions and the budget.</summary>
 public static class LibraryDoctor
 {
-    /// <param name="library">Every skill SkillHub knows, with contents (catalog entries count as known names only).</param>
+    /// <param name="library">Every skill SkillDial knows, with contents (catalog entries count as known names only).</param>
     public static LibraryReport Audit(IReadOnlyList<CanonicalSkillModel> library)
     {
         var managed = library.Where(skill => !skill.IsCatalogOnly).ToList();

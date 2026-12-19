@@ -10,7 +10,7 @@ using SkillSync.Daemon.Api;
 
 namespace SkillSync.Daemon.Desktop;
 
-public sealed class SkillHubWindowController
+public sealed class SkillDialWindowController
 {
     private Action? _showWindowCallback;
     private Action? _quitAppCallback;
@@ -39,7 +39,7 @@ public sealed class SkillHubWindowController
     public void RequestSetTheme(bool isDark) => _setThemeCallback?.Invoke(isDark);
 }
 
-public sealed class SkillHubMainForm : Form
+public sealed class SkillDialMainForm : Form
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
@@ -91,7 +91,7 @@ public sealed class SkillHubMainForm : Form
     private readonly string _appUrl;
     private readonly string _desktopSessionToken;
     private readonly bool _startHiddenInTray;
-    private readonly SkillHubWindowController _windowController;
+    private readonly SkillDialWindowController _windowController;
     private readonly SyncEngine _syncEngine;
     private readonly DesktopPreferencesStore _preferences;
     private readonly string _userDataFolder;
@@ -110,12 +110,12 @@ public sealed class SkillHubMainForm : Form
     private bool _initialHideApplied;
     private bool _isDarkTheme = true;
 
-    public SkillHubMainForm(
+    public SkillDialMainForm(
         string appUrl,
         string desktopSessionToken,
         bool startHiddenInTray,
         SyncEngine syncEngine,
-        SkillHubWindowController windowController,
+        SkillDialWindowController windowController,
         DesktopPreferencesStore preferences,
         string userDataFolder)
     {
@@ -127,10 +127,10 @@ public sealed class SkillHubMainForm : Form
         _preferences = preferences;
         _userDataFolder = userDataFolder;
 
-        _appIcon = SkillHubIconRenderer.CreateAppIcon(64);
-        _smallIcon = SkillHubIconRenderer.CreateHubIcon(16);
+        _appIcon = SkillDialIconRenderer.CreateAppIcon(64);
+        _smallIcon = SkillDialIconRenderer.CreateHubIcon(16);
 
-        Text = "SkillHub";
+        Text = "SkillDial";
         Icon = _appIcon;
         ShowIcon = true;
         Width = 1280;
@@ -150,7 +150,7 @@ public sealed class SkillHubMainForm : Form
 
         // System Tray Context Menu
         _trayMenu = new ContextMenuStrip();
-        var openItem = new ToolStripMenuItem("Open SkillHub", null, (_, _) => ShowAndActivateWindow())
+        var openItem = new ToolStripMenuItem("Open SkillDial", null, (_, _) => ShowAndActivateWindow())
         {
             Font = SystemFonts.MenuFont
         };
@@ -163,28 +163,28 @@ public sealed class SkillHubMainForm : Form
                 var report = await _syncEngine.SynchronizeAllAsync();
                 if (report.FailedDestinations + report.ConflictedDestinations > 0)
                 {
-                    _trayIcon?.ShowBalloonTip(5000, "SkillHub needs attention", "Open Diagnostics to review sync results.", ToolTipIcon.Warning);
+                    _trayIcon?.ShowBalloonTip(5000, "SkillDial needs attention", "Open Diagnostics to review sync results.", ToolTipIcon.Warning);
                 }
             }
             catch (Exception exception)
             {
-                _trayIcon?.ShowBalloonTip(5000, "SkillHub could not reconcile", exception.Message, ToolTipIcon.Error);
+                _trayIcon?.ShowBalloonTip(5000, "SkillDial could not reconcile", exception.Message, ToolTipIcon.Error);
             }
             finally
             {
                 if (!IsDisposed) syncNowItem.Enabled = true;
             }
         };
-        var quitItem = new ToolStripMenuItem("Quit SkillHub", null, (_, _) => Quit());
+        var quitItem = new ToolStripMenuItem("Quit SkillDial", null, (_, _) => Quit());
         _trayMenu.Items.AddRange([openItem, syncNowItem, new ToolStripSeparator(), quitItem]);
 
         // The tray shows the glyph-only mark in the taskbar theme's colours, like other notification-area icons.
-        _trayDark = SkillHubIconRenderer.IsTaskbarDark();
-        _trayGlyph = SkillHubIconRenderer.CreateTrayIcon(_trayDark);
+        _trayDark = SkillDialIconRenderer.IsTaskbarDark();
+        _trayGlyph = SkillDialIconRenderer.CreateTrayIcon(_trayDark);
         _trayIcon = new NotifyIcon
         {
             Icon = _trayGlyph,
-            Text = "SkillHub",
+            Text = "SkillDial",
             Visible = true,
             ContextMenuStrip = _trayMenu
         };
@@ -355,7 +355,7 @@ public sealed class SkillHubMainForm : Form
     private static bool SupportsMica => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
 
     /// <summary>
-    /// Opens an https documentation link from the page in the user's default browser. Loopback and SkillHub's own
+    /// Opens an https documentation link from the page in the user's default browser. Loopback and SkillDial's own
     /// origin are refused, so the desktop UI itself never opens in an external browser (see AGENTS.md invariant 2).
     /// </summary>
     private static void OpenExternalLink(string? value, string appOrigin)
@@ -445,12 +445,12 @@ public sealed class SkillHubMainForm : Form
                 args.Cancel = !IsAppUri(web.Source) || !uri.StartsWith($"blob:{appOrigin}/", StringComparison.Ordinal);
             };
             web.ProcessFailed += (_, args) => BeginInvoke(new Action(() =>
-                ShowWebViewError($"The embedded browser stopped ({args.ProcessFailedKind}). Retry to reopen SkillHub.")));
+                ShowWebViewError($"The embedded browser stopped ({args.ProcessFailedKind}). Retry to reopen SkillDial.")));
             web.NavigationCompleted += (_, args) =>
             {
                 if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {
-                    ShowWebViewError($"SkillHub could not load its local page ({args.WebErrorStatus}).");
+                    ShowWebViewError($"SkillDial could not load its local page ({args.WebErrorStatus}).");
                 }
             };
             web.AddWebResourceRequestedFilter($"{_appUrl}/api/v1/*", CoreWebView2WebResourceContext.All,
@@ -494,7 +494,7 @@ public sealed class SkillHubMainForm : Form
         {
             ShowWebViewError(exception is WebView2RuntimeNotFoundException
                 ? "The Microsoft Edge WebView2 Runtime is required. Install it, then retry."
-                : $"SkillHub could not start its embedded browser. {exception.Message}");
+                : $"SkillDial could not start its embedded browser. {exception.Message}");
         }
     }
 
@@ -507,7 +507,7 @@ public sealed class SkillHubMainForm : Form
         _recoveryPanel.BringToFront();
         if (!Visible)
         {
-            _trayIcon?.ShowBalloonTip(4500, "SkillHub window unavailable", message, ToolTipIcon.Warning);
+            _trayIcon?.ShowBalloonTip(4500, "SkillDial window unavailable", message, ToolTipIcon.Warning);
         }
     }
 
@@ -591,7 +591,7 @@ public sealed class SkillHubMainForm : Form
             if (!_trayTipShown)
             {
                 _trayTipShown = true;
-                _trayIcon.ShowBalloonTip(4500, "SkillHub is still running", "Use the tray icon to reopen SkillHub or quit.", ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(4500, "SkillDial is still running", "Use the tray icon to reopen SkillDial or quit.", ToolTipIcon.Info);
             }
             return;
         }
@@ -617,14 +617,14 @@ public sealed class SkillHubMainForm : Form
     private void OnUserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
     {
         if (e.Category != Microsoft.Win32.UserPreferenceCategory.General || IsDisposed) return;
-        var dark = SkillHubIconRenderer.IsTaskbarDark();
+        var dark = SkillDialIconRenderer.IsTaskbarDark();
         if (dark == _trayDark) return;
         void Apply()
         {
             if (IsDisposed) return;
             _trayDark = dark;
             var previous = _trayGlyph;
-            _trayGlyph = SkillHubIconRenderer.CreateTrayIcon(dark);
+            _trayGlyph = SkillDialIconRenderer.CreateTrayIcon(dark);
             _trayIcon.Icon = _trayGlyph;
             previous.Dispose();
         }

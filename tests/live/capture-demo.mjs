@@ -1,6 +1,6 @@
-// Records the README demo GIF from a REAL SkillHub window that runs against a throwaway demo profile.
+// Records the README demo GIF from a REAL SkillDial window that runs against a throwaway demo profile.
 //
-//   node tests/live/capture-demo.mjs <path to SkillHub.exe> [output.gif] [preview.mp4]
+//   node tests/live/capture-demo.mjs <path to SkillDial.exe> [output.gif] [preview.mp4]
 //
 // Needs ffmpeg on PATH (winget install Gyan.FFmpeg). Three captioned beats, about 17 seconds at 20 fps:
 //   1/3 the always-loaded token budget, 2/3 a long-description skill moved to Project-only (the budget drops and
@@ -29,8 +29,8 @@ import { forbidden, skill, startDemoApp } from './demo-harness.mjs';
 
 const exe = process.argv[2] && resolve(process.argv[2]);
 const out = resolve(process.argv[3] ?? join(process.cwd(), 'docs', 'screenshots', 'demo.gif'));
-const preview = resolve(process.argv[4] ?? join(tmpdir(), 'skillhub-demo-preview.mp4'));
-if (!exe || !existsSync(exe)) { console.error('Usage: node tests/live/capture-demo.mjs <SkillHub.exe> [output.gif] [preview.mp4]'); process.exit(2); }
+const preview = resolve(process.argv[4] ?? join(tmpdir(), 'skilldial-demo-preview.mp4'));
+if (!exe || !existsSync(exe)) { console.error('Usage: node tests/live/capture-demo.mjs <SkillDial.exe> [output.gif] [preview.mp4]'); process.exit(2); }
 if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0) { console.error('ffmpeg is not on PATH (winget install Gyan.FFmpeg).'); process.exit(2); }
 
 const FPS = 20;
@@ -64,7 +64,7 @@ const extraFiles = {
     'Lead with what users notice; link each item to its pull request.')
 };
 
-const frames = join(tmpdir(), 'skillhub-demo-frames-' + process.pid);
+const frames = join(tmpdir(), 'skilldial-demo-frames-' + process.pid);
 await rm(frames, { recursive: true, force: true });
 await mkdir(frames, { recursive: true });
 const app = await startDemoApp(exe, { extraFiles });

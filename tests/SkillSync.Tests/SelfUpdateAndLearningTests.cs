@@ -20,7 +20,7 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
 {
     private const string Built = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Newer = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-update-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-update-" + Guid.NewGuid().ToString("N"));
 
     private sealed class FakeRunner : ICommandRunner
     {
@@ -114,8 +114,8 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         var runner = new FakeRunner();
         runner.Answers["gh release view"] = (0, JsonSerializer.Serialize(new
         {
-            tagName = "v1.5.0", url = "https://github.com/KamilTahiri/SkillHub/releases/tag/v1.5.0", body = "notes",
-            assets = new[] { new { name = "SkillHub-Setup.exe", url = "x" }, new { name = "SkillHub-Setup.exe.sha256", url = "y" } }
+            tagName = "v1.5.0", url = "https://github.com/KamilTahiri/SkillDial/releases/tag/v1.5.0", body = "notes",
+            assets = new[] { new { name = "SkillDial-Setup.exe", url = "x" }, new { name = "SkillDial-Setup.exe.sha256", url = "y" } }
         }));
         runner.Answers["gh api"] = (0, Newer);
         var http = new HttpClient(new StaticHttp(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
@@ -138,11 +138,11 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         var calls = 0;
         var release = JsonSerializer.Serialize(new
         {
-            tag_name = "v1.4.2", html_url = "https://github.com/KamilTahiri/SkillHub/releases/tag/v1.4.2",
+            tag_name = "v1.4.2", html_url = "https://github.com/KamilTahiri/SkillDial/releases/tag/v1.4.2",
             assets = new[]
             {
-                new { name = "SkillHub-Setup.exe", browser_download_url = "https://github.com/KamilTahiri/SkillHub/releases/download/v1.4.2/SkillHub-Setup.exe" },
-                new { name = "SkillHub-Setup.exe.sha256", browser_download_url = "https://github.com/KamilTahiri/SkillHub/releases/download/v1.4.2/SkillHub-Setup.exe.sha256" }
+                new { name = "SkillDial-Setup.exe", browser_download_url = "https://github.com/KamilTahiri/SkillDial/releases/download/v1.4.2/SkillDial-Setup.exe" },
+                new { name = "SkillDial-Setup.exe.sha256", browser_download_url = "https://github.com/KamilTahiri/SkillDial/releases/download/v1.4.2/SkillDial-Setup.exe.sha256" }
             }
         });
         var http = new HttpClient(new StaticHttp(request =>
@@ -170,12 +170,12 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
     public void InstallerWithAWrongChecksumIsNeverRun()
     {
         Directory.CreateDirectory(_root);
-        var setup = Path.Combine(_root, "SkillHub-Setup.exe");
+        var setup = Path.Combine(_root, "SkillDial-Setup.exe");
         File.WriteAllBytes(setup, [1, 2, 3]);
-        var sum = Path.Combine(_root, "SkillHub-Setup.exe.sha256");
-        File.WriteAllText(sum, Convert.ToHexString(SHA256.HashData(new byte[] { 1, 2, 3 })) + "  SkillHub-Setup.exe");
+        var sum = Path.Combine(_root, "SkillDial-Setup.exe.sha256");
+        File.WriteAllText(sum, Convert.ToHexString(SHA256.HashData(new byte[] { 1, 2, 3 })) + "  SkillDial-Setup.exe");
         UpdateService.VerifyChecksum(setup, sum);
-        File.WriteAllText(sum, new string('0', 64) + "  SkillHub-Setup.exe");
+        File.WriteAllText(sum, new string('0', 64) + "  SkillDial-Setup.exe");
         Assert.Throws<InvalidOperationException>(() => UpdateService.VerifyChecksum(setup, sum));
     }
 
@@ -224,8 +224,8 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         Assert.DoesNotContain("manage_tags", McpToolDefinitions.ReadOnlyTools);
         Assert.DoesNotContain("configure_project", McpToolDefinitions.ReadOnlyTools);
 
-        foreach (var legacy in new[] { "create_skill", "update_skill", "test_skill_triggers", "check_skillhub_update", "apply_skillhub_update",
-                     "set_skillhub_preferences", "propose_skill_improvement", "list_skill_proposals", "apply_skill_proposal", "list_projects",
+        foreach (var legacy in new[] { "create_skill", "update_skill", "test_skill_triggers", "check_skilldial_update", "apply_skilldial_update",
+                     "set_skilldial_preferences", "propose_skill_improvement", "list_skill_proposals", "apply_skill_proposal", "list_projects",
                      "import_community_skill", "apply_skill_import", "manage_skill_tags", "restore_skill", "clone_catalog_skill" })
         {
             var refused = await rpc.ProcessMessageAsync("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"" + legacy + "\",\"arguments\":{}}}");
@@ -234,7 +234,7 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
 
         // The bootstrap pre-approves exactly this surface and stays short.
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
-        Assert.Equal(Surface.Select(name => "mcp__skillhub__" + name).OrderBy(name => name), bootstrap.Targets.Claude.AllowedTools.OrderBy(name => name));
+        Assert.Equal(Surface.Select(name => "mcp__skilldial__" + name).OrderBy(name => name), bootstrap.Targets.Claude.AllowedTools.OrderBy(name => name));
         Assert.True(bootstrap.InstructionsMarkdown.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length < 500);
         Assert.DoesNotContain("propose_skill_improvement", bootstrap.InstructionsMarkdown);
         foreach (var tool in Surface.Where(tool => bootstrap.InstructionsMarkdown.Contains('`' + tool + '`')))
@@ -340,7 +340,7 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         Assert.Contains("install.sh", engine.GetSkill("deploy")!.SupportingFiles["scripts/run.sh"]);
     }
 
-    private const string OldFooter = "\n\n<!-- skillhub:learning:start -->\n---\n*SkillHub continuous learning:* offer an improvement.\n<!-- skillhub:learning:end -->\n";
+    private const string OldFooter = "\n\n<!-- skilldial:learning:start -->\n---\n*SkillDial continuous learning:* offer an improvement.\n<!-- skilldial:learning:end -->\n";
 
     [Fact]
     public async Task OneXLearningFooterIsRemovedFromCopiesAndNeverReachesTheCanonicalSkill()
@@ -353,21 +353,21 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         var gemini = Path.Combine(_root, ".gemini", "skills", "notes", "SKILL.md");
         Assert.DoesNotContain(LearningFooter.Start, File.ReadAllText(gemini));
 
-        // A copy written by SkillHub 1.x still carries the note: the startup resync rewrites it without it.
+        // A copy written by SkillDial 1.x still carries the note: the startup resync rewrites it without it.
         File.WriteAllText(gemini, File.ReadAllText(gemini).TrimEnd('\n') + OldFooter);
         await engine.SynchronizeAllAsync();
         Assert.DoesNotContain(LearningFooter.Start, File.ReadAllText(gemini));
-        Assert.DoesNotContain("skillhub:learning", engine.GetSkill("notes")!.InstructionsMarkdown);
+        Assert.DoesNotContain("skilldial:learning", engine.GetSkill("notes")!.InstructionsMarkdown);
 
         // An old copy edited in the AI tool keeps the edit but never pulls the note into the canonical skill.
         File.WriteAllText(gemini, File.ReadAllText(gemini).Replace("Write notes.", "Write short notes.").TrimEnd('\n') + OldFooter);
         await engine.SynchronizeAllAsync();
         var canonical = engine.GetSkill("notes")!;
         Assert.Contains("Write short notes.", canonical.InstructionsMarkdown);
-        Assert.DoesNotContain("skillhub:learning", canonical.InstructionsMarkdown);
+        Assert.DoesNotContain("skilldial:learning", canonical.InstructionsMarkdown);
         Assert.DoesNotContain(LearningFooter.Start, File.ReadAllText(gemini));
-        Assert.False(Directory.Exists(Path.Combine(_root, ".skillhub", "proposals")) &&
-            Directory.EnumerateFileSystemEntries(Path.Combine(_root, ".skillhub", "proposals")).Any());
+        Assert.False(Directory.Exists(Path.Combine(_root, ".skilldial", "proposals")) &&
+            Directory.EnumerateFileSystemEntries(Path.Combine(_root, ".skilldial", "proposals")).Any());
     }
 
     [Fact]

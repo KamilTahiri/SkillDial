@@ -8,7 +8,7 @@ using SkillSync.Daemon.Core.Providers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
-/// <summary>Discovering AI clients and writing SkillHub's MCP entry into their configuration files.</summary>
+/// <summary>Discovering AI clients and writing SkillDial's MCP entry into their configuration files.</summary>
 public sealed partial class InstallManager
 {
     public IReadOnlyList<McpClientConfigTarget> DiscoverMcpClientConfigTargets()
@@ -40,7 +40,7 @@ public sealed partial class InstallManager
             var parentDir = Path.GetDirectoryName(path);
             var parentExists = !string.IsNullOrEmpty(parentDir) && Directory.Exists(parentDir);
             var fileExists = File.Exists(path);
-            var isRegistered = fileExists && (isToml ? IsSkillHubPresentInCodexToml(path) : IsSkillHubPresentInJsonFile(path));
+            var isRegistered = fileExists && (isToml ? IsSkillDialPresentInCodexToml(path) : IsSkillDialPresentInJsonFile(path));
 
             results.Add(new McpClientConfigTarget(
                 id,
@@ -55,7 +55,7 @@ public sealed partial class InstallManager
     }
 
     /// <summary>
-    /// Whether SkillHub may write this client's MCP configuration. Claude is checked against real install evidence
+    /// Whether SkillDial may write this client's MCP configuration. Claude is checked against real install evidence
     /// (the Store package, ~/.claude.json, session history) so a leftover folder never offers a Connect button.
     /// </summary>
     public bool CanConfigure(McpClientConfigTarget target)
@@ -104,14 +104,14 @@ public sealed partial class InstallManager
         {
             if (action == "remove")
             {
-                if (id == "codex") RemoveSkillHubMcpEntryFromCodexToml(target.ConfigFilePath);
-                else RemoveSkillHubMcpEntryFromFile(target.ConfigFilePath);
+                if (id == "codex") RemoveSkillDialMcpEntryFromCodexToml(target.ConfigFilePath);
+                else RemoveSkillDialMcpEntryFromFile(target.ConfigFilePath);
             }
             else
             {
                 var (command, args) = BuildMcpStdioCommandSpec();
-                if (id == "codex") InjectSkillHubMcpEntryIntoCodexToml(target.ConfigFilePath, command, args);
-                else InjectSkillHubMcpEntryIntoFile(target.ConfigFilePath, command, args);
+                if (id == "codex") InjectSkillDialMcpEntryIntoCodexToml(target.ConfigFilePath, command, args);
+                else InjectSkillDialMcpEntryIntoFile(target.ConfigFilePath, command, args);
             }
             return DiscoverMcpClientConfigTargets().Single(item => item.ClientId == id);
         }
@@ -148,11 +148,11 @@ public sealed partial class InstallManager
             {
                 if (target.ClientId == "codex")
                 {
-                    InjectSkillHubMcpEntryIntoCodexToml(target.ConfigFilePath, command, args);
+                    InjectSkillDialMcpEntryIntoCodexToml(target.ConfigFilePath, command, args);
                 }
                 else
                 {
-                    InjectSkillHubMcpEntryIntoFile(target.ConfigFilePath, command, args);
+                    InjectSkillDialMcpEntryIntoFile(target.ConfigFilePath, command, args);
                 }
             }
             catch (Exception exception) when (IsConfigError(exception))
@@ -163,8 +163,36 @@ public sealed partial class InstallManager
         return DiscoverMcpClientConfigTargets().Select(target => target with { Error = errors.GetValueOrDefault(target.ClientId) }).ToArray();
     }
 
+    /// <summary>
+    /// 3.0 rename: every client that still registers an earlier SkillHub (or SkillSync) install gets the current
+    /// <c>skilldial</c> entry, written in the same atomic edit that removes the old one, so agents never list both.
+    /// Clients without an old registration are left alone. Returns the clients that were moved over.
+    /// </summary>
+    public IReadOnlyList<McpClientConfigTarget> MigrateLegacyMcpRegistrations(string? overrideExecutablePath = null)
+    {
+        var (command, args) = BuildMcpStdioCommandSpec(overrideExecutablePath);
+        var moved = new List<McpClientConfigTarget>();
+        foreach (var target in DiscoverMcpClientConfigTargets().Where(target => target.ConfigFileExists))
+        {
+            try
+            {
+                var text = ConfigFileEditor.Read(target.ConfigFilePath);
+                var isToml = target.ClientId == "codex";
+                if (!(isToml ? TomlMcpConfigEditor.HasLegacyRegistration(text) : JsonMcpConfigEditor.HasLegacyRegistration(text))) continue;
+                if (isToml) InjectSkillDialMcpEntryIntoCodexToml(target.ConfigFilePath, command, args);
+                else InjectSkillDialMcpEntryIntoFile(target.ConfigFilePath, command, args);
+                moved.Add(target);
+            }
+            catch (Exception exception) when (IsConfigError(exception))
+            {
+                moved.Add(target with { Error = exception.Message });
+            }
+        }
+        return moved;
+    }
+
     /// <param name="onlyForExecutable">Remove only entries whose command is this executable, so uninstalling one copy
-    /// leaves the registration of another SkillHub install alone. Null removes every SkillHub entry.</param>
+    /// leaves the registration of another SkillDial install alone. Null removes every SkillDial entry.</param>
     public IReadOnlyList<McpClientConfigTarget> RemoveMcpConfigFromAllClients(string? onlyForExecutable = null)
     {
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -180,11 +208,11 @@ public sealed partial class InstallManager
                 }
                 if (target.ClientId == "codex")
                 {
-                    RemoveSkillHubMcpEntryFromCodexToml(target.ConfigFilePath);
+                    RemoveSkillDialMcpEntryFromCodexToml(target.ConfigFilePath);
                 }
                 else
                 {
-                    RemoveSkillHubMcpEntryFromFile(target.ConfigFilePath);
+                    RemoveSkillDialMcpEntryFromFile(target.ConfigFilePath);
                 }
             }
             catch (Exception exception) when (IsConfigError(exception))
@@ -195,22 +223,22 @@ public sealed partial class InstallManager
         return DiscoverMcpClientConfigTargets().Select(target => target with { Error = errors.GetValueOrDefault(target.ClientId) }).ToArray();
     }
 
-    public static void InjectSkillHubMcpEntryIntoFile(string configFilePath, string command, IReadOnlyList<string> args) =>
+    public static void InjectSkillDialMcpEntryIntoFile(string configFilePath, string command, IReadOnlyList<string> args) =>
         ConfigFileEditor.Edit(configFilePath, text => JsonMcpConfigEditor.Update(text, command, args));
 
-    public static bool RemoveSkillHubMcpEntryFromFile(string configFilePath) =>
+    public static bool RemoveSkillDialMcpEntryFromFile(string configFilePath) =>
         ConfigFileEditor.Edit(configFilePath, JsonMcpConfigEditor.RemoveRegistration);
 
-    public static bool IsSkillHubPresentInJsonFile(string configFilePath) =>
+    public static bool IsSkillDialPresentInJsonFile(string configFilePath) =>
         IsPresent(configFilePath, JsonMcpConfigEditor.Contains);
 
-    public static void InjectSkillHubMcpEntryIntoCodexToml(string tomlFilePath, string command, IReadOnlyList<string> args) =>
+    public static void InjectSkillDialMcpEntryIntoCodexToml(string tomlFilePath, string command, IReadOnlyList<string> args) =>
         ConfigFileEditor.Edit(tomlFilePath, text => TomlMcpConfigEditor.Update(text, command, args));
 
-    public static bool RemoveSkillHubMcpEntryFromCodexToml(string tomlFilePath) =>
+    public static bool RemoveSkillDialMcpEntryFromCodexToml(string tomlFilePath) =>
         ConfigFileEditor.Edit(tomlFilePath, TomlMcpConfigEditor.Remove);
 
-    public static bool IsSkillHubPresentInCodexToml(string tomlFilePath) =>
+    public static bool IsSkillDialPresentInCodexToml(string tomlFilePath) =>
         IsPresent(tomlFilePath, TomlMcpConfigEditor.Contains);
 
     private static bool IsPresent(string path, Func<string, bool> probe)

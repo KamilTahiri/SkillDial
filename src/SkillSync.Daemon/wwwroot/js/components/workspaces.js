@@ -6,7 +6,7 @@ import { applyScope } from './libraryHealth.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
 
 /**
- * Projects: give a repository its own skill set. SkillHub writes the chosen skills into the project's
+ * Projects: give a repository its own skill set. SkillDial writes the chosen skills into the project's
  * .claude/skills, .agents/skills and .gemini/skills folders and keeps them current. Cursor and Copilot read those folders.
  * A project can also follow tags (2.1): every skill with a followed tag is delivered, including skills tagged later.
  * A project can have several directories (2.2): each linked folder gets the same selection and keeps its own folder settings.
@@ -29,7 +29,7 @@ export function createWorkspaces(root, app) {
   root.append(heading('Projects', h('div', { class: 'actions' }, add), [
     h('p', { class: 'muted page-subtitle', 'data-projects-subtitle': '' }, 'Folders that get their own skills: pick skills, or subscribe to tags so new ones arrive automatically.'),
     h('p', { class: 'muted', 'data-umbrella-note': '' }, 'Tip: for a folder that groups several projects (such as client-projects), add the umbrella folder once and turn on ' +
-      'Umbrella folder: SkillHub then writes the skills into each project inside it, so IDE tools that stop at a project’s own .git still see them.')]),
+      'Umbrella folder: SkillDial then writes the skills into each project inside it, so IDE tools that stop at a project’s own .git still see them.')]),
   body);
 
   // Linked directories are records that follow a primary: the list shows projects, the detail lists their directories.
@@ -59,7 +59,7 @@ export function createWorkspaces(root, app) {
     if (!data.workspaces.length) {
       body.replaceChildren(h('div', { class: 'empty workspaces-empty' }, icon('library'),
         h('h2', {}, 'No projects yet'),
-        h('p', { class: 'muted' }, 'Add a project folder, choose the skills it needs, and SkillHub writes them into ' +
+        h('p', { class: 'muted' }, 'Add a project folder, choose the skills it needs, and SkillDial writes them into ' +
           '.claude/skills, .agents/skills and .gemini/skills inside that project, which Cursor and Copilot also read. ' +
           'Niche packs work best as Project-only skills: they stay out of your other chats and appear only here.'),
         button([icon('plus'), 'Add your first project'], () => addProject(), 'primary')));
@@ -82,7 +82,7 @@ export function createWorkspaces(root, app) {
 
   function detail(workspace) {
     const feedback = h('div', { role: 'status' });
-    const library = app.snapshot.skills.filter(skill => skill.source_category !== 'system' || skill.name === '00-skillhub-bootstrap')
+    const library = app.snapshot.skills.filter(skill => skill.source_category !== 'system' || skill.name === '00-skilldial-bootstrap')
       .sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name));
     const byKey = new Map(library.map(skill => [skillKey(skill), skill]));
     // Hand-picked skills, followed tags and skills excluded from those tags: the three things Save & sync writes.
@@ -136,7 +136,7 @@ export function createWorkspaces(root, app) {
     const SCOPE_TITLE = {
       global: 'Synced to every AI tool’s global folder and loaded in every chat, so this project already has it.',
       project: 'Only written into projects that choose it. Costs nothing in other chats.',
-      off: 'Turned off: SkillHub does not write it anywhere until it is set to Project-only or Global.',
+      off: 'Turned off: SkillDial does not write it anywhere until it is set to Project-only or Global.',
       template: 'A built-in starter. Adding it here writes a copy into this project only.'
     };
     const scopeChip = skill => h('span', { class: 'scope-badge', 'data-scope': scopeOf(skill), title: SCOPE_TITLE[scopeOf(skill)] }, SCOPE_TEXT[scopeOf(skill)]);
@@ -207,14 +207,14 @@ export function createWorkspaces(root, app) {
           flags(skill, global)));
     }
 
-    // A Global skill is served from the tools' global folders, so SkillHub writes no project copy. Offer the two fixes.
+    // A Global skill is served from the tools' global folders, so SkillDial writes no project copy. Offer the two fixes.
     function flags(skill, global) {
       const key = skillKey(skill);
       const off = isActive(key) && skill.scope === 'off';
       if (!(global && isActive(key)) && !off) return null;
       return h('div', { class: 'workspace-skill-flags' },
         global && h('span', { class: 'redundant-badge', 'data-redundant': skill.name, 'data-served-global': key,
-          title: 'Global skills load in every chat from the tools’ global folders, so SkillHub writes no second copy into this project.' }, 'Served from Global'),
+          title: 'Global skills load in every chat from the tools’ global folders, so SkillDial writes no second copy into this project.' }, 'Served from Global'),
         global && button('Make Project-only', event => busy(event.currentTarget, async () => {
           await applyScope(app, { names: [skill.name] }, 'project');
           await load(workspace.id);
@@ -388,10 +388,10 @@ export function createWorkspaces(root, app) {
       const missing = directories.every(isMissing);
       const deleteFiles = await confirmAction('Remove ' + workspace.name, multi
         ? 'Stop managing this project and all ' + directories.length + ' of its directories (' + directories.map(dir => dir.path).join(', ') + ')? ' +
-          'SkillHub deletes the unedited skill files it wrote in every directory. Files you edited stay. To stop syncing just one folder, use Remove directory instead.'
+          'SkillDial deletes the unedited skill files it wrote in every directory. Files you edited stay. To stop syncing just one folder, use Remove directory instead.'
         : missing
-          ? 'Stop managing this project? Its folder was not found, so there are no files to delete; SkillHub only forgets the project.'
-          : 'Stop managing this project? SkillHub will delete the unedited skill files it wrote there. Files you edited in the project stay.',
+          ? 'Stop managing this project? Its folder was not found, so there are no files to delete; SkillDial only forgets the project.'
+          : 'Stop managing this project? SkillDial will delete the unedited skill files it wrote there. Files you edited in the project stay.',
         multi ? 'Remove project and ' + directories.length + ' directories' : 'Remove project');
       if (!deleteFiles) return;
       busy(remove, async () => {
@@ -403,7 +403,7 @@ export function createWorkspaces(root, app) {
     }, 'quiet danger', { 'data-remove-project': '' });
     const addSkills = button([icon('plus'), 'Add skills'], () => openAddSkills(), 'primary', { 'data-open-add-skills': '' });
     const foot = h('footer', { class: 'workspace-foot' }, feedback, save,
-      h('small', { class: 'field-help' }, 'Edit skills in SkillHub; project copies update automatically. Copies edited inside the project are never overwritten.'));
+      h('small', { class: 'field-help' }, 'Edit skills in SkillDial; project copies update automatically. Copies edited inside the project are never overwritten.'));
     renderSkills();
     renderAutoSync();
     dirty();
@@ -431,7 +431,7 @@ export function createWorkspaces(root, app) {
           h('code', { class: 'path' }, issue.path), ' — ', issue.problem)))),
       redundantAll.length > 0 && h('div', { class: 'workspace-note', 'data-redundant-summary': '' },
         h('strong', {}, redundantAll.length + (redundantAll.length === 1 ? ' skill is' : ' skills are') + ' served from Global'),
-        h('p', { class: 'muted' }, 'Global skills already load in every chat, so SkillHub writes no second copy here. Make them Project-only to load them only in projects that choose them, or remove them from this project.'),
+        h('p', { class: 'muted' }, 'Global skills already load in every chat, so SkillDial writes no second copy here. Make them Project-only to load them only in projects that choose them, or remove them from this project.'),
         fixAll || ''),
       h('div', { class: 'settings-group workspace-skill-group', 'data-active-group': '' },
         h('div', { class: 'spread' }, h('h3', {}, 'Active in this project'), count),
@@ -464,8 +464,8 @@ export function createWorkspaces(root, app) {
         h('p', { class: 'muted' }, recycled
           ? 'The project folder was deleted. Restore it from the Recycle Bin to keep syncing, or remove this project.'
           : moved
-            ? 'The folder is now at ' + workspace.moved_to + '. SkillHub follows it as soon as sync is turned on.'
-            : 'SkillHub cannot find ' + workspace.path + '. If you moved it to another drive or copied it, point the project at its new folder. Its skills, tags and settings are kept.')),
+            ? 'The folder is now at ' + workspace.moved_to + '. SkillDial follows it as soon as sync is turned on.'
+            : 'SkillDial cannot find ' + workspace.path + '. If you moved it to another drive or copied it, point the project at its new folder. Its skills, tags and settings are kept.')),
       !moved && h('div', { class: 'actions' },
         button('Relocate folder…', () => relocate(workspace), 'primary small', { 'data-relocate': '' })));
   }
@@ -481,8 +481,8 @@ export function createWorkspaces(root, app) {
       checked = preview.path;
       apply.disabled = false;
       fill(report, h('p', {}, preview.owned_files
-        ? preview.found + ' of ' + preview.owned_files + ' SkillHub files found here' + (preview.edited ? ' (' + preview.edited + ' edited, which stay as they are)' : '') + '.'
-        : 'This project had no SkillHub files yet.'),
+        ? preview.found + ' of ' + preview.owned_files + ' SkillDial files found here' + (preview.edited ? ' (' + preview.edited + ' edited, which stay as they are)' : '') + '.'
+        : 'This project had no SkillDial files yet.'),
         h('small', { class: 'muted' }, 'Relocating keeps the project’s skills, tags and settings, then syncs: missing copies are written again and edited ones are never overwritten.'));
     }, error => { checked = null; apply.disabled = true; fill(report, errorText(error.message)); }), '', { 'data-relocate-check': '' });
     const apply = button('Relocate', () => busy(apply, async () => {
@@ -501,7 +501,7 @@ export function createWorkspaces(root, app) {
   /**
    * "Add by tag / source" in + Add skills. A tag can be followed (Subscribe: skills that get the tag later arrive too) or
    * added once (today's skills, hand-picked from then on); a source pack is added or removed as a whole. It edits the
-   * selection only; Save & sync writes it. Managed skills only, never catalog entries or SkillHub's own system skills.
+   * selection only; Save & sync writes it. Managed skills only, never catalog entries or SkillDial's own system skills.
    */
   function bulkPicker(library, { chosen, followed, excluded }, onChange) {
     const groups = packGroups(library);
@@ -593,7 +593,7 @@ export function createWorkspaces(root, app) {
       h('span', {}, icon('check'), h('strong', {}, ' Folder move followed. '),
         'This folder was at ', h('code', { class: 'path' }, dir.moved_from),
         dir.moved_at ? ' until ' + relativeTime(dir.moved_at) + '. ' : '. ',
-        'SkillHub found it here automatically and kept its skills and settings.'),
+        'SkillDial found it here automatically and kept its skills and settings.'),
       button('Dismiss', event => busy(event.currentTarget, async () => { await api.dismissMove(dir.id); await load(dir.id); }), 'small quiet',
         { 'data-dismiss-move': '' }));
   }
@@ -704,7 +704,7 @@ export function createWorkspaces(root, app) {
     const others = directories.filter(item => item.id !== dir.id);
     const ok = await confirmAction('Remove directory ' + folderName(dir.path), (isMissing(dir)
       ? 'Stop syncing ' + dir.path + '? The folder was not found, so there are no files to delete.'
-      : 'Stop syncing ' + dir.path + '? SkillHub deletes the unedited skill files it wrote in this folder and its .git/info/exclude entries. Files you edited stay.') +
+      : 'Stop syncing ' + dir.path + '? SkillDial deletes the unedited skill files it wrote in this folder and its .git/info/exclude entries. Files you edited stay.') +
       ' ' + plural(others.length, 'other directory keeps', 'other directories keep') + ' the skills of ' + workspace.name +
       (dir.id === workspace.id ? ', and the project keeps its name.' : '.'), 'Remove directory');
     if (!ok) return;

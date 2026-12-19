@@ -15,8 +15,8 @@ namespace SkillSync.Tests;
 /// <summary>import_skill takes scope, projects and tags in one call, projects imply Project-only, and the rules taught to AI clients.</summary>
 public sealed class ImportPlacementTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-importplace-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-importplace-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-importplace-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-importplace-projects-" + Guid.NewGuid().ToString("N"));
 
     public ImportPlacementTests()
     {
@@ -124,7 +124,7 @@ public sealed class ImportPlacementTests : IDisposable
         Assert.True(File.Exists(Path.Combine(portal, ".claude", "skills", "storefront-navbar", "SKILL.md")));
         // Project-only from the first write: the tools' global folders never receive it.
         Assert.False(File.Exists(GlobalCopy("storefront-navbar")));
-        // The tags are SkillHub metadata, not upstream content: the update inbox still sees an unmodified import.
+        // The tags are SkillDial metadata, not upstream content: the update inbox still sees an unmodified import.
         Assert.Equal(SkillImporterService.ContentFingerprint(saved), saved.Passthrough["import_content_hash"]?.ToString());
     }
 
@@ -193,7 +193,7 @@ public sealed class ImportPlacementTests : IDisposable
         Assert.Contains("inspect_projects", relative.GetValue<string>());
         var offFirst = await Call(rpc, "import_skill", new { source = Source, scope = "off", projects = new[] { "no-such-project" } }, expectError: true);
         Assert.Contains("'off'", offFirst.GetValue<string>());
-        await Call(rpc, "import_skill", new { source = Source, tags = new[] { "skillhub" } }, expectError: true);
+        await Call(rpc, "import_skill", new { source = Source, tags = new[] { "skilldial" } }, expectError: true);
         await Call(rpc, "import_skill", new { source = Source, scope = "everywhere" }, expectError: true);
         await Call(rpc, "import_skill", new { repo = "acme/skills" }, expectError: true);
         Assert.Null(engine.GetSkill("storefront-navbar"));
@@ -224,7 +224,7 @@ public sealed class ImportPlacementTests : IDisposable
     {
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
         var text = bootstrap.InstructionsMarkdown;
-        Assert.Equal("2.2.0", bootstrap.Version);
+        Assert.Equal("3.0.0", bootstrap.Version);
         Assert.Contains("`inspect_projects`", text);
         Assert.Contains("`list_tags`", text);
         Assert.Contains("Do this without asking", text);

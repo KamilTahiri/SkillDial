@@ -13,7 +13,7 @@ namespace SkillSync.Tests;
 /// <summary>save_skill's expected_hash lock (required for updates since 2.0), and writes that stay whole when several agents edit at once.</summary>
 public sealed class OptimisticLockingTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-lock-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-lock-" + Guid.NewGuid().ToString("N"));
     private SyncEngine _engine = null!;
     private McpJsonRpcHandler _rpc = null!;
 
@@ -31,7 +31,7 @@ public sealed class OptimisticLockingTests : IAsyncLifetime
         Assert.Matches("^[0-9a-f]{16}$", created["content_hash"]!.GetValue<string>());
     }
 
-    private string CanonicalFile => Path.Combine(_engine.Discovery.SkillHubRoot, "skills", "shared-notes", "SKILL.md");
+    private string CanonicalFile => Path.Combine(_engine.Discovery.SkillDialRoot, "skills", "shared-notes", "SKILL.md");
     private string ProviderFile => Path.Combine(_root, ".gemini", "skills", "shared-notes", "SKILL.md");
 
     private async Task<string> Hash() => (await Ok("get_skill", new { name = "shared-notes" }))["content_hash"]!.GetValue<string>();

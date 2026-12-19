@@ -61,7 +61,7 @@ public sealed partial class McpJsonRpcHandler
         var includeFiles = args["include_files"]?.GetValue<bool>() ?? false;
 
         var skill = _syncEngine.GetSkill(name)
-            ?? throw new KeyNotFoundException($"Skill '{name}' was not found in SkillHub.");
+            ?? throw new KeyNotFoundException($"Skill '{name}' was not found in SkillDial.");
 
         var response = new
         {
@@ -567,7 +567,7 @@ public sealed partial class McpJsonRpcHandler
             CanonicalSkillModel.ScopeOff => "Imported '" + title + "' with scope off: it is not delivered to any AI tool.",
             _ => providers.Count > 0
                 ? "Imported '" + title + "' and synced it to " + string.Join(", ", providers) + "."
-                : "Imported '" + title + "' into SkillHub without syncing it to any AI tool."
+                : "Imported '" + title + "' into SkillDial without syncing it to any AI tool."
         };
         AddUntaggedHint(report, saved.Name);
         return SerializeReport(report, IndentedJson);

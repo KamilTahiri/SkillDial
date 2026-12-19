@@ -5,7 +5,8 @@ namespace SkillSync.Daemon.Core.Engine;
 
 internal static class TomlMcpConfigEditor
 {
-    private static readonly string[] Target = ["mcp_servers", "skillhub"];
+    private static readonly string[] Target = ["mcp_servers", "skilldial"];
+    private static readonly string[][] LegacyTargets = InstallManager.LegacyMcpServerKeys.Select(key => new[] { "mcp_servers", key }).ToArray();
 
     private sealed record Statement(string[] Key, string[] Table, int Start, int End, int ValueStart, int ValueEnd, bool Header);
 
@@ -14,11 +15,12 @@ internal static class TomlMcpConfigEditor
 
     public static string Update(string text, string command, IReadOnlyList<string> args)
     {
+        text = RemoveLegacy(text);
         var statements = Parse(text);
         var headers = statements.Where(item => item.Header && item.Table.SequenceEqual(Target)).ToArray();
         if (headers.Length > 1)
         {
-            throw new InvalidDataException("Codex configuration declares the SkillHub table more than once.");
+            throw new InvalidDataException("Codex configuration declares the SkillDial table more than once.");
         }
 
         // Inline or dotted definitions may already own this table. A new header would invalidate the document.
@@ -26,7 +28,7 @@ internal static class TomlMcpConfigEditor
             (item.Table.Length < 2 && item.Table.Concat(item.Key).Take(2).SequenceEqual(Target) ||
              item.Table.Length == 0 && item.Key.SequenceEqual(Target.Take(1)))))
         {
-            throw new InvalidDataException("SkillHub cannot safely edit a Codex MCP entry defined as an inline table or dotted assignment.");
+            throw new InvalidDataException("SkillDial cannot safely edit a Codex MCP entry defined as an inline table or dotted assignment.");
         }
 
         var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
@@ -39,7 +41,7 @@ internal static class TomlMcpConfigEditor
         if (headers.Length == 0)
         {
             var separator = text.Length == 0 ? "" : text.EndsWith('\n') ? newline : newline + newline;
-            return text + separator + "[mcp_servers.skillhub]" + newline +
+            return text + separator + "[mcp_servers.skilldial]" + newline +
                    string.Concat(values.Select(pair => $"{pair.Key} = {pair.Value}{newline}"));
         }
 
@@ -52,7 +54,7 @@ internal static class TomlMcpConfigEditor
                 item.Key.SequenceEqual([key])).ToArray();
             if (matches.Length > 1)
             {
-                throw new InvalidDataException($"Codex configuration defines '{key}' more than once in the SkillHub table.");
+                throw new InvalidDataException($"Codex configuration defines '{key}' more than once in the SkillDial table.");
             }
             if (matches.Length == 0)
             {
@@ -72,7 +74,7 @@ internal static class TomlMcpConfigEditor
         return Apply(text, edits);
     }
 
-    /// <summary>The command of the [mcp_servers.skillhub] table when its args run mcp-stdio, or null.</summary>
+    /// <summary>The command of the [mcp_servers.skilldial] table when its args run mcp-stdio, or null.</summary>
     public static string? RegisteredCommand(string text)
     {
         text = text.TrimStart('﻿');
@@ -113,8 +115,40 @@ internal static class TomlMcpConfigEditor
         return result.ToString();
     }
 
+    /// <summary>True when the file still holds a [mcp_servers.skillhub] (or skillsync) table of an earlier install.</summary>
+    public static bool HasLegacyRegistration(string text)
+    {
+        text = text.TrimStart('\uFEFF');
+        var statements = Parse(text);
+        return LegacyTargets.Any(table => IsLegacyTable(text, statements, table));
+    }
+
+    /// <summary>Removes the tables of earlier product names that run mcp-stdio from a SkillHub/SkillSync executable.</summary>
+    private static string RemoveLegacy(string text)
+    {
+        foreach (var table in LegacyTargets)
+        {
+            var statements = Parse(text);
+            if (!IsLegacyTable(text, statements, table)) continue;
+            text = Apply(text, statements.Where(item => item.Table.Take(2).SequenceEqual(table)).Select(item => (item.Start, item.End, string.Empty)));
+        }
+        return text;
+    }
+
+    private static bool IsLegacyTable(string text, IReadOnlyList<Statement> statements, string[] table)
+    {
+        if (!statements.Any(item => item.Header && item.Table.SequenceEqual(table))) return false;
+        string? Value(string key) => statements.Where(item => !item.Header && item.Table.SequenceEqual(table) && item.Key.SequenceEqual([key]))
+            .Select(item => text[item.ValueStart..item.ValueEnd].Trim()).FirstOrDefault();
+        var args = Value("args");
+        var command = Value("command");
+        return args is not null && args.Contains("mcp-stdio", StringComparison.Ordinal) &&
+               JsonMcpConfigEditor.IsLegacyCommand(command is null ? null : Unquote(command));
+    }
+
     public static string Remove(string text)
     {
+        text = RemoveLegacy(text);
         var statements = Parse(text);
         var header = statements.SingleOrDefault(item => item.Header && item.Table.SequenceEqual(Target));
         if (header is null)
@@ -124,7 +158,7 @@ internal static class TomlMcpConfigEditor
         var args = statements.SingleOrDefault(item => !item.Header && item.Table.SequenceEqual(Target) && item.Key.SequenceEqual(["args"]));
         if (args is null || !text[args.ValueStart..args.ValueEnd].Contains("mcp-stdio", StringComparison.Ordinal))
         {
-            throw new SkillConflictException("The existing Codex SkillHub entry could not be identified as a SkillHub registration.");
+            throw new SkillConflictException("The existing Codex SkillDial entry could not be identified as a SkillDial registration.");
         }
         return Apply(text, statements.Where(item => item.Table.Take(2).SequenceEqual(Target))
             .Select(item => (item.Start, item.End, string.Empty)));
@@ -185,7 +219,7 @@ internal static class TomlMcpConfigEditor
                     Expect(text, ref index, ']');
                     if (table.Take(2).SequenceEqual(Target))
                     {
-                        throw new InvalidDataException("SkillHub's MCP entry must be a regular TOML table.");
+                        throw new InvalidDataException("SkillDial's MCP entry must be a regular TOML table.");
                     }
                 }
                 EndStatement(text, ref index);

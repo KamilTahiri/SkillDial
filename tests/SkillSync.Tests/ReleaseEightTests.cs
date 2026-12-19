@@ -12,8 +12,8 @@ namespace SkillSync.Tests;
 /// <summary>1.8.0: the description summary trap, umbrella folder mode, npx skills links and the visible bootstrap skill.</summary>
 public sealed class ReleaseEightTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-v18-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-v18-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-v18-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-v18-projects-" + Guid.NewGuid().ToString("N"));
 
     public ReleaseEightTests()
     {
@@ -113,7 +113,7 @@ public sealed class ReleaseEightTests : IDisposable
         Assert.Equal(["billing", "inventory"], Strings(inspected["projects"]![0]!["children"]));
         var inside = await Call(rpc, "inspect_projects", new { path = billing });
         Assert.DoesNotContain(Strings(inside["warnings"]), warning => warning.Contains(".git boundary"));
-        Assert.Contains(inside["on_disk"]!.AsArray(), item => item!["slug"]!.GetValue<string>() == "storefront-ui" && item["managed_by_skill_hub"]!.GetValue<bool>());
+        Assert.Contains(inside["on_disk"]!.AsArray(), item => item!["slug"]!.GetValue<string>() == "storefront-ui" && item["managed_by_skill_dial"]!.GetValue<bool>());
 
         // A new subfolder gets the skills from the folder watcher, without a manual sync.
         var webPortal = Path.Combine(umbrella, "web-portal");

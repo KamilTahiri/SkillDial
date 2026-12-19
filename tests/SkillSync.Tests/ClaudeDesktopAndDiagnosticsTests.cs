@@ -10,7 +10,7 @@ namespace SkillSync.Tests;
 /// <summary>Claude Desktop (Microsoft Store) data folders, Anthropic built-in skills, safety backups and the community MCP tools.</summary>
 public sealed class ClaudeDesktopAndDiagnosticsTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-claude-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-claude-" + Guid.NewGuid().ToString("N"));
 
     private string StoreDataRoot => Path.Combine(_root, "AppData", "Local", "Claude-Data", "claude_pzs8sxrjxfjjc");
 
@@ -76,14 +76,14 @@ public sealed class ClaudeDesktopAndDiagnosticsTests : IDisposable
         var target = manager.DiscoverMcpClientConfigTargets().Single(item => item.ClientId == "claude-desktop");
         Assert.Equal(expected, target.ConfigFilePath);
         manager.ConfigureClient("claude-desktop", "connect");
-        Assert.True(InstallManager.IsSkillHubPresentInJsonFile(expected));
+        Assert.True(InstallManager.IsSkillDialPresentInJsonFile(expected));
         Assert.False(File.Exists(Path.Combine(roaming, "Claude", "claude_desktop_config.json")));
     }
 
     [Fact]
     public void ConflictReasonsArePlainLanguage()
     {
-        Assert.Contains("edited in SkillHub and in this tool", SyncEngine.ExplainConflict("Provider and canonical changes require review."));
+        Assert.Contains("edited in SkillDial and in this tool", SyncEngine.ExplainConflict("Provider and canonical changes require review."));
         Assert.Contains("already had its own skill", SyncEngine.ExplainConflict("The destination already contains an unowned skill."));
         Assert.Contains("saved it before syncing", SyncEngine.ExplainConflict(null));
         Assert.Equal("Something new.", SyncEngine.ExplainConflict("Something new."));

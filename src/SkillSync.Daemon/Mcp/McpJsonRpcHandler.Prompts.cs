@@ -9,12 +9,12 @@ namespace SkillSync.Daemon.Mcp;
 
 /// <summary>
 /// MCP prompts and resources: every active skill is an invokable prompt (shown by clients as a slash command such as
-/// <c>/skillhub:&lt;slug&gt;</c>) and a readable resource at <c>skillhub://skills/&lt;slug&gt;</c>, with bundle files at
-/// <c>skillhub://skills/&lt;slug&gt;/files/&lt;path&gt;</c>. Clients without a skills folder still get every skill.
+/// <c>/skilldial:&lt;slug&gt;</c>) and a readable resource at <c>skilldial://skills/&lt;slug&gt;</c>, with bundle files at
+/// <c>skilldial://skills/&lt;slug&gt;/files/&lt;path&gt;</c>. Clients without a skills folder still get every skill.
 /// </summary>
 public sealed partial class McpJsonRpcHandler
 {
-    private const string ResourceScheme = "skillhub://skills/";
+    private const string ResourceScheme = "skilldial://skills/";
     private static readonly CanonicalTranspiler ResourceTranspiler = new();
 
     private IEnumerable<CanonicalSkillModel> ActiveSkills() =>
@@ -48,7 +48,7 @@ public sealed partial class McpJsonRpcHandler
     private string HandlePromptsGet(JsonNode idNode, JsonObject? paramsObj)
     {
         var name = paramsObj?["name"]?.GetValue<string>() ?? string.Empty;
-        if (name.StartsWith("skillhub:", StringComparison.Ordinal)) name = name["skillhub:".Length..];
+        if (name.StartsWith("skilldial:", StringComparison.Ordinal)) name = name["skilldial:".Length..];
         var skill = ActiveSkills().Any(item => item.Name == name) ? _syncEngine.GetSkill(name) : null;
         if (skill is null) return SerializeError(idNode, -32602, $"Unknown prompt '{name}'.");
         var task = paramsObj?["arguments"]?["task"]?.GetValue<string>();
@@ -104,16 +104,16 @@ public sealed partial class McpJsonRpcHandler
             {
                 ["uriTemplate"] = ResourceScheme + "{slug}",
                 ["name"] = "skill",
-                ["title"] = "SkillHub skill",
-                ["description"] = "The canonical SKILL.md of a SkillHub skill.",
+                ["title"] = "SkillDial skill",
+                ["description"] = "The canonical SKILL.md of a SkillDial skill.",
                 ["mimeType"] = "text/markdown"
             },
             new JsonObject
             {
                 ["uriTemplate"] = ResourceScheme + "{slug}/files/{path}",
                 ["name"] = "skill-file",
-                ["title"] = "SkillHub bundle file",
-                ["description"] = "A file bundled with a SkillHub skill, such as a reference document or script."
+                ["title"] = "SkillDial bundle file",
+                ["description"] = "A file bundled with a SkillDial skill, such as a reference document or script."
             }
         }
     });

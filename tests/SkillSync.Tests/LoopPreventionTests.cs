@@ -15,7 +15,7 @@ public sealed class LoopPreventionTests : IDisposable
 
     public LoopPreventionTests()
     {
-        _tempRoot = Path.Combine(Path.GetTempPath(), $"skillhub-tests-{Guid.NewGuid():N}");
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"skilldial-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempRoot);
         Directory.CreateDirectory(Path.Combine(_tempRoot, ".claude", "skills"));
         Directory.CreateDirectory(Path.Combine(_tempRoot, ".claude", "projects"));
@@ -39,7 +39,7 @@ public sealed class LoopPreventionTests : IDisposable
     [Fact]
     public async Task SyncEngine_AdoptsAgentsSkills_AndWritesCodexOnlyToAgentsDir()
     {
-        // Codex reads ~/.agents/skills; writing ~/.codex/skills as well made it list every skill twice (SkillHub 2.0).
+        // Codex reads ~/.agents/skills; writing ~/.codex/skills as well made it list every skill twice (SkillDial 2.0).
         Directory.CreateDirectory(Path.Combine(_tempRoot, ".codex"));
         var codexSkillDir = Path.Combine(_tempRoot, ".agents", "skills", "capture-reusable-lessons");
         Directory.CreateDirectory(codexSkillDir);
@@ -53,7 +53,7 @@ public sealed class LoopPreventionTests : IDisposable
         await using var engine = new SyncEngine(discovery);
         await engine.SynchronizeAllAsync();
 
-        // 1. Pre-existing ~/.agents/skills skill must be imported into Canonical store (~/.skillhub/skills)
+        // 1. Pre-existing ~/.agents/skills skill must be imported into Canonical store (~/.skilldial/skills)
         var imported = engine.GetSkill("capture-reusable-lessons");
         Assert.NotNull(imported);
         Assert.Equal("Capture Reusable Lessons", imported!.GetEffectiveTitle());
@@ -186,7 +186,7 @@ public sealed class LoopPreventionTests : IDisposable
         // 1. initialize
         var initResp = await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}""");
         Assert.NotNull(initResp);
-        Assert.Contains("skillhub", initResp);
+        Assert.Contains("skilldial", initResp);
 
         // 2. tools/list
         var listToolsResp = await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
@@ -224,7 +224,7 @@ public sealed class LoopPreventionTests : IDisposable
         var geminiText = await File.ReadAllTextAsync(geminiFile);
         Assert.Contains("Optimizes PostgreSQL execution plans and indexing strategies. | Trigger: Use when analyzing slow SQL queries or EXPLAIN ANALYZE output.", geminiText);
 
-        // 4. Attempting to delete 00-skillhub-bootstrap via MCP must return tool error
+        // 4. Attempting to delete 00-skilldial-bootstrap via MCP must return tool error
         var deleteBootstrapReq = """
         {
           "jsonrpc": "2.0",
@@ -233,7 +233,7 @@ public sealed class LoopPreventionTests : IDisposable
           "params": {
             "name": "delete_skill",
             "arguments": {
-              "name": "00-skillhub-bootstrap"
+              "name": "00-skilldial-bootstrap"
             }
           }
         }

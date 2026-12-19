@@ -1,12 +1,12 @@
-// Verifies Explore against the RUNNING SkillHub daemon (real profile, real ~/.skillhub/cache) through its MCP channel:
-// SkillHub.exe mcp-stdio forwards JSON-RPC over the named pipe to the live process. Only read-only tools are called:
+// Verifies Explore against the RUNNING SkillDial daemon (real profile, real ~/.skilldial/cache) through its MCP channel:
+// SkillDial.exe mcp-stdio forwards JSON-RPC over the named pipe to the live process. Only read-only tools are called:
 // nothing is imported or changed.
 //
 //   node tests/live/verify-live-explore.mjs
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
-const exe = process.env.SKILLHUB_EXE ?? join(process.env.LOCALAPPDATA, 'SkillHub', 'SkillHub.exe');
+const exe = process.env.SKILLDIAL_EXE ?? join(process.env.LOCALAPPDATA, 'SkillDial', 'SkillDial.exe');
 const child = spawn(exe, ['mcp-stdio'], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
 let buffer = '';
 const waiting = new Map();
@@ -39,7 +39,7 @@ const tool = async (name, args) => {
 const failures = [];
 const check = (condition, message) => { console.log((condition ? 'PASS ' : 'FAIL ') + message); if (!condition) failures.push(message); };
 try {
-  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'skillhub-live-verify', version: '1' } });
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'skilldial-live-verify', version: '1' } });
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
 
   // 0. The 2.0 surface: 14 tools, read-only ones annotated, about 3k tokens of schema, no legacy names.
@@ -59,7 +59,7 @@ try {
   check(Array.isArray(tagAudit.tags), `list_tags: ${tagAudit.tag_count} tags`);
   const projects = await tool('inspect_projects', {});
   check(Array.isArray(projects.projects), `inspect_projects: ${projects.projects.length} projects`);
-  const bootstrap = await tool('get_skill', { name: '00-skillhub-bootstrap' });
+  const bootstrap = await tool('get_skill', { name: '00-skilldial-bootstrap' });
   const words = bootstrap.instructions_markdown.split(/\s+/).filter(Boolean).length;
   check(words < 500 && !bootstrap.instructions_markdown.includes('propose_skill_improvement'), `bootstrap is ${words} words, no proposals`);
   const legacy = await rpc('tools/call', { name: 'update_skill', arguments: {} }).then(result => result.content?.[0]?.text ?? '', error => error.message);
@@ -121,7 +121,7 @@ try {
     const first = prompts[0].name;
     const got = await rpc('prompts/get', { name: first, arguments: { task: 'live check' } });
     check(got.messages?.[0]?.content?.text?.length > 50, `prompts/get returns the instructions of ${first}`);
-    const read = await rpc('resources/read', { uri: 'skillhub://skills/' + first });
+    const read = await rpc('resources/read', { uri: 'skilldial://skills/' + first });
     check(read.contents?.[0]?.text?.includes('name:'), `resources/read returns the SKILL.md of ${first}`);
     const lint = await tool('audit', { skill: first });
     check(typeof lint.score === 'number', `audit scores ${first}: ${lint.score} with ${lint.findings.length} findings`);

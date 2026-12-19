@@ -40,7 +40,7 @@ internal static class ConfigFileEditor
             var backup = $"{path}.bak";
             SkillPaths.AssertNoReparsePoints(backup);
             Directory.CreateDirectory(directory);
-            var temporary = SkillPaths.Resolve(directory, $".skillhub-config-{Guid.NewGuid():N}.tmp");
+            var temporary = SkillPaths.Resolve(directory, $".skilldial-config-{Guid.NewGuid():N}.tmp");
             try
             {
                 using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -51,7 +51,7 @@ internal static class ConfigFileEditor
 
                 if (File.Exists(path) != existed || Read(path) != original)
                 {
-                    throw new SkillConflictException($"'{path}' changed while SkillHub was preparing the repair.");
+                    throw new SkillConflictException($"'{path}' changed while SkillDial was preparing the repair.");
                 }
                 if (existed)
                 {

@@ -10,7 +10,7 @@ namespace SkillSync.Tests;
 
 public sealed class SyncSafetyTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), $"skillhub-safety-{Guid.NewGuid():N}");
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"skilldial-safety-{Guid.NewGuid():N}");
 
     private ProviderDiscoveryService CreateDiscovery(bool mirrors = false)
     {
@@ -76,7 +76,7 @@ public sealed class SyncSafetyTests : IDisposable
     }
 
     [Fact]
-    public async Task DestinationReviewRejectsStaleFilesAndCanKeepSkillHubVersion()
+    public async Task DestinationReviewRejectsStaleFilesAndCanKeepSkillDialVersion()
     {
         var discovery = CreateDiscovery();
         await using var engine = new SyncEngine(discovery);
@@ -470,7 +470,7 @@ public sealed class SyncSafetyTests : IDisposable
         Directory.CreateDirectory(legacy);
         var document = new SkillSync.Daemon.Core.Transpilers.CanonicalTranspiler().TranspileOutbound(model);
         await File.WriteAllTextAsync(Path.Combine(legacy, "SKILL.md"), document);
-        Directory.CreateDirectory(discovery.SkillHubRoot);
+        Directory.CreateDirectory(discovery.SkillDialRoot);
         var gemini = discovery.GetSkillPrimaryFilePath(ProviderType.Gemini, model.Name);
         Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(gemini)!, "scripts"));
         var projection = new SkillSync.Daemon.Core.Transpilers.GeminiTranspiler().TranspileOutbound(model);

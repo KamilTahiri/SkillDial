@@ -6,7 +6,7 @@ using SkillSync.Daemon.Watchers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
-/// <summary>A skill found in an AI tool folder while SkillHub only inspects.</summary>
+/// <summary>A skill found in an AI tool folder while SkillDial only inspects.</summary>
 public sealed record InspectedCopy(
     [property: JsonPropertyName("provider")] string Provider,
     [property: JsonPropertyName("path")] string Path);
@@ -45,18 +45,18 @@ public sealed record InspectionReport(
 
 public sealed partial class SyncEngine
 {
-    /// <summary>The state of a skill that is only shown, not managed, while SkillHub inspects.</summary>
+    /// <summary>The state of a skill that is only shown, not managed, while SkillDial inspects.</summary>
     public const string InspectedState = "found";
 
     private volatile bool _inspectOnly;
     private InspectionReport? _inspection;
 
-    /// <summary>True until the user enables sync on a first launch: SkillHub then writes nothing outside its own settings.</summary>
+    /// <summary>True until the user enables sync on a first launch: SkillDial then writes nothing outside its own settings.</summary>
     public bool IsInspectOnly => _inspectOnly;
 
     public string SyncMode => _inspectOnly ? SyncModeFile.Inspect : SyncModeFile.Active;
 
-    /// <summary>Throws <see cref="ReadOnlyModeException"/> while SkillHub only inspects.</summary>
+    /// <summary>Throws <see cref="ReadOnlyModeException"/> while SkillDial only inspects.</summary>
     public void EnsureWritable()
     {
         if (_inspectOnly) throw new ReadOnlyModeException();
@@ -71,7 +71,7 @@ public sealed partial class SyncEngine
 
     /// <summary>
     /// Leaves Inspect-only mode: records the choice, drops the in-memory skills and runs the first real synchronization,
-    /// which adopts the skills found into <c>~/.skillhub/skills</c> and copies them to every installed tool.
+    /// which adopts the skills found into <c>~/.skilldial/skills</c> and copies them to every installed tool.
     /// </summary>
     public async Task<SyncReconciliationReport?> EnableSyncAsync(CancellationToken ct = default)
     {
@@ -90,7 +90,7 @@ public sealed partial class SyncEngine
             return Task.FromResult(true);
         }, ct).ConfigureAwait(false);
         if (!enabled) return null;
-        PublishActivity(string.Empty, "sync-mode", "enabled", "Sync enabled: SkillHub now manages the skills it found.");
+        PublishActivity(string.Empty, "sync-mode", "enabled", "Sync enabled: SkillDial now manages the skills it found.");
         var report = await SynchronizeAllAsync(ct).ConfigureAwait(false);
         await BootstrapManager.EnsureBootstrapSkillSeededAsync(this, ct).ConfigureAwait(false);
         return report;
@@ -128,7 +128,7 @@ public sealed partial class SyncEngine
                 }
                 catch (Exception exception) when (IsDiskOrInputFailure(exception))
                 {
-                    findings.Add(new("unreadable", slug, "SkillHub could not read this copy: " + exception.Message, [path.PrimaryPath]));
+                    findings.Add(new("unreadable", slug, "SkillDial could not read this copy: " + exception.Message, [path.PrimaryPath]));
                 }
             }
             if (parsed.Count == 0) continue;
@@ -177,8 +177,8 @@ public sealed partial class SyncEngine
                 if (name.StartsWith('.') || !File.Exists(Path.Combine(folder, "SKILL.md"))) continue;
                 var twin = _discovery.Home(".agents/skills/" + name + "/SKILL.md");
                 findings.Add(File.Exists(twin)
-                    ? new("codex-twice", name, "Codex lists this skill twice: it is in both ~/.agents/skills and the old ~/.codex/skills folder. SkillHub only writes ~/.agents/skills; you can remove the old copy yourself.", [Path.Combine(folder, "SKILL.md"), twin])
-                    : new("codex-legacy", name, "This skill is in Codex's old ~/.codex/skills folder, which SkillHub does not manage. Move it to ~/.agents/skills to manage it here.", [Path.Combine(folder, "SKILL.md")]));
+                    ? new("codex-twice", name, "Codex lists this skill twice: it is in both ~/.agents/skills and the old ~/.codex/skills folder. SkillDial only writes ~/.agents/skills; you can remove the old copy yourself.", [Path.Combine(folder, "SKILL.md"), twin])
+                    : new("codex-legacy", name, "This skill is in Codex's old ~/.codex/skills folder, which SkillDial does not manage. Move it to ~/.agents/skills to manage it here.", [Path.Combine(folder, "SKILL.md")]));
             }
         }
 
@@ -198,15 +198,15 @@ public sealed partial class SyncEngine
         var copies = copiesByTool.Values.Sum();
         var steps = new List<string>
         {
-            $"Copy {models.Count} skill{(models.Count == 1 ? "" : "s")} into your SkillHub library at {_discovery.CanonicalSkillsRoot}.",
+            $"Copy {models.Count} skill{(models.Count == 1 ? "" : "s")} into your SkillDial library at {_discovery.CanonicalSkillsRoot}.",
             copies == 0 ? "Every installed tool already has every skill: no new copies are written."
                 : $"Write {copies} missing cop{(copies == 1 ? "y" : "ies")} so each installed tool has the same skills.",
             bootstrapTools.Length == 0 ? "No AI tool was found yet, so nothing else is written."
-                // SkillHub's own skill costs always-loaded tokens too: say how many, since the inspected budget does not include it yet.
-                : $"Add the 00-skillhub-bootstrap skill (how agents use SkillHub, about {ContextBudget.SkillTokens(BootstrapManager.CreateBootstrapSkillModel())} always-loaded tokens) to {string.Join(", ", bootstrapTools)}.",
+                // SkillDial's own skill costs always-loaded tokens too: say how many, since the inspected budget does not include it yet.
+                : $"Add the 00-skilldial-bootstrap skill (how agents use SkillDial, about {ContextBudget.SkillTokens(BootstrapManager.CreateBootstrapSkillModel())} always-loaded tokens) to {string.Join(", ", bootstrapTools)}.",
             "Existing files are never deleted or overwritten: copies that differ wait for your review."
         };
-        if (reviews > 0) steps.Add($"{reviews} cop{(reviews == 1 ? "y differs" : "ies differ")} from the copy SkillHub keeps and will be listed for review.");
+        if (reviews > 0) steps.Add($"{reviews} cop{(reviews == 1 ? "y differs" : "ies differ")} from the copy SkillDial keeps and will be listed for review.");
 
         var tools = ProviderRegistry.SkillTargets.Select(definition => new InspectionToolCount(definition.Key, definition.DisplayName,
             installed.Contains(definition.Type!.Value), foundByTool.GetValueOrDefault(definition.Type!.Value),

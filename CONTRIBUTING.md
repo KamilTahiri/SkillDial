@@ -1,4 +1,4 @@
-# Contributing to SkillHub
+# Contributing to SkillDial
 
 Bug reports, provider corrections and pull requests are welcome. Corrections for the experimental adapters (Cursor, Copilot, Windsurf, Cline, Roo Code) are especially useful when you can confirm a path against an installed copy of the tool.
 
@@ -12,8 +12,8 @@ Bug reports, provider corrections and pull requests are welcome. Corrections for
    node --test "tests/SkillSync.Frontend/*.test.mjs"
    ```
 
-   The portable engine tests (`tests/SkillHub.Core.Tests`) also run on any .NET 8 machine. Tests that touch the file system use a temporary home folder, never your real `~/.skillhub` or AI tool folders; keep it that way in new tests.
-3. To try the app itself, `.\install.ps1` builds the installer, installs it for your user and launches it (Inno Setup 6.7.4 is required; set `SKILLHUB_ISCC` if it is not on `PATH`).
+   The portable engine tests (`tests/SkillDial.Core.Tests`) also run on any .NET 8 machine. Tests that touch the file system use a temporary home folder, never your real `~/.skilldial` or AI tool folders; keep it that way in new tests.
+3. To try the app itself, `.\install.ps1` builds the installer, installs it for your user and launches it (Inno Setup 6.7.4 is required; set `SKILLDIAL_ISCC` if it is not on `PATH`).
 4. Open a pull request against `main`. CI (`.github/workflows/verify.yml`) builds with warnings as errors, runs the same tests and builds the installer. Leave version bumps and releases to the maintainer.
 
 Never include credentials, personal paths or the contents of your own skills in commits, fixtures or logs.

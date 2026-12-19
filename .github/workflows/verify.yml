@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
-      - run: dotnet test tests/SkillHub.Core.Tests -c Release -warnaserror
+      - run: dotnet test tests/SkillDial.Core.Tests -c Release -warnaserror
 
   windows:
     runs-on: windows-latest
@@ -38,20 +38,20 @@ jobs:
           if ((Get-FileHash $setup).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw 'Installer compiler checksum mismatch.' }
           $result = Start-Process $setup -ArgumentList '/VERYSILENT','/CURRENTUSER','/NORESTART',("/DIR=""$compiler""") -Wait -PassThru
           if ($result.ExitCode) { throw "Installer compiler setup failed ($($result.ExitCode))." }
-          "SKILLHUB_ISCC=$compiler\ISCC.exe" | Add-Content $env:GITHUB_ENV
+          "SKILLDIAL_ISCC=$compiler\ISCC.exe" | Add-Content $env:GITHUB_ENV
       - name: Package and exercise the installer
         shell: pwsh
         run: |
           ./build-installer.ps1
           ./build-installer.ps1 -TestPackage -OutputDirectory ./dist/setup-test
-          ./tests/packaging/Smoke-Setup.ps1 -Setup ./dist/setup-test/SkillHub-Setup.exe
+          ./tests/packaging/Smoke-Setup.ps1 -Setup ./dist/setup-test/SkillDial-Setup.exe
       # Keeps the 500 MB Actions storage quota free: the release carries the installer on tags,
       # and a 3-day preview is enough to try a build from main.
       - uses: actions/upload-artifact@v7
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
-          name: skillhub-windows-preview
+          name: skilldial-windows-preview
           path: |
-            dist/SkillHub-Setup.exe
-            dist/SkillHub-Setup.exe.sha256
+            dist/SkillDial-Setup.exe
+            dist/SkillDial-Setup.exe.sha256
           retention-days: 3

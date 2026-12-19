@@ -30,30 +30,41 @@ public sealed record CatalogSkillDescriptor(
 public sealed class ProviderDiscoveryService
 {
     public const string LegacyBootstrapSkillName = "00-skillsync-bootstrap";
+    /// <summary>The bootstrap skill seeded before the 3.0 rename to SkillDial; withdrawn once, never adopted again.</summary>
+    public const string PreRenameBootstrapSkillName = "00-skillhub-bootstrap";
+    /// <summary>The data folder used before the 3.0 rename (<c>~/.skillhub</c>); copied once by <see cref="LegacyHomeMigration"/>.</summary>
+    public const string PreRenameRootFolderName = ".skillhub";
+
+    /// <summary>True for a bootstrap skill name of an earlier product name (SkillSync, SkillHub).</summary>
+    public static bool IsLegacyBootstrap(string? slug) =>
+        string.Equals(slug, LegacyBootstrapSkillName, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(slug, PreRenameBootstrapSkillName, StringComparison.OrdinalIgnoreCase);
 
     private readonly string _userHomeRoot;
-    private readonly string _skillHubRoot;
+    private readonly string _skillDialRoot;
     private readonly bool _isCustomHome;
 
-    public ProviderDiscoveryService(string? customUserHomeRoot = null, string? customSkillHubRoot = null)
+    public ProviderDiscoveryService(string? customUserHomeRoot = null, string? customSkillDialRoot = null)
     {
         _isCustomHome = !string.IsNullOrWhiteSpace(customUserHomeRoot);
         _userHomeRoot = _isCustomHome
             ? Path.GetFullPath(customUserHomeRoot!)
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        _skillHubRoot = string.IsNullOrWhiteSpace(customSkillHubRoot)
-            ? Path.Combine(_userHomeRoot, ".skillhub")
-            : Path.GetFullPath(customSkillHubRoot);
+        _skillDialRoot = string.IsNullOrWhiteSpace(customSkillDialRoot)
+            ? Path.Combine(_userHomeRoot, ".skilldial")
+            : Path.GetFullPath(customSkillDialRoot);
     }
 
     public string UserHomeRoot => _userHomeRoot;
-    public string SkillSyncRoot => _skillHubRoot;
-    public string SkillHubRoot => _skillHubRoot;
-    public string CanonicalSkillsRoot => Path.Combine(_skillHubRoot, "skills");
-    public string ConflictsRoot => Path.Combine(_skillHubRoot, "conflicts");
-    public string LedgerFilePath => Path.Combine(_skillHubRoot, ".sync-ledger.json");
-    public string TrashRoot => Path.Combine(_skillHubRoot, "trash");
+    /// <summary>Where the library lived before the rename: <c>~/.skillhub</c> next to the current root.</summary>
+    public string PreRenameRoot => Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_skillDialRoot))!, PreRenameRootFolderName);
+    public string SkillSyncRoot => _skillDialRoot;
+    public string SkillDialRoot => _skillDialRoot;
+    public string CanonicalSkillsRoot => Path.Combine(_skillDialRoot, "skills");
+    public string ConflictsRoot => Path.Combine(_skillDialRoot, "conflicts");
+    public string LedgerFilePath => Path.Combine(_skillDialRoot, ".sync-ledger.json");
+    public string TrashRoot => Path.Combine(_skillDialRoot, "trash");
 
     /// <summary>An absolute path for a home-relative registry path such as <c>.claude/skills</c>.</summary>
     public string Home(string relative) => Path.Combine(_userHomeRoot, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -66,7 +77,7 @@ public sealed class ProviderDiscoveryService
     {
         var providers = new List<ProviderDirectoryInfo>
         {
-            new(ProviderType.Canonical, "SkillHub Canonical Store", _skillHubRoot, CanonicalSkillsRoot, true, "~/.skillhub/skills/<name>/SKILL.md")
+            new(ProviderType.Canonical, "SkillDial Canonical Store", _skillDialRoot, CanonicalSkillsRoot, true, "~/.skilldial/skills/<name>/SKILL.md")
         };
         foreach (var definition in ProviderRegistry.SkillTargets)
         {
@@ -292,7 +303,7 @@ public sealed class ProviderDiscoveryService
 
     public void EnsureStorage()
     {
-        SkillPaths.AssertNoReparsePoints(_skillHubRoot);
+        SkillPaths.AssertNoReparsePoints(_skillDialRoot);
         SkillPaths.AssertNoReparsePoints(CanonicalSkillsRoot);
         Directory.CreateDirectory(CanonicalSkillsRoot);
     }

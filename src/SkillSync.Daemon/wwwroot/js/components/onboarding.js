@@ -4,14 +4,14 @@ import { h, button, busy, notify, errorText, copy, dismissible } from '../ui.js'
 import { PROVIDER_LABELS } from '../state.js';
 
 const EXAMPLES = [
-  'Use SkillHub to find or create a skill for writing Playwright tests in this project.',
-  'Use SkillHub to search skills.sh and GitHub for skills that fit this repository, preview the best three, and tell me which to import.',
-  'Use SkillHub to turn what we just did into a reusable skill and sync it to all my AI tools.'
+  'Use SkillDial to find or create a skill for writing Playwright tests in this project.',
+  'Use SkillDial to search skills.sh and GitHub for skills that fit this repository, preview the best three, and tell me which to import.',
+  'Use SkillDial to turn what we just did into a reusable skill and sync it to all my AI tools.'
 ];
 
 /**
  * The three-step welcome sheet: detected AI tools (with one-click MCP connection), the skills already on disk,
- * and how to use SkillHub from chat. Closing it at any step marks onboarding as done.
+ * and how to use SkillDial from chat. Closing it at any step marks onboarding as done.
  */
 export async function showOnboarding(app) {
   document.querySelector('dialog.onboarding')?.close();
@@ -25,7 +25,7 @@ export async function showOnboarding(app) {
   const back = button('Back', () => go(step - 1), 'quiet');
   const next = button('Next', undefined, 'primary');
   const skip = button('Skip guide', () => dialog.close(), 'quiet');
-  dialog.append(h('header', { class: 'onboarding-head' }, h('img', { class: 'brand-logo', src: '/img/skillhub-logo.svg', alt: '', width: 28, height: 28 }), title, skip),
+  dialog.append(h('header', { class: 'onboarding-head' }, h('img', { class: 'brand-logo', src: '/img/skilldial-logo.svg', alt: '', width: 28, height: 28 }), title, skip),
     dots, content, h('footer', { class: 'onboarding-foot' }, back, next));
   dialog.addEventListener('close', () => {
     dialog.remove();
@@ -36,7 +36,7 @@ export async function showOnboarding(app) {
   const steps = [
     { title: 'Your AI tools', render: tools },
     { title: 'Skills already on this PC', render: skills },
-    { title: 'Use SkillHub from chat', render: usage }
+    { title: 'Use SkillDial from chat', render: usage }
   ];
 
   function tools() {
@@ -46,8 +46,8 @@ export async function showOnboarding(app) {
     const feedback = h('div', { role: 'status' });
     return [
       h('p', { class: 'muted' }, installed.length
-        ? 'SkillHub found ' + installed.length + (installed.length === 1 ? ' AI tool' : ' AI tools') + ' and keeps their skill folders in sync.'
-        : 'No AI tools were found yet. Install one and SkillHub picks it up automatically.'),
+        ? 'SkillDial found ' + installed.length + (installed.length === 1 ? ' AI tool' : ' AI tools') + ' and keeps their skill folders in sync.'
+        : 'No AI tools were found yet. Install one and SkillDial picks it up automatically.'),
       h('ul', { class: 'onboarding-tools' }, installed.map(item => h('li', {},
         h('span', { class: 'provider-mark', 'data-provider': item.provider }, icon(item.provider)),
         h('strong', {}, PROVIDER_LABELS[item.provider] ?? item.display_name ?? item.provider),
@@ -83,13 +83,13 @@ export async function showOnboarding(app) {
         stat(builtIn.length, 'built-in & templates'), stat(bundles, 'bundles with files')),
       origins.length > 0 && h('div', { class: 'stack' }, h('h3', {}, 'Built-in skills by source'),
         h('ul', { class: 'onboarding-origins' }, origins.slice(0, 8).map(([origin, count]) => h('li', {}, h('span', {}, origin), h('strong', {}, String(count)))))),
-      h('p', { class: 'muted' }, 'Everything lives once in ~/.skillhub/skills. Edit a skill anywhere and SkillHub carries the change to every tool.')
+      h('p', { class: 'muted' }, 'Everything lives once in ~/.skilldial/skills. Edit a skill anywhere and SkillDial carries the change to every tool.')
     ];
   }
 
   function usage() {
     return [
-      h('p', { class: 'muted' }, 'In any connected AI tool, ask in plain words. The assistant uses SkillHub’s tools to search, preview, create and sync skills.'),
+      h('p', { class: 'muted' }, 'In any connected AI tool, ask in plain words. The assistant uses SkillDial’s tools to search, preview, create and sync skills.'),
       h('ul', { class: 'onboarding-prompts' }, EXAMPLES.map(text => h('li', {}, h('code', {}, text),
         button([icon('copy'), 'Copy'], () => copy(text), 'small quiet', { 'aria-label': 'Copy example prompt' })))),
       h('div', { class: 'actions wrap' },
@@ -106,7 +106,7 @@ export async function showOnboarding(app) {
     content.replaceChildren(...[steps[step].render()].flat().filter(child => child instanceof Node));
     back.hidden = step === 0;
     next.replaceChildren(step === steps.length - 1 ? 'Get started' : 'Next');
-    next.onclick = step === steps.length - 1 ? () => { dialog.close(); notify('Welcome to SkillHub.', { tone: 'success' }); } : () => go(step + 1);
+    next.onclick = step === steps.length - 1 ? () => { dialog.close(); notify('Welcome to SkillDial.', { tone: 'success' }); } : () => go(step + 1);
     title.focus({ preventScroll: true });
   }
 

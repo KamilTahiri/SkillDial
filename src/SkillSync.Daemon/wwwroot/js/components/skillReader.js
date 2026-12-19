@@ -64,7 +64,7 @@ export function createReader(root, app) {
       h('p', { class: 'result-count' }, builtInBadge(skill), skill.origin_provider || 'Personal', ' · ',
         h('span', { class: 'muted' }, sync.key === 'issue' ? 'Managed skill' : sync.label), ' · ',
         bundleBadge(Object.keys(files).length, { paths: Object.keys(files).sort(), verbose: true })));
-    // The badge doubles as the "change icon" control; the choice lives in SkillHub only, never in the skill files.
+    // The badge doubles as the "change icon" control; the choice lives in SkillDial only, never in the skill files.
     title.classList.add('with-badge');
     title.prepend(h('button', { type: 'button', class: 'skill-badge-button', 'data-focus-key': 'skill-icon',
       title: 'Change icon', 'aria-label': 'Change icon for ' + (skill.title || skill.name), onclick: () => showIconPicker(app, skill) },

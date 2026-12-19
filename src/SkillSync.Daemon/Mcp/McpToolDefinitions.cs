@@ -134,7 +134,7 @@ public static class McpToolDefinitions
               },
               {
                 "name": "delete_skill",
-                "description": "Deletes a skill from SkillHub and every AI tool (it goes to SkillHub's trash).",
+                "description": "Deletes a skill from SkillDial and every AI tool (it goes to SkillDial's trash).",
                 "inputSchema": {
                   "type": "object",
                   "properties": { "name": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" } },
@@ -276,7 +276,7 @@ public static class McpToolDefinitions
                     "scope": { "type": "string", "enum": ["project", "global", "off"], "description": "Default: project when projects is given, else global." },
                     "projects": { "type": "array", "items": { "type": "string" }, "description": "Project ids, names or absolute folder paths." },
                     "tags": { "type": "array", "items": { "type": "string" } },
-                    "providers": { "type": "array", "items": { "type": "string", "enum": ["claude", "gemini", "codex"] }, "description": "Default: the detected AI tools. [] keeps it in SkillHub only." },
+                    "providers": { "type": "array", "items": { "type": "string", "enum": ["claude", "gemini", "codex"] }, "description": "Default: the detected AI tools. [] keeps it in SkillDial only." },
                     "confirm_scripts": { "type": "boolean", "description": "Only after the user agreed to import its scripts." }
                   },
                   "additionalProperties": false

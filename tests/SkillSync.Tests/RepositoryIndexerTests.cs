@@ -14,7 +14,7 @@ namespace SkillSync.Tests;
 public sealed class RepositoryIndexerTests : IDisposable
 {
     private const string Commit = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-indexer-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-indexer-" + Guid.NewGuid().ToString("N"));
 
     private static readonly Dictionary<string, byte[]> Repository = new()
     {
@@ -179,7 +179,7 @@ public sealed class RepositoryIndexerTests : IDisposable
         Assert.Equal("Apache License", plan.SupportingFiles["LICENSE.txt"]);
         Assert.Contains(plan.SkippedFiles, item => item.StartsWith("logo.png", StringComparison.Ordinal));
         var saved = await importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, null, []));
-        var directory = Path.Combine(_root, ".skillhub", "skills", saved.Name);
+        var directory = Path.Combine(_root, ".skilldial", "skills", saved.Name);
         Assert.Equal("Reference body.", File.ReadAllText(Path.Combine(directory, "reference.md")));
         Assert.Equal("print('ok')", File.ReadAllText(Path.Combine(directory, "scripts", "run.py")));
         Assert.Equal("# Parallelize independent awaits", File.ReadAllText(Path.Combine(directory, "rules", "async-parallel.md")));
@@ -188,13 +188,13 @@ public sealed class RepositoryIndexerTests : IDisposable
         Assert.Equal("Forms body.", engine.GetSkill(saved.Name)!.SupportingFiles["forms.md"]);
     }
 
-    /// <summary>Runs against github.com only when SKILLHUB_LIVE_GITHUB=1, so CI and offline runs are unaffected.</summary>
+    /// <summary>Runs against github.com only when SKILLDIAL_LIVE_GITHUB=1, so CI and offline runs are unaffected.</summary>
     [Fact]
     public async Task LiveGitHubRepositoriesIndexThroughCodeload()
     {
-        if (Environment.GetEnvironmentVariable("SKILLHUB_LIVE_GITHUB") != "1") return;
+        if (Environment.GetEnvironmentVariable("SKILLDIAL_LIVE_GITHUB") != "1") return;
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("SkillHub-tests/1.0");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("SkillDial-tests/1.0");
         var indexer = new RepositoryIndexer(http, _root);
         foreach (var (owner, repo) in new[] { ("anthropics", "skills"), ("github", "awesome-copilot") })
         {
@@ -221,9 +221,9 @@ public sealed class RepositoryIndexerTests : IDisposable
     [Fact]
     public async Task LiveExploreRowsAreMarkdownDocumentsOnly()
     {
-        if (Environment.GetEnvironmentVariable("SKILLHUB_LIVE_GITHUB") != "1") return;
+        if (Environment.GetEnvironmentVariable("SKILLDIAL_LIVE_GITHUB") != "1") return;
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("SkillHub-tests/1.0");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("SkillDial-tests/1.0");
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         var importer = new SkillImporterService(engine, http);
         foreach (var repo in new[] { "anthropics/skills", "github/awesome-copilot", "vercel-labs/agent-skills" })

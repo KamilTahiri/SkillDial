@@ -82,5 +82,5 @@ public sealed record SyncDestinationStatus(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("applied_revision")] long AppliedRevision,
     [property: JsonPropertyName("error")] string? Error,
-    // An "external" copy SkillHub adopted from this tool and leaves untouched (not a reviewed "keep this version").
+    // An "external" copy SkillDial adopted from this tool and leaves untouched (not a reviewed "keep this version").
     [property: JsonPropertyName("original"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Original = false);

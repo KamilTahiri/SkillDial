@@ -1,22 +1,23 @@
 
 [CmdletBinding()]
-param([string]$Compiler = $env:SKILLHUB_ISCC, [switch]$PurgeCache)
+param([string]$Compiler = $env:SKILLDIAL_ISCC, [switch]$PurgeCache)
 
 $ErrorActionPreference = 'Stop'
-$installed = Join-Path $env:LOCALAPPDATA 'SkillHub'
+$installed = Join-Path $env:LOCALAPPDATA 'SkillDial'
 $directory = Join-Path $PSScriptRoot 'dist'
 & (Join-Path $PSScriptRoot 'build-installer.ps1') -Compiler $Compiler -OutputDirectory $directory
 
-# Stop the running desktop/tray daemon so setup can replace its files.
-$running = Get-Process -Name SkillHub -ErrorAction SilentlyContinue
+# Stop the running desktop/tray daemon so setup can replace its files (and a SkillHub from before the 3.0 rename,
+# whose library setup copies to ~/.skilldial before it removes the old install).
+$running = Get-Process -Name SkillDial, SkillHub -ErrorAction SilentlyContinue
 if ($running) {
     $running | Stop-Process -Force
     $running | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
 }
 
-# -PurgeCache also deletes SkillHub's GitHub index cache; indexes are rebuilt from GitHub on next use.
+# -PurgeCache also deletes SkillDial's GitHub index cache; indexes are rebuilt from GitHub on next use.
 if ($PurgeCache) {
-    $githubCache = Join-Path $env:USERPROFILE '.skillhub\cache\github'
+    $githubCache = Join-Path $env:USERPROFILE '.skilldial\cache\github'
     if (Test-Path -LiteralPath $githubCache) { Remove-Item -LiteralPath $githubCache -Recurse -Force }
 }
 
@@ -27,9 +28,9 @@ if (Test-Path -LiteralPath $webCache) {
         Where-Object { $_.Name -in 'Cache', 'Code Cache', 'GPUCache', 'Service Worker' } |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 }
-$setup = Join-Path $directory 'SkillHub-Setup.exe'
+$setup = Join-Path $directory 'SkillDial-Setup.exe'
 $process = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru -WindowStyle Hidden
-if ($process.ExitCode -ne 0) { throw "SkillHub setup exited with code $($process.ExitCode)." }
+if ($process.ExitCode -ne 0) { throw "SkillDial setup exited with code $($process.ExitCode)." }
 
 $manifest = Get-Content -LiteralPath (Join-Path $installed 'install-manifest.json') -Raw | ConvertFrom-Json
 $root = [IO.Path]::GetFullPath($installed) + '\'
@@ -52,15 +53,15 @@ foreach ($file in Get-ChildItem -LiteralPath $source -File -Recurse) {
 # Record this checkout so the in-app updater follows origin/main here (git pull + install.ps1) instead of GitHub Releases.
 @{ path = $PSScriptRoot } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $installed 'source-checkout.json') -Encoding UTF8
 
-$exe = Join-Path $installed 'SkillHub.exe'
+$exe = Join-Path $installed 'SkillDial.exe'
 Start-Process -FilePath $exe -WorkingDirectory $installed
 $deadline = [DateTime]::UtcNow.AddSeconds(45)
 do {
-    $window = Get-Process -Name SkillHub -ErrorAction SilentlyContinue |
+    $window = Get-Process -Name SkillDial -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 -and $_.Responding } |
         Select-Object -First 1
     if ($window) { break }
     Start-Sleep -Milliseconds 200
 } while ([DateTime]::UtcNow -lt $deadline)
-if (-not $window) { throw "SkillHub was installed, but its desktop window did not become ready." }
-Write-Host "Installed SkillHub $($manifest.version) ($($manifest.files.Count) files verified). The native window is open."
+if (-not $window) { throw "SkillDial was installed, but its desktop window did not become ready." }
+Write-Host "Installed SkillDial $($manifest.version) ($($manifest.files.Count) files verified). The native window is open."

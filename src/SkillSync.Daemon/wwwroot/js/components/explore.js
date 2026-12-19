@@ -611,8 +611,8 @@ export function createExplore(root, app) {
             (review.repo ?? 'This source') + (trust ? ' (' + trust + ')' : '') + ' ships ' + planScripts.length +
               (planScripts.length === 1 ? ' item' : ' items') + ' an agent may run: ' + planScripts.map(script => script.path +
               (script.concerns.length ? ' (' + script.concerns.join(', ') + ')' : '')).join(' · ') + '. ' +
-              (targets.length ? 'SkillHub imports it and syncs it to ' + targets.map(id => PROVIDER_NAMES[id] ?? id).join(', ') + ' right away.'
-                : 'SkillHub imports it into your library only.'),
+              (targets.length ? 'SkillDial imports it and syncs it to ' + targets.map(id => PROVIDER_NAMES[id] ?? id).join(', ') + ' right away.'
+                : 'SkillDial imports it into your library only.'),
             targets.length ? 'Confirm, Import & Sync Now' : 'Confirm & Import', planScripts.some(script => script.concerns.length))) {
             feedback.textContent = '';
             return;
@@ -674,7 +674,7 @@ export function createExplore(root, app) {
     checkName();
     const provenance = h('div', { class: 'preview-provenance' },
       review.description && h('p', {}, review.description),
-      review.has_frontmatter === false && h('p', { class: 'muted' }, 'This file has no frontmatter. SkillHub inferred its name and description.'),
+      review.has_frontmatter === false && h('p', { class: 'muted' }, 'This file has no frontmatter. SkillDial inferred its name and description.'),
       disclosure('Source and revision', h('p', { class: 'path' }, review.path), h('p', { class: 'path' }, 'Revision ' + review.revision),
         excluded.length > 0 && h('div', { class: 'stack' }, h('p', {}, 'Not imported (binary, too large, or unsupported location):'),
           excluded.map(path => h('p', { class: 'path warning' }, path)))),
@@ -783,7 +783,7 @@ export function createExplore(root, app) {
       openPreview(selection);
     }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
     const dialog = modal('Import from URL / File', [field('Link: GitHub URL, owner/repo, skills.sh or npx skills add', input),
-      field('Markdown file or skill pack', file, 'A SKILL.md, .mdc or .md file, or a .skillpack.zip exported from SkillHub.'), feedback], review);
+      field('Markdown file or skill pack', file, 'A SKILL.md, .mdc or .md file, or a .skillpack.zip exported from SkillDial.'), feedback], review);
   }
 
   resetPreview();

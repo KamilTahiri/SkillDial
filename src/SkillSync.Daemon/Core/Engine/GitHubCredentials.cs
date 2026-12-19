@@ -36,7 +36,7 @@ public sealed class GitHubCredentials
     private int? _limit, _remaining;
     private DateTimeOffset? _reset;
 
-    public GitHubCredentials(string skillHubRoot) => _settingsPath = Path.Combine(skillHubRoot, "github-auth.json");
+    public GitHubCredentials(string skillDialRoot) => _settingsPath = Path.Combine(skillDialRoot, "github-auth.json");
 
     /// <summary>Encrypts a token at rest (DPAPI on Windows). Null: tokens cannot be saved, only the GitHub CLI sign-in works.</summary>
     public Func<byte[], byte[]>? Protect { get; set; }

@@ -11,8 +11,8 @@ namespace SkillSync.Tests;
 /// <summary>1.9.0: attach and detach project skills by tags and sources over MCP, and the tag hygiene rules taught to AI clients.</summary>
 public sealed class ProjectTagSelectionTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-tagsel-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-tagsel-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-tagsel-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-tagsel-projects-" + Guid.NewGuid().ToString("N"));
 
     public ProjectTagSelectionTests()
     {
@@ -158,7 +158,7 @@ public sealed class ProjectTagSelectionTests : IDisposable
         var rpc = new McpJsonRpcHandler(engine, null, engine.Discovery);
         var init = JsonNode.Parse((await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"""))!)!;
         var instructions = init["result"]!["instructions"]!.GetValue<string>();
-        Assert.Contains("00-skillhub-bootstrap", instructions);
+        Assert.Contains("00-skilldial-bootstrap", instructions);
 
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel().InstructionsMarkdown;
         Assert.Contains("## Tags", bootstrap);

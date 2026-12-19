@@ -7,7 +7,7 @@ namespace SkillSync.Daemon.Core.Engine;
 /// <summary>
 /// Links skills installed by the skills.sh CLI (<c>npx skills add owner/repo</c>) to their upstream repository. The CLI
 /// records each install in a lock file next to the skills folder (<c>~/.agents/.skill-lock.json</c> for global installs,
-/// <c>skills-lock.json</c> in a project). When SkillHub adopts such a skill it stores the source as <c>import_source</c>, so the
+/// <c>skills-lock.json</c> in a project). When SkillDial adopts such a skill it stores the source as <c>import_source</c>, so the
 /// skill joins its source pack, never gets the personal learning footer, and can be shared again as an <c>npx skills add</c> command.
 /// </summary>
 public static class SkillsCliLock
@@ -84,7 +84,7 @@ public static class SkillsCliLock
         return Repository.IsMatch(repo) ? repo : null;
     }
 
-    /// <summary>Records the upstream link on a skill SkillHub is adopting from disk. Existing import metadata always wins.</summary>
+    /// <summary>Records the upstream link on a skill SkillDial is adopting from disk. Existing import metadata always wins.</summary>
     public static bool Apply(CanonicalSkillModel model, string skillFile)
     {
         if (model.Passthrough.ContainsKey("import_source")) return false;

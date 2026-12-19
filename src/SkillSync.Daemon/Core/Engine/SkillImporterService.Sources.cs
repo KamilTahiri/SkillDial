@@ -40,7 +40,7 @@ public sealed partial class SkillImporterService
             "Community-curated instructions, prompts, chat modes, agents and skills.")
     ];
 
-    /// <summary>Curated sources followed by the repositories the user pinned in <c>~/.skillhub/sources.json</c>.</summary>
+    /// <summary>Curated sources followed by the repositories the user pinned in <c>~/.skilldial/sources.json</c>.</summary>
     public IReadOnlyList<CommunityRepoSummary> GetSources()
     {
         var curated = GetCuratedRepositories();
@@ -73,7 +73,7 @@ public sealed partial class SkillImporterService
         return GetSources();
     }
 
-    private string SourcesPath => Path.Combine(_engine.Discovery.SkillHubRoot, "sources.json");
+    private string SourcesPath => Path.Combine(_engine.Discovery.SkillDialRoot, "sources.json");
 
     private List<string> ReadPinnedSources()
     {

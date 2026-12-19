@@ -10,7 +10,7 @@ import { createBudgetMeter, showLibraryAudit, showTriggerTester, scopeBadge, app
 const STATUSES = { synced: 'Synced', issue: 'Needs attention', disabled: 'Disabled', pending: 'Pending or undeployed', catalog: 'Catalog' };
 const EMPTY_FILTERS = { tags: [], tagMode: 'all', origin: '', provider: '', status: '' };
 const FACETS = ['origin', 'provider', 'status'];
-const RESERVED_TAGS = new Set(['system', 'skillhub', 'meta-skill']);
+const RESERVED_TAGS = new Set(['system', 'skilldial', 'meta-skill']);
 const SYNC_NAMES = { ...PROVIDER_NAMES, codex: 'ChatGPT / Codex', gemini: 'Gemini & Antigravity' };
 
 export function createLibrary(root, app) {
@@ -87,17 +87,17 @@ export function createLibrary(root, app) {
   });
   const readSetting = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
   const writeSetting = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Preferences are optional. */ } };
-  let sortOrder = readSetting('skillhub.library.sort', 'name');
-  let density = readSetting('skillhub.library.density', 'comfortable');
+  let sortOrder = readSetting('skilldial.library.sort', 'name');
+  let density = readSetting('skilldial.library.density', 'comfortable');
   const sorter = select([['name', 'Name'], ['issues', 'Needs attention first'], ['synced', 'Most synced'], ['recent', 'Recently changed']],
     sortOrder, { class: 'select sort-select', 'aria-label': 'Sort skills', title: 'Sort skills', onchange: event => {
       sortOrder = event.target.value;
-      writeSetting('skillhub.library.sort', sortOrder);
+      writeSetting('skilldial.library.sort', sortOrder);
       render();
     } });
   const densityButton = button([icon(density === 'compact' ? 'rows-comfortable' : 'rows-compact')], () => {
     density = density === 'compact' ? 'comfortable' : 'compact';
-    writeSetting('skillhub.library.density', density);
+    writeSetting('skilldial.library.density', density);
     applyDensity();
   }, 'icon-only', { id: 'library-density' });
   function applyDensity() {
@@ -178,7 +178,7 @@ export function createLibrary(root, app) {
       await app.refresh();
     }, error => feedback.replaceChildren(errorText(error.message))), 'primary', { 'data-select-project-apply': '' });
     const dialog = modal('Add to a project', [field('Project', choice,
-      'SkillHub writes the selected skills into that project’s AI folders. Global skills are already active everywhere, so no project copy is written for them.'), feedback], add);
+      'SkillDial writes the selected skills into that project’s AI folders. Global skills are already active everywhere, so no project copy is written for them.'), feedback], add);
   }
   const results = h('div', { id: 'library-results' });
   const summary = h('div', { class: 'sync-summary', hidden: true });
@@ -197,7 +197,7 @@ export function createLibrary(root, app) {
     h('span', { class: 'health-action split-button', role: 'group', 'aria-label': 'Test triggers' },
       button([icon('search'), 'Test triggers'], () => showTriggerTester(app), 'small', { id: 'trigger-tester' }),
       helpButton('Test triggers', {
-        what: 'Type a prompt you would give an AI, and SkillHub shows which skills an agent would most likely load for it, ranked by how ' +
+        what: 'Type a prompt you would give an AI, and SkillDial shows which skills an agent would most likely load for it, ranked by how ' +
           'well their descriptions match. It is a local simulation: no AI runs and no tokens are spent.',
         when: 'When an agent picks the wrong skill or ignores the right one, and after rewriting a description, to check it now triggers as intended.'
       })));
@@ -272,7 +272,7 @@ export function createLibrary(root, app) {
     scope.value = allScope ? 'all' : 'collection';
   }
 
-  /** Tools a skill reaches: copies SkillHub wrote plus originals it keeps untouched. */
+  /** Tools a skill reaches: copies SkillDial wrote plus originals it keeps untouched. */
   const reach = sync => sync.synced.length + sync.originals.length;
 
   function syncFor(skill) {
@@ -419,11 +419,11 @@ export function createLibrary(root, app) {
           h('span', { class: 'result-description' }, highlighted(skill.instruction_match ?? skill.description ?? '', query)),
           h('span', { class: 'result-files' }, bundleBadge(skill.file_count ?? Object.keys(skill.supporting_files ?? {}).length,
             { paths: skill.supporting_paths ?? Object.keys(skill.supporting_files ?? {}) })),
-          !syncView && h('span', { class: 'chips' }, builtInBadge(skill), projectScopeBadge(skill), tokenChip(skill), origin && !['My Skill', 'Personal', 'SkillHub'].includes(origin) &&
+          !syncView && h('span', { class: 'chips' }, builtInBadge(skill), projectScopeBadge(skill), tokenChip(skill), origin && !['My Skill', 'Personal', 'SkillDial'].includes(origin) &&
             h('span', { class: 'result-meta', title: origin }, origin),
             tags.slice(0, 2).map(tag => h('span', { class: 'chip' }, '#' + tag)),
             tags.length > 2 && h('span', { class: 'chip', title: tags.slice(2).join(', ') }, '+' + (tags.length - 2))));
-        // The tool a skill was adopted from keeps its original copy: shown as present, with a tooltip saying SkillHub leaves it alone.
+        // The tool a skill was adopted from keeps its original copy: shown as present, with a tooltip saying SkillDial leaves it alone.
         const syncLabel = id => sync.originals.includes(id) ? originalLabel(id, sync.original(id))
           : (sync.issues.includes(id) ? 'Partially synced to ' : 'Synced to ') + SYNC_NAMES[id];
         const present = [...sync.originals, ...sync.synced];
@@ -476,7 +476,7 @@ export function createLibrary(root, app) {
               if (event.target.checked) selected.add(skill.name); else selected.delete(skill.name);
               renderSelectBar();
             } })
-          : h('span', { class: 'row-pick row-pick-spacer', 'aria-hidden': 'true', title: 'SkillHub’s own and built-in skills are not part of bulk actions' }));
+          : h('span', { class: 'row-pick row-pick-spacer', 'aria-hidden': 'true', title: 'SkillDial’s own and built-in skills are not part of bulk actions' }));
         return h('li', { class: 'result-row library-row' + (selecting ? ' selecting' : '') }, pick, row,
           h('div', { class: 'library-row-status' }, updateBadge, providers, exceptions), quick);
       };
@@ -621,7 +621,7 @@ function showTagManager(app, initialTags, onUsage) {
 }
 
 /**
- * Scope label for a library card: "Project-only · billing-api, SkillHub" names the projects that chose the skill
+ * Scope label for a library card: "Project-only · billing-api, SkillDial" names the projects that chose the skill
  * ("Unassigned" when none has yet), and "Off" for skills that are not delivered anywhere. Global skills need no label.
  */
 export function projectScopeBadge(skill) {
@@ -641,10 +641,10 @@ function tokenChip(skill) {
   return h('span', { class: 'chip token-chip', title: 'Its description is loaded into every chat' }, '~' + tokens + ' tokens / chat');
 }
 
-/** "Built-in" chip and always-loaded token cost for SkillHub's own protocol skill (read-only, updated with SkillHub releases). */
+/** "Built-in" chip and always-loaded token cost for SkillDial's own protocol skill (read-only, updated with SkillDial releases). */
 export function builtInBadge(skill) {
   if (!isBuiltInProtocol(skill)) return null;
   const tokens = skill.always_loaded_tokens ?? 0;
-  return [h('span', { class: 'builtin-badge', 'data-builtin': '', title: 'Ships with SkillHub. Read-only and protected from deletion; SkillHub updates it with new releases.' }, 'Built-in'),
+  return [h('span', { class: 'builtin-badge', 'data-builtin': '', title: 'Ships with SkillDial. Read-only and protected from deletion; SkillDial updates it with new releases.' }, 'Built-in'),
     tokens > 0 && h('span', { class: 'chip token-chip', title: 'Its description is loaded into every chat' }, '~' + tokens + ' tokens / chat')];
 }

@@ -23,11 +23,11 @@ public static class SkillRestEndpoints
         Results.Json(new { error = ReadOnlyModeException.Text, code = "read_only" }, statusCode: StatusCodes.Status409Conflict);
 
     /// <summary>
-    /// Requests that stay allowed while SkillHub only inspects: every read, and the few writes that touch only SkillHub's
+    /// Requests that stay allowed while SkillDial only inspects: every read, and the few writes that touch only SkillDial's
     /// own settings and caches (preferences, review downloads, community sources, the GitHub sign-in) or nothing at all.
     /// </summary>
     private static readonly System.Text.RegularExpressions.Regex InspectOnlyWrites = new(
-        "^/(doctor|trigger-test|preview|resync|window/show|updates/skillhub/apply|preferences(/[a-z-]+)?|skillpacks/(export|preview)|" +
+        "^/(doctor|trigger-test|preview|resync|window/show|updates/skilldial/apply|preferences(/[a-z-]+)?|skillpacks/(export|preview)|" +
         "skills/[^/]+/destination-review|diagnostics/folders/open|imports/prepare|community/sources(/remove)?|github-auth|sync-mode/enable)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
@@ -74,7 +74,7 @@ public static class SkillRestEndpoints
             }
         });
 
-        // Inspect-only first launch: what SkillHub found, and the switch that lets it write.
+        // Inspect-only first launch: what SkillDial found, and the switch that lets it write.
         api.MapGet("/sync-mode", (SyncEngine engine) =>
             Results.Json(new { mode = engine.SyncMode, inspection = engine.Inspection }, WebJsonOptions));
         api.MapPost("/sync-mode/enable", async (SyncEngine engine, MultiRootFileWatcher watcher, CancellationToken ct) =>
@@ -85,7 +85,7 @@ public static class SkillRestEndpoints
         });
 
         // 0. Native Desktop Window Focus & Theme Endpoints
-        api.MapPost("/window/show", (SkillHubWindowController windowController) =>
+        api.MapPost("/window/show", (SkillDialWindowController windowController) =>
         {
             windowController.RequestShowWindow();
             return Results.Ok(new { status = "shown" });
@@ -98,23 +98,23 @@ public static class SkillRestEndpoints
                 onboarding_completed = settings.OnboardingCompleted });
         });
         // Self-update: check GitHub (or origin/main on a source checkout), then install and restart.
-        api.MapGet("/updates/skillhub", async (bool? refresh, UpdateService updates, CancellationToken ct) =>
+        api.MapGet("/updates/skilldial", async (bool? refresh, UpdateService updates, CancellationToken ct) =>
             Results.Json(refresh == true || updates.LastStatus is null ? await updates.CheckAsync(ct).ConfigureAwait(false) : updates.LastStatus, WebJsonOptions));
-        api.MapPost("/updates/skillhub/apply", async (UpdateService updates, IHostApplicationLifetime lifetime, CancellationToken ct) =>
+        api.MapPost("/updates/skilldial/apply", async (UpdateService updates, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
             var result = await updates.PrepareAsync(ct).ConfigureAwait(false);
             if (result.Started)
             {
                 _ = Task.Run(async () =>
                 {
-                    // Give the response time to reach the window, then let setup replace SkillHub's files.
+                    // Give the response time to reach the window, then let setup replace SkillDial's files.
                     await Task.Delay(TimeSpan.FromSeconds(1.5)).ConfigureAwait(false);
                     lifetime.StopApplication();
                 });
             }
             return Results.Json(result, WebJsonOptions);
         });
-        // Skill badges (built-in icon, uploaded image or initials): SkillHub-only side files, never synced to AI tools.
+        // Skill badges (built-in icon, uploaded image or initials): SkillDial-only side files, never synced to AI tools.
         api.MapGet("/skill-appearance", (SkillAppearanceService appearance) => Results.Json(new { skills = appearance.List() }, WebJsonOptions));
         api.MapPost("/skill-appearance", (SkillAppearanceRequest request, SkillAppearanceService appearance) =>
         {
@@ -256,8 +256,8 @@ public static class SkillRestEndpoints
                     path,
                     provider = isHome ? "home" : match.Root is null ? "other" : match.Provider.ToString().ToLowerInvariant(),
                     label = isHome ? "Your user folder" : match.Root is null ? "Other folder" : names.GetValueOrDefault(match.Provider, match.Provider.ToString()),
-                    purpose = isHome ? "Notices when a new AI tool creates its folder, so SkillHub can start syncing it."
-                        : match.Provider == ProviderType.Canonical ? "SkillHub's own copy of every skill (the source of truth)."
+                    purpose = isHome ? "Notices when a new AI tool creates its folder, so SkillDial can start syncing it."
+                        : match.Provider == ProviderType.Canonical ? "SkillDial's own copy of every skill (the source of truth)."
                         : "Picks up edits you make to skills inside this tool."
                 };
             }).ToArray();
@@ -276,11 +276,11 @@ public static class SkillRestEndpoints
             Results.Json(await engine.RestoreConflictOverCurrentAsync(request.Id, request.Revision, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPost("/diagnostics/folders/open", (FolderOpenRequest request, MultiRootFileWatcher watcher) =>
         {
-            // Only folders SkillHub itself watches can be opened, and only in File Explorer (never a browser).
+            // Only folders SkillDial itself watches can be opened, and only in File Explorer (never a browser).
             var match = watcher.GetWatchedRoots().FirstOrDefault(root => string.Equals(root, request.Path, StringComparison.OrdinalIgnoreCase));
             if (match is null || !Directory.Exists(match))
             {
-                return Results.NotFound(new { error = "SkillHub only opens folders it is watching." });
+                return Results.NotFound(new { error = "SkillDial only opens folders it is watching." });
             }
             var start = new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = false };
             start.ArgumentList.Add(match);
@@ -308,7 +308,7 @@ public static class SkillRestEndpoints
             return Results.Ok(new
             {
                 status = "online",
-                product = "SkillHub",
+                product = "SkillDial",
                 sync_mode = engine.SyncMode,
                 version = ProductVersion.Current,
                 listen_port = listenPort,
@@ -333,7 +333,7 @@ public static class SkillRestEndpoints
                         config_path = c.ConfigFilePath,
                         parent_exists = c.ParentDirectoryExists,
                         file_exists = c.ConfigFileExists,
-                        is_registered = c.IsSkillHubRegistered,
+                        is_registered = c.IsSkillDialRegistered,
                         detected = installManager.CanConfigure(c),
                         restart_required = installManager.IsRestartPending(c.ClientId),
                         install_evidence = installManager.DescribeInstall(c.ClientId),
@@ -368,7 +368,7 @@ public static class SkillRestEndpoints
                     client_id = c.ClientId,
                     display_name = c.DisplayName,
                     config_path = c.ConfigFilePath,
-                    is_registered = c.IsSkillHubRegistered,
+                    is_registered = c.IsSkillDialRegistered,
                     error = c.Error
                 })
             });

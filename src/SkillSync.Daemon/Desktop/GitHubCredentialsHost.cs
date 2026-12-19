@@ -7,7 +7,7 @@ namespace SkillSync.Daemon.Desktop;
 /// <summary>Windows side of <see cref="GitHubCredentials"/>: DPAPI (current user) for a saved token and <c>gh auth token</c> for the CLI sign-in.</summary>
 public static class GitHubCredentialsHost
 {
-    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("SkillHub.GitHubToken.v1");
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("SkillDial.GitHubToken.v1");
 
     public static GitHubCredentials Configure(GitHubCredentials credentials, ICommandRunner runner)
     {

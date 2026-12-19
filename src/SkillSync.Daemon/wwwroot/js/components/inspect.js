@@ -27,7 +27,7 @@ function budgetMeter(budget) {
 }
 
 /**
- * First launch on a PC without a SkillHub library: what SkillHub found in the AI tool folders, what it would cost in
+ * First launch on a PC without a SkillDial library: what SkillDial found in the AI tool folders, what it would cost in
  * context, what is duplicated, and exactly what Enable sync will do. Nothing has been written yet.
  */
 export async function showInspection(app, { onEnabled } = {}) {
@@ -43,7 +43,7 @@ export async function showInspection(app, { onEnabled } = {}) {
   }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
   dialog.append(
     h('header', { class: 'onboarding-head' },
-      h('img', { class: 'brand-logo', src: '/img/skillhub-logo.svg', alt: '', width: 28, height: 28 }),
+      h('img', { class: 'brand-logo', src: '/img/skilldial-logo.svg', alt: '', width: 28, height: 28 }),
       h('h2', { id: 'inspect-title', tabindex: '-1' }, 'Inspect-only: nothing has been written'),
       h('span', { class: 'mode-badge' }, icon('info'), 'Read-only')),
     body, h('footer', { class: 'onboarding-foot' }, feedback, stay, enable));
@@ -68,7 +68,7 @@ function render(report) {
   const findings = report.findings.filter(item => item.kind !== 'shared');
   const shared = report.findings.length - findings.length;
   return [
-    h('p', { class: 'muted' }, 'SkillHub looked at the skill folders of your AI tools and changed nothing. ' +
+    h('p', { class: 'muted' }, 'SkillDial looked at the skill folders of your AI tools and changed nothing. ' +
       'Explore the library read-only for as long as you like; turn on sync when you are ready.'),
     h('h3', {}, 'Always-loaded context'),
     budgetMeter(report.budget),
@@ -78,7 +78,7 @@ function render(report) {
         h('span', { class: 'provider-mark', 'data-provider': tool.provider }, icon(tool.provider)),
         h('strong', {}, tool.display_name),
         h('span', { class: 'muted' }, tool.skills_found + (tool.skills_found === 1 ? ' skill' : ' skills')))))
-      : h('p', { class: 'muted' }, 'No AI tool folders were found yet. Install Claude, Codex or Gemini and SkillHub picks them up.'),
+      : h('p', { class: 'muted' }, 'No AI tool folders were found yet. Install Claude, Codex or Gemini and SkillDial picks them up.'),
     h('h3', {}, findings.length ? 'Worth a look before syncing' : 'Duplicates and conflicts'),
     findings.length
       ? h('ul', { class: 'inspect-findings' }, findings.slice(0, 12).map(item => h('li', { 'data-tone': KIND[item.kind]?.tone ?? 'muted' },
@@ -98,11 +98,11 @@ export async function enableSync(app) {
   const result = await api.enableSync();
   await app.refresh();
   app.setMode?.(result.mode);
-  notify('Sync enabled. SkillHub now keeps your AI tools in step.', { tone: 'success' });
+  notify('Sync enabled. SkillDial now keeps your AI tools in step.', { tone: 'success' });
   return result;
 }
 
-/** Shown when a change is attempted while SkillHub only inspects. */
+/** Shown when a change is attempted while SkillDial only inspects. */
 export function promptEnableSync(app) {
   if (document.querySelector('dialog.inspect-sheet, dialog.inspect-prompt')) return;
   const dialog = h('dialog', { class: 'inspect-prompt', 'aria-modal': 'true', 'aria-labelledby': 'inspect-prompt-title' });
@@ -113,8 +113,8 @@ export function promptEnableSync(app) {
   }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
   dialog.append(h('form', { method: 'dialog', class: 'dialog-body stack' },
     h('h2', { id: 'inspect-prompt-title' }, 'Enable sync to make changes'),
-    h('p', {}, 'SkillHub is in Inspect-only mode, so it has not written to your AI tool folders. ' +
-      'Turn on sync to edit, import or place skills; SkillHub then adopts the skills it found and keeps every tool in step.'),
+    h('p', {}, 'SkillDial is in Inspect-only mode, so it has not written to your AI tool folders. ' +
+      'Turn on sync to edit, import or place skills; SkillDial then adopts the skills it found and keeps every tool in step.'),
     feedback,
     h('div', { class: 'actions' },
       button('What will change?', () => { dialog.close(); showInspection(app); }, 'quiet'),

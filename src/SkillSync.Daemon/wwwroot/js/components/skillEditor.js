@@ -55,7 +55,7 @@ export function createEditor(root, app) {
       baseline.revision = 0;
       Object.values(baseline.targets).forEach(target => { target.enabled = false; });
     }
-    draftKey = 'skillhub:draft:' + (cloneId ? 'clone:' + cloneId : returnKey ?? 'new');
+    draftKey = 'skilldial:draft:' + (cloneId ? 'clone:' + cloneId : returnKey ?? 'new');
     const restored = draftStorage(draftKey);
     const form = h('form', { class: 'editor-form', novalidate: true, onsubmit: event => { event.preventDefault(); save(); } });
     const feedback = h('div', { role: 'status' });

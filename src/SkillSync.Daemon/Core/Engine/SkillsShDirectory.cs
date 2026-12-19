@@ -16,7 +16,7 @@ public sealed record SkillsShEntry(
 
 /// <summary>
 /// Searches the public skills.sh directory (the index behind <c>npx skills find</c>). The directory only knows
-/// where each skill lives; SkillHub reads the skill itself from the source repository through <see cref="RepositoryIndexer"/>.
+/// where each skill lives; SkillDial reads the skill itself from the source repository through <see cref="RepositoryIndexer"/>.
 /// </summary>
 public sealed class SkillsShDirectory(HttpClient http, string? cacheDirectory = null)
 {

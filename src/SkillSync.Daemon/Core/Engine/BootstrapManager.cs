@@ -1,10 +1,11 @@
+using SkillSync.Daemon.Watchers;
 using SkillSync.Daemon.Core.Models;
 
 namespace SkillSync.Daemon.Core.Engine;
 
 public static class BootstrapManager
 {
-    /// <summary>Every SkillHub MCP tool, pre-approved for Claude while the bootstrap skill is active.</summary>
+    /// <summary>Every SkillDial MCP tool, pre-approved for Claude while the bootstrap skill is active.</summary>
     public static readonly string[] McpToolNames =
     [
         "list_skills", "get_skill", "save_skill", "delete_skill", "set_skill_delivery", "list_tags", "manage_tags",
@@ -17,32 +18,32 @@ public static class BootstrapManager
         return new CanonicalSkillModel
         {
             Name = SyncEngine.BootstrapSkillName,
-            Title = "SkillHub Bootstrap Protocol",
-            Version = "2.2.0",
+            Title = "SkillDial Bootstrap Protocol",
+            Version = "3.0.0",
             SourceCategory = "system",
-            OriginProvider = "SkillHub System",
-            Description = "Rules for SkillHub MCP tools: creating, editing, tagging, importing, scoping or deleting skills, project skill sets and library audits.",
-            WhenToUse = "Use before any SkillHub call that changes skills, tags, projects or imports, and before editing ~/.claude/skills, ~/.gemini/skills or ~/.agents/skills. Read the full SKILL.md first.",
-            SummaryShort = "Rules for managing skills through SkillHub's MCP tools; read before changing skills, tags, projects or imports.",
-            Tags = ["system", "skillhub", "meta-skill"],
+            OriginProvider = "SkillDial System",
+            Description = "Rules for SkillDial MCP tools: creating, editing, tagging, importing, scoping or deleting skills, project skill sets and library audits.",
+            WhenToUse = "Use before any SkillDial call that changes skills, tags, projects or imports, and before editing ~/.claude/skills, ~/.gemini/skills or ~/.agents/skills. Read the full SKILL.md first.",
+            SummaryShort = "Rules for managing skills through SkillDial's MCP tools; read before changing skills, tags, projects or imports.",
+            Tags = ["system", "skilldial", "meta-skill"],
             Targets = new SkillTargetsConfig
             {
                 Claude = new ClaudeTargetConfig
                 {
                     Enabled = true,
-                    AllowedTools = McpToolNames.Select(name => "mcp__skillhub__" + name).ToList()
+                    AllowedTools = McpToolNames.Select(name => "mcp__skilldial__" + name).ToList()
                 },
                 Gemini = new GeminiTargetConfig { Enabled = true },
                 Codex = new CodexTargetConfig { Enabled = true }
             },
             InstructionsMarkdown =
                 """
-                # SkillHub protocol
+                # SkillDial protocol
 
-                SkillHub keeps one copy of every skill (`~/.skillhub/skills/<slug>/SKILL.md`) and syncs it to every AI tool and project.
+                SkillDial keeps one copy of every skill (`~/.skilldial/skills/<slug>/SKILL.md`) and syncs it to every AI tool and project.
 
                 ## Always
-                1. Change skills only with SkillHub tools. Never copy or edit `SKILL.md` files between tool folders by hand. If the `skillhub` server is unreachable, write to `~/.skillhub/skills/<slug>/` and SkillHub picks it up.
+                1. Change skills only with SkillDial tools. Never copy or edit `SKILL.md` files between tool folders by hand. If the `skilldial` server is unreachable, write to `~/.skilldial/skills/<slug>/` and SkillDial picks it up.
                 2. Before creating a skill, check `list_skills`. Updating needs `expected_hash` (the `content_hash` from `get_skill` or your last `save_skill`). On a conflict, re-read, merge, retry; never overwrite blindly.
                 3. A description is a trigger + pointer, never a summary of the rules. If the body has guardrails, the description says the AI MUST read the full SKILL.md before acting.
 
@@ -74,5 +75,23 @@ public static class BootstrapManager
         if (engine.IsInspectOnly) return;
         var model = CreateBootstrapSkillModel();
         await engine.UpsertSkillDirectAsync(model, "bootstrap-seed", ct).ConfigureAwait(false);
+        await RetirePreRenameBootstrapAsync(engine, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 3.0 renamed the product to SkillDial: the old <c>00-skillhub-bootstrap</c> moves to SkillDial's trash and its owned
+    /// copies in the AI tool folders are withdrawn (hash-checked like any delete), so agents see one bootstrap skill.
+    /// </summary>
+    public static async Task RetirePreRenameBootstrapAsync(SyncEngine engine, CancellationToken ct = default)
+    {
+        if (engine.IsInspectOnly) return;
+        try
+        {
+            await engine.DeleteSkillDirectAsync(ProviderDiscoveryService.PreRenameBootstrapSkillName, "bootstrap-seed", ct).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SkillConflictException or InvalidOperationException)
+        {
+            // An edited copy stays where it is; the next start tries again.
+        }
     }
 }

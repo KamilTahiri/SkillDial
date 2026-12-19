@@ -11,8 +11,8 @@ namespace SkillSync.Tests;
 /// <summary>1.10.0: umbrella + subfolder project merging, project discovery from any folder.</summary>
 public sealed class ReleaseTenTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-v110-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-v110-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-v110-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-v110-projects-" + Guid.NewGuid().ToString("N"));
 
     public ReleaseTenTests()
     {

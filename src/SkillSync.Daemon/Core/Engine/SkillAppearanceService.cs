@@ -6,14 +6,14 @@ using SkillSync.Daemon.Watchers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
-/// <summary>How a skill's badge looks in SkillHub: a built-in icon, an uploaded image, or (no entry) its initials.</summary>
+/// <summary>How a skill's badge looks in SkillDial: a built-in icon, an uploaded image, or (no entry) its initials.</summary>
 public sealed record SkillAppearance(
     [property: JsonPropertyName("icon")] string? Icon,
     [property: JsonPropertyName("image")] string? Image,
     [property: JsonPropertyName("updated_at")] DateTimeOffset UpdatedAt);
 
 /// <summary>
-/// Skill badges are SkillHub-only cosmetics, so they live in side files under <c>~/.skillhub/appearance/</c>:
+/// Skill badges are SkillDial-only cosmetics, so they live in side files under <c>~/.skilldial/appearance/</c>:
 /// <c>skill-icons.json</c> maps a skill key to its choice and uploaded images sit in <c>images/</c> under a content hash.
 /// Nothing is written into the skill, its passthrough metadata or any AI tool folder, so semantic hashes and
 /// upstream fingerprints (<c>import_hash</c>, <c>import_content_hash</c>) never change when a badge does.
@@ -25,7 +25,7 @@ public sealed partial class SkillAppearanceService(ProviderDiscoveryService disc
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private readonly object _gate = new();
 
-    public string Root => Path.Combine(discovery.SkillHubRoot, "appearance");
+    public string Root => Path.Combine(discovery.SkillDialRoot, "appearance");
     private string IndexPath => Path.Combine(Root, "skill-icons.json");
     private string ImageRoot => Path.Combine(Root, "images");
 

@@ -11,7 +11,7 @@ export async function request(path, { method = 'GET', data, signal } = {}) {
     let detail;
     try { detail = await response.json(); } catch { /* The host can return a response without a JSON body. */ }
     // Inspect-only first launch: the app offers to enable sync instead of showing a bare error.
-    if (detail?.code === 'read_only') window.dispatchEvent(new CustomEvent('skillhub:read-only'));
+    if (detail?.code === 'read_only') window.dispatchEvent(new CustomEvent('skilldial:read-only'));
     throw new ApiError(detail?.error ?? detail?.detail ?? ('Request failed (' + response.status + ').'), response.status);
   }
   return response.status === 204 ? null : response.json();
@@ -79,8 +79,8 @@ export const api = {
   restoreConflict: (id, revision) => request('/diagnostics/conflicts/restore', { method: 'POST', data: { id, revision } }),
   conflictPreview: id => request('/diagnostics/conflicts/preview?id=' + encodeURIComponent(id)),
   openFolder: path => request('/diagnostics/folders/open', { method: 'POST', data: { path } }),
-  updateStatus: refresh => request('/updates/skillhub' + (refresh ? '?refresh=true' : '')),
-  applyUpdate: () => request('/updates/skillhub/apply', { method: 'POST' }),
+  updateStatus: refresh => request('/updates/skilldial' + (refresh ? '?refresh=true' : '')),
+  applyUpdate: () => request('/updates/skilldial/apply', { method: 'POST' }),
   restartClaude: () => request('/mcp-clients/claude-desktop/restart-apply', { method: 'POST' }),
   onboarding: completed => request('/preferences/onboarding', { method: 'PATCH', data: { enabled: completed } }),
   workspaces: signal => request('/workspaces', { signal }),

@@ -32,7 +32,7 @@ export function slugify(value) {
 
 export function tagSlug(value) {
   const tag = slugify(value);
-  if (!tag || tag.length > 64 || ['system', 'skillhub', 'meta-skill'].includes(tag)) {
+  if (!tag || tag.length > 64 || ['system', 'skilldial', 'meta-skill'].includes(tag)) {
     throw new Error('Use a tag of 1 to 64 letters, numbers, or hyphens. System tags are reserved.');
   }
   return tag;
@@ -45,7 +45,7 @@ export const destinationLabel = state => ({
 
 /** The reader's line for one destination: an adopted original says so instead of a bare "Provider-owned". */
 export const destinationText = target => target.state === 'external'
-  ? target.original ? 'Original copy · kept untouched by SkillHub' : 'Your version · kept as is by SkillHub'
+  ? target.original ? 'Original copy · kept untouched by SkillDial' : 'Your version · kept as is by SkillDial'
   : destinationLabel(target.state);
 
 export function installedProviders(providers) {
@@ -62,14 +62,14 @@ export function targetIssues(skill, installed) {
         : /[\\/]antigravity[\\/]/i.test(target.path) ? 'Antigravity' : 'Gemini') : PROVIDERS[target.provider] }));
 }
 
-/** Tooltip for a tool that keeps its own copy: the original SkillHub adopted, or a version kept after review. */
+/** Tooltip for a tool that keeps its own copy: the original SkillDial adopted, or a version kept after review. */
 export const originalLabel = (id, original) => (PROVIDER_LABELS[id] ?? id) +
-  (original ? ' — original copy (kept untouched by SkillHub)' : ' — its own copy (kept as is by SkillHub)');
+  (original ? ' — original copy (kept untouched by SkillDial)' : ' — its own copy (kept as is by SkillDial)');
 
 export function deployment(skill, installed) {
   const synced = [];
   const issues = [];
-  // Tools holding a copy SkillHub does not own (state "external"): present and in step, but never overwritten.
+  // Tools holding a copy SkillDial does not own (state "external"): present and in step, but never overwritten.
   const originals = [];
   if (skill.is_catalog_only) return { key: 'catalog', label: 'Catalog · not synced', synced, issues, originals };
   // Inspect-only first launch: the skill was found in a tool folder and is shown, not managed.
@@ -95,9 +95,9 @@ export function deployment(skill, installed) {
   return result('pending', installed.length ? targets.length ? 'Pending sync' : 'Not deployed' : 'No providers detected');
 }
 
-export const BOOTSTRAP_SKILL = '00-skillhub-bootstrap';
+export const BOOTSTRAP_SKILL = '00-skilldial-bootstrap';
 
-/** SkillHub's own protocol skill: read-only and shipped with the app, but listed with the user's skills because it is always loaded. */
+/** SkillDial's own protocol skill: read-only and shipped with the app, but listed with the user's skills because it is always loaded. */
 export const isBuiltInProtocol = skill => skill.source_category === 'system' && skill.name === BOOTSTRAP_SKILL;
 
 export function inCollection(skill, collection, sync) {

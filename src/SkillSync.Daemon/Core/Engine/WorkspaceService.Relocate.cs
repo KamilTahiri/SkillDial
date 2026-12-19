@@ -1,6 +1,6 @@
 namespace SkillSync.Daemon.Core.Engine;
 
-/// <summary>What relocating a project to another folder would keep: how many of its SkillHub copies are already there.</summary>
+/// <summary>What relocating a project to another folder would keep: how many of its SkillDial copies are already there.</summary>
 public sealed record RelocatePreview(string Path, int OwnedFiles, int Found, int Edited, bool Umbrella, IReadOnlyList<string>? Children);
 
 /// <summary>
@@ -131,7 +131,7 @@ public sealed partial class WorkspaceService
         finally { _gate.Release(); }
     }
 
-    /// <summary>How many of the project's SkillHub copies already sit in <paramref name="path"/> (unchanged or edited).</summary>
+    /// <summary>How many of the project's SkillDial copies already sit in <paramref name="path"/> (unchanged or edited).</summary>
     public RelocatePreview PreviewRelocate(string id, string path)
     {
         var record = Read(id);
@@ -153,7 +153,7 @@ public sealed partial class WorkspaceService
 
     /// <summary>
     /// Points a project whose folder is gone at <paramref name="path"/> (a move to another drive, a copy), keeping its skills,
-    /// tags, settings and owned hashes. Copies found unchanged stay SkillHub's, missing ones are written again and edited
+    /// tags, settings and owned hashes. Copies found unchanged stay SkillDial's, missing ones are written again and edited
     /// ones are left alone and reported, exactly as on any sync.
     /// </summary>
     public async Task<WorkspaceStatus> RelocateAsync(string id, string path, CancellationToken ct = default)

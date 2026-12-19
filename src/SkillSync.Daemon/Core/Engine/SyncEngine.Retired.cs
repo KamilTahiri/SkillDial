@@ -6,7 +6,7 @@ using SkillSync.Daemon.Core.Providers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
-/// <summary>What the 2.0 migration did with copies SkillHub 1.x wrote for tools it no longer writes to.</summary>
+/// <summary>What the 2.0 migration did with copies SkillDial 1.x wrote for tools it no longer writes to.</summary>
 public sealed record RetiredCopiesReport(
     [property: JsonPropertyName("migrated_at")] DateTimeOffset MigratedAt,
     [property: JsonPropertyName("trash")] string? Trash,
@@ -21,7 +21,7 @@ public sealed partial class SyncEngine
 
     private bool _rehashSemantics;
 
-    private string RetiredReportPath => SkillPaths.Resolve(_discovery.SkillHubRoot, "retired-copies.json");
+    private string RetiredReportPath => SkillPaths.Resolve(_discovery.SkillDialRoot, "retired-copies.json");
 
     /// <summary>The 2.0 migration's report, or null when nothing was retired on this PC.</summary>
     public RetiredCopiesReport? RetiredCopies
@@ -41,9 +41,9 @@ public sealed partial class SyncEngine
     }
 
     /// <summary>
-    /// Ledger v2 → v3 (SkillHub 2.0). SkillHub stopped writing <c>~/.codex/skills</c> (Codex reads <c>~/.agents/skills</c>
-    /// and listed both) and the folders of Cursor, Copilot, Windsurf, Cline and Roo Code. Copies SkillHub wrote there and
-    /// nobody changed since move to <c>~/.skillhub/trash/retired-providers-*</c> (files someone else added to such a folder stay);
+    /// Ledger v2 → v3 (SkillDial 2.0). SkillDial stopped writing <c>~/.codex/skills</c> (Codex reads <c>~/.agents/skills</c>
+    /// and listed both) and the folders of Cursor, Copilot, Windsurf, Cline and Roo Code. Copies SkillDial wrote there and
+    /// nobody changed since move to <c>~/.skilldial/trash/retired-providers-*</c> (files someone else added to such a folder stay);
     /// edited copies stay where they are and are listed in <see cref="RetiredCopies"/>. Semantic hashes are recomputed once, because the Cursor fields
     /// left the hash.
     /// </summary>
@@ -71,7 +71,7 @@ public sealed partial class SyncEngine
                     {
                         kept.Add(item);
                         PublishActivity(slug, target.Provider, "retired-kept",
-                            $"SkillHub no longer writes to '{root}'. The copy at '{item}' was changed outside SkillHub, so it was left in place.");
+                            $"SkillDial no longer writes to '{root}'. The copy at '{item}' was changed outside SkillDial, so it was left in place.");
                         continue;
                     }
                     var destination = Path.Combine(trash, Path.GetRelativePath(_discovery.UserHomeRoot, item));
@@ -83,8 +83,8 @@ public sealed partial class SyncEngine
                     }
                     else
                     {
-                        // Files SkillHub never wrote (for example a Codex agents/openai.yaml) stay where they are; only
-                        // SkillHub's own files go, so the tool stops listing the skill a second time.
+                        // Files SkillDial never wrote (for example a Codex agents/openai.yaml) stay where they are; only
+                        // SkillDial's own files go, so the tool stops listing the skill a second time.
                         foreach (var relative in owned)
                         {
                             var file = Path.Combine(item, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -99,7 +99,7 @@ public sealed partial class SyncEngine
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
                     kept.Add(path);
-                    PublishActivity(slug, target.Provider, "retired-kept", $"Could not move '{path}' to SkillHub trash: {exception.Message}");
+                    PublishActivity(slug, target.Provider, "retired-kept", $"Could not move '{path}' to SkillDial trash: {exception.Message}");
                 }
             }
         }
@@ -110,7 +110,7 @@ public sealed partial class SyncEngine
             var report = new RetiredCopiesReport(DateTimeOffset.UtcNow, moved.Count > 0 ? trash : null, moved, kept, left);
             AtomicFileWriter.WriteTextAtomicallyAsync(RetiredReportPath, JsonSerializer.Serialize(report)).GetAwaiter().GetResult();
             PublishActivity(string.Empty, "migration", "retired",
-                $"SkillHub 2.0 moved {moved.Count} copies from folders it no longer writes to into '{trash}'" +
+                $"SkillDial 2.0 moved {moved.Count} copies from folders it no longer writes to into '{trash}'" +
                 (left.Count > 0 ? $"; your own files in {left.Count} of those folders stayed" : "") +
                 (kept.Count > 0 ? $" and left {kept.Count} edited copies in place." : "."));
         }
@@ -118,9 +118,9 @@ public sealed partial class SyncEngine
     }
 
     /// <summary>
-    /// SkillHub's own files in the copy (relative paths, main file first) when none of them changed since SkillHub wrote
-    /// them; null when the main file or a bundle file SkillHub wrote was edited or removed. Files someone else added are
-    /// not SkillHub's: they stay in place (<see cref="HasOtherFiles"/>).
+    /// SkillDial's own files in the copy (relative paths, main file first) when none of them changed since SkillDial wrote
+    /// them; null when the main file or a bundle file SkillDial wrote was edited or removed. Files someone else added are
+    /// not SkillDial's: they stay in place (<see cref="HasOtherFiles"/>).
     /// </summary>
     private static IReadOnlyList<string>? OwnedUntouched(string path, TargetFileLedger target, bool flat)
     {

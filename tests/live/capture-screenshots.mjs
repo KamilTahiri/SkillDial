@@ -1,8 +1,8 @@
-// Captures the README screenshots from a REAL SkillHub window that runs against a throwaway demo profile.
+// Captures the README screenshots from a REAL SkillDial window that runs against a throwaway demo profile.
 //
-//   node tests/live/capture-screenshots.mjs <path to SkillHub.exe> [output folder]
+//   node tests/live/capture-screenshots.mjs <path to SkillDial.exe> [output folder]
 //
-// demo-harness.mjs seeds the profile, runs the app on a hidden desktop (ghostrun) and checks every screenshot for your
+// demo-harness.mjs seeds the profile, runs the app on a hidden desktop (ghostspawn) and checks every screenshot for your
 // user name, your home path and the names of your real skills before it is saved; a match aborts without saving.
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { delay, forbidden, startDemoApp } from './demo-harness.mjs';
 
 const exe = process.argv[2] && resolve(process.argv[2]);
 const out = resolve(process.argv[3] ?? join(process.cwd(), 'docs', 'screenshots'));
-if (!exe || !existsSync(exe)) { console.error('Usage: node tests/live/capture-screenshots.mjs <SkillHub.exe> [output folder]'); process.exit(2); }
+if (!exe || !existsSync(exe)) { console.error('Usage: node tests/live/capture-screenshots.mjs <SkillDial.exe> [output folder]'); process.exit(2); }
 
 const app = await startDemoApp(exe);
 const { home, send, evaluate, until, click, textButton, assertPrivate, enableDemoLibrary } = app;
@@ -63,7 +63,7 @@ try {
   await delay(800);
   await shot('projects');
 
-  // 3b. A project whose folder disappeared: SkillHub keeps the record and offers Relocate folder…
+  // 3b. A project whose folder disappeared: SkillDial keeps the record and offers Relocate folder…
   const gone = join(home, 'Projects', 'old-api');
   await mkdir(gone, { recursive: true });
   await evaluate(`(async () => {

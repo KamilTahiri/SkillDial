@@ -27,7 +27,7 @@ export function exportPicker(app) {
     dialog.close();
   }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
   const dialog = modal('Export skills as a pack', h('div', { class: 'stack' },
-    h('p', { class: 'muted' }, 'A .skillpack.zip holds each SKILL.md, every companion file and a skillpack.json manifest. Import it on any PC with SkillHub.'),
+    h('p', { class: 'muted' }, 'A .skillpack.zip holds each SKILL.md, every companion file and a skillpack.json manifest. Import it on any PC with SkillDial.'),
     h('div', { class: 'actions' }, button('Select all', () => all(true), 'quiet small'), button('Select none', () => all(false), 'quiet small'), count),
     skills.length ? h('ul', { class: 'pack-pick-list' }, skills.map((skill, index) => h('li', {},
       h('label', { class: 'pack-pick' }, boxes[index], h('span', {}, h('strong', {}, skill.title || skill.name),
@@ -96,7 +96,7 @@ export async function reviewPack(file, app) {
     h('ul', { class: 'pack-skills' }, rows),
     preview.skipped.length > 0 && h('details', { class: 'disclosure' }, h('summary', {}, preview.skipped.length + ' entries will not be imported'),
       h('ul', {}, preview.skipped.map(item => h('li', { class: 'path' }, item)))),
-    h('label', { class: 'actions' }, keep, 'Keep the pack’s sync settings (otherwise imported skills stay in SkillHub until you turn sync on)'),
+    h('label', { class: 'actions' }, keep, 'Keep the pack’s sync settings (otherwise imported skills stay in SkillDial until you turn sync on)'),
     feedback), apply);
   return dialog;
 }

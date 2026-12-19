@@ -10,7 +10,7 @@ namespace SkillSync.Daemon.Core.Engine;
 
 public sealed partial class SyncEngine : IAsyncDisposable
 {
-    public const string BootstrapSkillName = "00-skillhub-bootstrap";
+    public const string BootstrapSkillName = "00-skilldial-bootstrap";
     private readonly ProviderDiscoveryService _discovery;
     private readonly SkillStorage _storage;
     private readonly SkillCatalog _catalog;
@@ -34,9 +34,9 @@ public sealed partial class SyncEngine : IAsyncDisposable
         _discovery = discovery;
         _storage = new SkillStorage(discovery);
         _catalog = new SkillCatalog(discovery);
-        _history = new SkillHistory(Path.Combine(discovery.SkillHubRoot, "history"));
+        _history = new SkillHistory(Path.Combine(discovery.SkillDialRoot, "history"));
         _discovery.EnsureStorage();
-        _storeLock = new FileStream(SkillPaths.Resolve(_discovery.SkillHubRoot, ".writer.lock"),
+        _storeLock = new FileStream(SkillPaths.Resolve(_discovery.SkillDialRoot, ".writer.lock"),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         try
         {
@@ -53,7 +53,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             }
             catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidDataException)
             {
-                var backup = SkillPaths.Resolve(_discovery.SkillHubRoot, $".sync-ledger.{Guid.NewGuid():N}.bak");
+                var backup = SkillPaths.Resolve(_discovery.SkillDialRoot, $".sync-ledger.{Guid.NewGuid():N}.bak");
                 File.Copy(_discovery.LedgerFilePath, backup);
                 _ledger = new SyncLedger();
                 PublishActivity(string.Empty, "startup", "error", $"Invalid sync ledger saved to '{backup}'. Existing provider files will be treated as unowned.");
@@ -87,12 +87,12 @@ public sealed partial class SyncEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Reads a canonical SKILL.md (as SkillHub writes it) into a model without storing it.</summary>
+    /// <summary>Reads a canonical SKILL.md (as SkillDial writes it) into a model without storing it.</summary>
     public CanonicalSkillModel ParseCanonicalText(string slug, string markdown) =>
         _transpilers[ProviderType.Canonical].MergeInbound(slug, markdown, null);
 
     /// <summary>
-    /// What a provider destination receives: the transpiled skill. Copies written by SkillHub 1.x may still carry the
+    /// What a provider destination receives: the transpiled skill. Copies written by SkillDial 1.x may still carry the
     /// removed continuous-learning note; the startup resync rewrites them and inbound edits strip it (<see cref="LearningFooter"/>).
     /// </summary>
     private string Outbound(ProviderType provider, CanonicalSkillModel model, string? directory) =>
@@ -114,7 +114,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Queues a command that changes the library or the AI tool folders; refused while SkillHub only inspects.</summary>
+    /// <summary>Queues a command that changes the library or the AI tool folders; refused while SkillDial only inspects.</summary>
     private Task<T> RunAsync<T>(Func<Task<T>> command, CancellationToken ct)
     {
         EnsureWritable();
@@ -327,7 +327,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             else if (originator == "bootstrap-seed")
             {
                 input.SourceCategory = "system";
-                input.OriginProvider = "SkillHub System";
+                input.OriginProvider = "SkillDial System";
             }
             else if (originator.StartsWith("webui:", StringComparison.Ordinal) || originator.StartsWith("mcp:", StringComparison.Ordinal) || originator == "api")
             {
@@ -346,7 +346,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
         {
             ProtectSystemSkill(slug, originator);
             // Runs on the single writer queue and reads the canonical files from disk, so the checks below compare against
-            // exactly what this edit replaces: no other SkillHub write can land between the check and the save.
+            // exactly what this edit replaces: no other SkillDial write can land between the check and the save.
             var current = await LoadCurrentAsync(slug, GetEntry(slug)).ConfigureAwait(false)
                 ?? throw new KeyNotFoundException($"Managed skill '{slug}' was not found.");
             ProtectSystemCategory(current, originator);
@@ -379,7 +379,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
 
     /// <summary>
     /// Sets the scope (global, project or off) of every listed skill. Skills already in that scope are skipped, so the
-    /// call is idempotent. Built-in catalog entries and the SkillHub system skill cannot change scope.
+    /// call is idempotent. Built-in catalog entries and the SkillDial system skill cannot change scope.
     /// </summary>
     public async Task<ScopeChangeResult> SetScopeAsync(IEnumerable<string> names, string scope, string originator, CancellationToken ct = default)
     {
@@ -393,7 +393,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             var current = GetSkill(name);
             if (current is null) { skipped.Add(new(name, "not in your library")); continue; }
             if (current.IsCatalogOnly) { skipped.Add(new(name, "a built-in template; activate or clone it first")); continue; }
-            if (current.SourceCategory == "system") { skipped.Add(new(name, "the SkillHub system skill stays global")); continue; }
+            if (current.SourceCategory == "system") { skipped.Add(new(name, "the SkillDial system skill stays global")); continue; }
             if (current.Scope == target) { unchanged.Add(name); continue; }
             await EditSkillAsync(name, model => model.Scope = target, originator, ct).ConfigureAwait(false);
             changed.Add(name);
@@ -401,7 +401,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
         return new ScopeChangeResult(target, changed, unchanged, skipped);
     }
 
-    /// <summary>Every skill SkillHub knows; managed skills include their instructions (catalog entries stay metadata only).</summary>
+    /// <summary>Every skill SkillDial knows; managed skills include their instructions (catalog entries stay metadata only).</summary>
     public IReadOnlyList<CanonicalSkillModel> ListLibraryWithContents() =>
         ListSkills().Select(skill => skill.IsCatalogOnly ? skill : GetSkill(skill.Name) ?? skill).ToList();
 
@@ -471,7 +471,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             await PersistAsync().ConfigureAwait(false);
             await FinishDeleteAsync(slug, entry).ConfigureAwait(false);
             RaiseSkillChanged(slug);
-            PublishActivity(slug, originator, "deleted", $"Moved '{slug}' to SkillHub trash and withdrew its owned projections.");
+            PublishActivity(slug, originator, "deleted", $"Moved '{slug}' to SkillDial trash and withdrew its owned projections.");
             return true;
         }, ct);
     }
@@ -514,7 +514,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
     public static string NormalizeTag(string tag)
     {
         var normalized = ProviderDiscoveryService.NormalizeSlug(tag);
-        if (normalized.Length is 0 or > 64 || normalized is "system" or "skillhub" or "meta-skill")
+        if (normalized.Length is 0 or > 64 || normalized is "system" or "skilldial" or "skillhub" or "meta-skill")
         {
             throw new ArgumentException("A valid non-reserved tag is required.");
         }
@@ -523,7 +523,8 @@ public sealed partial class SyncEngine : IAsyncDisposable
 
     private static void ProtectSystemSkill(string slug, string originator)
     {
-        if ((slug == BootstrapSkillName && originator != "bootstrap-seed") || slug == ProviderDiscoveryService.LegacyBootstrapSkillName)
+        if (slug == BootstrapSkillName && originator != "bootstrap-seed" || slug == ProviderDiscoveryService.LegacyBootstrapSkillName ||
+            slug == ProviderDiscoveryService.PreRenameBootstrapSkillName && originator != "bootstrap-seed")
         {
             throw new SkillConflictException($"System skill '{slug}' is protected.");
         }
@@ -559,7 +560,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
 
     private Task PersistAsync() => _storage.SaveLedgerAsync(_ledger);
 
-    /// <summary>Reports something SkillHub did on its own outside the skill engine (a project folder it followed) in the activity feed.</summary>
+    /// <summary>Reports something SkillDial did on its own outside the skill engine (a project folder it followed) in the activity feed.</summary>
     public void PublishNotice(string source, string action, string details) => PublishActivity(string.Empty, source, action, details);
 
     private void PublishActivity(string slug, string source, string action, string details)

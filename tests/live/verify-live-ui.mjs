@@ -1,14 +1,14 @@
-// Reads and screenshots the REAL SkillHub window through WebView2's remote debugging port. Nothing is saved:
+// Reads and screenshots the REAL SkillDial window through WebView2's remote debugging port. Nothing is saved:
 // the editor is opened and cancelled, and imports are only previewed.
-// Run it through tests/live/run-hidden.mjs, which starts the installed SkillHub on a hidden desktop (ghostrun) with a temp
-// --home and a debugging port and passes the port in SKILLHUB_DEBUG_PORT. Never point it at the user's own SkillHub window.
+// Run it through tests/live/run-hidden.mjs, which starts the installed SkillDial on a hidden desktop (ghostspawn) with a temp
+// --home and a debugging port and passes the port in SKILLDIAL_DEBUG_PORT. Never point it at the user's own SkillDial window.
 //
-//   SKILLHUB_SHOTS=<folder> node tests/live/verify-live-ui.mjs
+//   SKILLDIAL_SHOTS=<folder> node tests/live/verify-live-ui.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const port = process.env.SKILLHUB_DEBUG_PORT ?? '9333';
-const shots = process.env.SKILLHUB_SHOTS;
+const port = process.env.SKILLDIAL_DEBUG_PORT ?? '9333';
+const shots = process.env.SKILLDIAL_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let targets = [];
@@ -18,7 +18,7 @@ for (let attempt = 0; attempt < 60 && !targets.some(t => t.type === 'page' && t.
   try { targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); } catch { /* not ready */ }
 }
 const page = targets.find(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
-if (!page) { console.error('No SkillHub page found on the debugging port.'); process.exit(2); }
+if (!page) { console.error('No SkillDial page found on the debugging port.'); process.exit(2); }
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
 let id = 0;
@@ -117,7 +117,7 @@ try {
   await evaluate('[...document.querySelectorAll("#settings-screen .settings-tabs button")].find(b => b.textContent.trim() === "Connections")?.click()');
   await until('document.querySelector(".connection-card")', 'Connections');
   await evaluate('document.querySelector(".connections-other")?.setAttribute("open", "")');
-  // SkillHub 2.0 writes Claude, Gemini and Codex only; Cursor and Copilot are listed as reading those folders.
+  // SkillDial 2.0 writes Claude, Gemini and Codex only; Cursor and Copilot are listed as reading those folders.
   const connections = await evaluate('document.querySelector("#settings-screen")?.innerText ?? ""');
   const retired = ['Windsurf', 'Cline', 'Roo Code'].filter(name => connections.includes(name));
   check(retired.length === 0, 'Connections lists no removed tools' + (retired.length ? ': ' + retired.join(', ') : ''));

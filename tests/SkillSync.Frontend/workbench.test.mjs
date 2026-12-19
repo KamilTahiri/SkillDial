@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 
 const root = new URL('../../src/SkillSync.Daemon/wwwroot/', import.meta.url);
-const browser = process.env.SKILLHUB_BROWSER ??
+const browser = process.env.SKILLDIAL_BROWSER ??
   ['C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 const sample = {
@@ -39,12 +39,12 @@ const allProviders = ['codex', 'gemini', 'claude'];
 const everyProvider = [{ provider: 'canonical', is_installed: true }, ...allProviders.map(provider => ({ provider, is_installed: true, skills_root: '/' + provider }))];
 const everywhere = { ...sample, name: 'everywhere', title: 'Everywhere', tags: [],
   targets: Object.fromEntries(allProviders.map(id => [id, { enabled: true }])), destinations: allProviders.map(id => destination(id, 'synced')) };
-// Adopted after Enable sync: Claude keeps the original (state "external", untouched), SkillHub wrote the Codex and Gemini copies.
+// Adopted after Enable sync: Claude keeps the original (state "external", untouched), SkillDial wrote the Codex and Gemini copies.
 const adopted = { ...everywhere, name: 'adopted', title: 'Adopted', origin_provider: 'Claude',
   destinations: [{ ...destination('claude', 'external'), original: true }, destination('codex', 'synced'), destination('gemini', 'synced')] };
 const template = { ...sample, name: 'template', catalog_id: 'fixture-template', source_category: 'template',
   is_catalog_only: true, tags: ['workflow'] };
-const system = { ...sample, name: 'bootstrap', source_category: 'system', tags: ['system', 'skillhub', 'meta-skill'] };
+const system = { ...sample, name: 'bootstrap', source_category: 'system', tags: ['system', 'skilldial', 'meta-skill'] };
 const item = name => ({ slug: name.toLowerCase(), title: name, description: name, repo: 'fixture/repo',
   path: name + '/SKILL.md', git_ref: 'main', kind: name === 'Skill 29' ? 'doc' : 'skill', group: name === 'Skill 29' ? 'docs' : 'skills',
   file_count: name === 'Fast' ? 1 : 0, stars: name === 'Fast' ? 18400 : undefined,
@@ -63,7 +63,7 @@ async function fixtureServer() {
     findings: [{ kind: 'differs', skill: 'pdf-forms', message: '2 tools have a skill named pdf-forms with different text.', paths: ['/a', '/b'] },
       { kind: 'codex-twice', skill: 'react-testing', message: 'Codex lists this skill twice.', paths: ['/c', '/d'] }],
     enable_sync: { skills_to_adopt: 3, copies_to_write: 3, reviews_needed: 1, bootstrap_tools: ['Claude', 'ChatGPT / Codex'], library_path: '/lib',
-      steps: ['Copy 3 skills into your SkillHub library at /lib.', 'Write 3 missing copies so each installed tool has the same skills.'] } };
+      steps: ['Copy 3 skills into your SkillDial library at /lib.', 'Write 3 missing copies so each installed tool has the same skills.'] } };
   const fixture = { mode: 'active', enabled: false, appearance: {}, appearanceRequests: [], manyProviders: false, scopeRequests: [], triggerPrompts: [], updateApplied: false, onboarded: true, workspaces: [], workspaceUpdate: null, tagBatches: [], relocated: null, packUpload: null, packApply: null, releaseSlow, slowFinished: false, theme: 'dark', tray: true, startup: true, reviewed: null, applied: null, preparing: new Map(), prefetched: new Map(), skillsShPages: [], events: null, reads: 0 };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -84,9 +84,9 @@ async function fixtureServer() {
       const data = body ? JSON.parse(body) : {};
       if (route === '/sync-mode') return send({ mode: fixture.mode, inspection: fixture.mode === 'inspect' ? inspection : null });
       if (route === '/sync-mode/enable' && req.method === 'POST') { fixture.mode = 'active'; fixture.enabled = true; return send({ mode: 'active', report: null }); }
-      // The daemon refuses changes while SkillHub only inspects (preferences and reads stay allowed).
+      // The daemon refuses changes while SkillDial only inspects (preferences and reads stay allowed).
       if (fixture.mode === 'inspect' && req.method !== 'GET' && !route.startsWith('/preferences'))
-        return send({ error: 'SkillHub is in Inspect-only mode.', code: 'read_only' }, 409);
+        return send({ error: 'SkillDial is in Inspect-only mode.', code: 'read_only' }, 409);
       if (route === '/skills') {
         fixture.reads++;
         return send([sample, healthy, needsAttention, template, system, ...(fixture.manyProviders ? [everywhere, adopted] : [])]);
@@ -106,7 +106,7 @@ async function fixtureServer() {
           return send({ skill: needsAttention });
         }
         return send({ issue: { title: 'Conflicted' }, reason: 'different', version: 'review-hash',
-          files: [{ path: 'SKILL.md', change: 'Different', skill_hub: '---\nname: skill\n---\nOld body',
+          files: [{ path: 'SKILL.md', change: 'Different', skill_dial: '---\nname: skill\n---\nOld body',
             provider: '---\nname: skill\n---\nNew body' }], actions: ['keep', 'accept', 'copy', 'leave'] });
       }
       if (route === '/context-budget') return send({ tokens: 6000, characters: 24000, always_loaded_bodies_tokens: 0, global_skills: 40,
@@ -134,7 +134,7 @@ async function fixtureServer() {
           candidates: [{ name: 'storefront-ui', title: 'Storefront UI', scope: 'global', score: 4.2, relative: 1, verdict: 'tie', matched_terms: ['storefront', 'navbar'] },
             { name: 'portal-ui-ux', title: 'Portal UI UX', scope: 'global', score: 3.9, relative: 0.93, verdict: 'tie', matched_terms: ['navbar'] }] });
       }
-      if (route === '/tags') return send(['one', 'system', 'skillhub', 'meta-skill'].map(tag => ({ tag, skill_count: 1 })));
+      if (route === '/tags') return send(['one', 'system', 'skilldial', 'meta-skill'].map(tag => ({ tag, skill_count: 1 })));
       if (route === '/providers') return send(fixture.manyProviders ? everyProvider : installed);
       if (route === '/preferences/theme' && req.method === 'PATCH') {
         fixture.theme = data.theme;
@@ -146,7 +146,7 @@ async function fixtureServer() {
       if (route === '/diagnostics') return send({ watcher: { running: true, roots: 1, last_error: null,
           folders: [{ path: '/codex', provider: 'codex', label: 'ChatGPT / Codex', purpose: 'Picks up edits you make to skills inside this tool.' }] },
         conflicts: [{ id: 'fixture/20261113-093739918-a.json', skill: 'fixture', destination: '/gemini/fixture/SKILL.md', revision: 'r1',
-          can_undo: false, saved_at: '2026-11-13T09:37:39Z', reason: 'The skill was edited in SkillHub and in this tool at the same time.',
+          can_undo: false, saved_at: '2026-11-13T09:37:39Z', reason: 'The skill was edited in SkillDial and in this tool at the same time.',
           provider: 'gemini', file_count: 1, skill_exists: true }],
         issues: [{ title: 'Conflicted', label: 'Gemini', state: 'conflict', path: '/gemini', skill: 'conflicted' }],
         recent_activity: [{ event_type: 'synced', timestamp_utc: '2026-11-13T12:00:00Z', details: 'Applied a projection' }],
@@ -160,9 +160,9 @@ async function fixtureServer() {
         if (req.method === 'PUT') fixture.theme = data.theme;
         return send({ theme: fixture.theme, close_to_tray: fixture.tray, auto_start: fixture.startup, onboarding_completed: fixture.onboarded });
       }
-      if (route === '/updates/skillhub') return send({ current_version: '1.4.0', current_commit: 'a'.repeat(40), latest_version: '1.4.1',
-        latest_commit: 'b'.repeat(40), update_available: true, method: 'installer', source: 'github-api', summary: 'SkillHub 1.4.1 is available (you have 1.4.0).' });
-      if (route === '/updates/skillhub/apply') { fixture.updateApplied = true; return send({ started: true, method: 'installer', message: 'Installing SkillHub 1.4.1.' }); }
+      if (route === '/updates/skilldial') return send({ current_version: '1.4.0', current_commit: 'a'.repeat(40), latest_version: '1.4.1',
+        latest_commit: 'b'.repeat(40), update_available: true, method: 'installer', source: 'github-api', summary: 'SkillDial 1.4.1 is available (you have 1.4.0).' });
+      if (route === '/updates/skilldial/apply') { fixture.updateApplied = true; return send({ started: true, method: 'installer', message: 'Installing SkillDial 1.4.1.' }); }
       if (route === '/preferences/onboarding') { fixture.onboarded = data.enabled; return send({ enabled: data.enabled }); }
       if (route === '/workspaces' && req.method === 'GET') return send({ workspaces: fixture.workspaces,
         targets: ['claude', 'codex', 'gemini'].map(id => ({ id, label: id + ' folder' })) });
@@ -223,7 +223,7 @@ async function fixtureServer() {
       }
       if (route === '/skillpacks/preview') {
         fixture.packUpload = data;
-        return send({ pack_id: 'pack1', file_name: data.file_name, created_by: 'SkillHub 1.3.0', created_at: '2026-11-15T10:00:00Z', skipped: [],
+        return send({ pack_id: 'pack1', file_name: data.file_name, created_by: 'SkillDial 1.3.0', created_at: '2026-11-15T10:00:00Z', skipped: [],
           skills: [{ name: 'fixture', title: 'Fixture', description: 'From a pack', files: ['scripts/run.sh'], name_exists: true,
             same_as_existing: false, suggested_name: 'fixture-2', instructions_markdown: 'Pack body',
             scripts: [{ path: 'scripts/run.sh', language: 'shell', concerns: ['downloads and runs code'] }], providers: [] }] });
@@ -347,7 +347,7 @@ async function verifyContrast(evaluate) {
 }
 
 test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and pinned imports',
-  { skip: !browser && 'Set SKILLHUB_BROWSER to a Chromium executable.', timeout: 180000 }, async () => {
+  { skip: !browser && 'Set SKILLDIAL_BROWSER to a Chromium executable.', timeout: 180000 }, async () => {
     const { server, fixture, url } = await fixtureServer();
     let chrome;
     let profile;
@@ -363,7 +363,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
     // A fresh headless Chromium on a CI runner occasionally hangs before DevTools is up (component updates, first-run
     // work). Background work is switched off, and a stalled launch is retried with a new profile.
     const launch = async () => {
-      profile = await mkdtemp(join(tmpdir(), 'skillhub-browser-'));
+      profile = await mkdtemp(join(tmpdir(), 'skilldial-browser-'));
       chrome = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
         '--disable-features=Translate,OptimizationHints,MediaRouter', '--enable-logging=stderr', '--v=0',
@@ -419,7 +419,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       // One brand mark everywhere: the header logo and the favicon are the same SVG the .ico is generated from.
       await wait('document.querySelector(".brand-logo").complete && document.querySelector(".brand-logo").naturalWidth > 0', 'brand logo did not load');
       assert.deepEqual(await evaluate('[new URL(document.querySelector(".brand-logo").src).pathname, new URL(document.querySelector("link[rel=icon]").href).pathname]'),
-        ['/img/skillhub-logo.svg', '/img/skillhub-logo.svg']);
+        ['/img/skilldial-logo.svg', '/img/skilldial-logo.svg']);
       assert.equal(await evaluate('document.querySelector(".brand-mark")'), null);
       // Header at every width: tools stay inside the window, the brand never touches the tabs, the tabs never touch the tools.
       for (const width of [460, 540, 640, 720, 768, 850, 900, 1024, 1280, 1440]) {
@@ -504,7 +504,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await textButton('Tags & filters');
       assert.equal(await evaluate('document.querySelector("dialog[open]")'), null);
       assert.equal(await evaluate('document.querySelector("#library-filters .filter-menu input").getClientRects().length'), 0);
-      assert.equal(await evaluate('document.querySelector("[data-tag=system], [data-tag=skillhub], [data-tag=meta-skill]")'), null);
+      assert.equal(await evaluate('document.querySelector("[data-tag=system], [data-tag=skilldial], [data-tag=meta-skill]")'), null);
       await click('[data-tag="one"]');
       assert.equal(await rowCount(), 1);
       await click('[data-tag="three"]');
@@ -776,7 +776,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.match(await evaluate('document.querySelector("#settings-screen .watched-folder").textContent'), /ChatGPT \/ Codex.*\/codex/);
       assert.match(await evaluate('document.querySelector("#settings-screen .backups summary").textContent'), /Conflict & Safety Backups \(1\)/);
       assert.match(await evaluate('document.querySelector("#settings-screen .backup-row").textContent'),
-        /edited in SkillHub and in this tool[\s\S]*Preview \/ Compare Changes[\s\S]*Restore & Replace Current Skill[\s\S]*Restore as New Separate Skill/);
+        /edited in SkillDial and in this tool[\s\S]*Preview \/ Compare Changes[\s\S]*Restore & Replace Current Skill[\s\S]*Restore as New Separate Skill/);
       await textButton('Review Gemini');
       await wait('document.querySelector("dialog[open]")?.textContent.includes("Frontmatter unchanged")');
       await key('Escape');
@@ -793,7 +793,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await textButton('Appearance & Startup');
       await wait('document.querySelector("#settings-screen").textContent.includes("Updates")');
       assert.equal(await evaluate('document.querySelector("#settings-screen").textContent.includes("Continuous skill learning")'), false);
-      await wait('document.querySelector("#settings-screen").textContent.includes("SkillHub 1.4.1 is available")');
+      await wait('document.querySelector("#settings-screen").textContent.includes("SkillDial 1.4.1 is available")');
       // The update notice is a slim strip under the header (not a dot in the crowded header) that stays tinted on hover.
       await wait('!document.querySelector("#update-banner").hidden');
       assert.match(await evaluate('document.querySelector("#update-banner").textContent'), /Update available: v1\.4\.1 · You have v1\.4\.0/);
@@ -829,8 +829,8 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('!document.querySelector("dialog[open]")');
       await click('#update-banner [data-update-action=dismiss]');
       await wait('document.querySelector("#update-banner").hidden');
-      assert.equal(await evaluate('localStorage.getItem("skillhub_dismissed_update")'), 'v1.4.1');
-      await evaluate('localStorage.removeItem("skillhub_dismissed_update")');
+      assert.equal(await evaluate('localStorage.getItem("skilldial_dismissed_update")'), 'v1.4.1');
+      await evaluate('localStorage.removeItem("skilldial_dismissed_update")');
 
       // Welcome guide: three steps, opened from Settings, marks onboarding done when closed.
       fixture.onboarded = false;
@@ -838,13 +838,13 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Backup All My Skills"))');
       await textButton('Run Welcome Guide');
       await wait('document.querySelector("dialog.onboarding[open]")?.textContent.includes("Your AI tools")');
-      assert.match(await evaluate('document.querySelector(".onboarding-body").textContent'), /SkillHub found 2 AI tools/);
+      assert.match(await evaluate('document.querySelector(".onboarding-body").textContent'), /SkillDial found 2 AI tools/);
       await click('.onboarding-foot .primary');
       await wait('document.querySelector(".onboarding-stats")');
       assert.match(await evaluate('document.querySelector(".onboarding-stats").textContent'), /personal skills/);
       await click('.onboarding-foot .primary');
       await wait('document.querySelectorAll(".onboarding-prompts li").length === 3');
-      assert.match(await evaluate('document.querySelector(".onboarding-prompts").textContent'), /Use SkillHub to find or create a skill for/);
+      assert.match(await evaluate('document.querySelector(".onboarding-prompts").textContent'), /Use SkillDial to find or create a skill for/);
       await click('.onboarding-foot .primary');
       await wait('!document.querySelector("dialog.onboarding")');
       await until(() => fixture.onboarded === true, 'Onboarding was not marked complete');
@@ -941,18 +941,18 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         return { border: row.borderTopStyle, gap: getComputedStyle(document.querySelector("#library-screen .results")).rowGap, filled: row.backgroundColor !== "rgba(0, 0, 0, 0)" }; })()`),
         { border: 'solid', gap: '8px', filled: true });
       assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => [
-        list.projectScopeBadge({ scope: "project", projects: ["Clientwork", "SkillHub"] }).textContent,
+        list.projectScopeBadge({ scope: "project", projects: ["Clientwork", "SkillDial"] }).textContent,
         list.projectScopeBadge({ scope: "project" }).textContent,
         list.projectScopeBadge({ scope: "off" }).textContent,
-        list.projectScopeBadge({ scope: "global", projects: ["SkillHub"] })])`),
-        ['Project-only · Clientwork, SkillHub', 'Project-only · Unassigned', 'Off', null]);
+        list.projectScopeBadge({ scope: "global", projects: ["SkillDial"] })])`),
+        ['Project-only · Clientwork, SkillDial', 'Project-only · Unassigned', 'Off', null]);
       await click('[data-control="category-template"]');
       await wait('document.querySelector("[data-template-note]")', 'the Built-in & Templates note is missing');
       assert.match(await evaluate('document.querySelector("[data-template-note]").textContent'), /starter blueprints.*not synced/);
       await click('[data-control="category-user"]');
       await wait('!document.querySelector("[data-template-note]")');
 
-      // Library Select mode: no checkboxes until Select is clicked; SkillHub's own and built-in skills keep an empty slot.
+      // Library Select mode: no checkboxes until Select is clicked; SkillDial's own and built-in skills keep an empty slot.
       assert.equal(await evaluate('document.querySelector("#library-screen .row-pick")'), null, 'checkboxes are hidden by default');
       await click('#library-select');
       await wait('document.querySelector("#library-screen [data-select-skill=fixture]") && !document.querySelector("[data-select-bar]").hidden');
@@ -1048,7 +1048,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelector("dialog[open] [data-bulk-picker] [data-bulk-select]")', 'Add by tag / source picker missing');
       const bulkOptions = await evaluate('[...document.querySelectorAll("[data-bulk-select] option")].map(o => o.value).filter(Boolean)');
       assert.ok(bulkOptions.includes('tag:three') && bulkOptions.includes('source:personal'), 'tags and sources are offered: ' + bulkOptions);
-      assert.ok(!bulkOptions.includes('tag:workflow') && !bulkOptions.includes('tag:skillhub'), 'catalog and system skills are never matched');
+      assert.ok(!bulkOptions.includes('tag:workflow') && !bulkOptions.includes('tag:skilldial'), 'catalog and system skills are never matched');
       assert.match(await evaluate('[...document.querySelectorAll("[data-bulk-select] option")].find(o => o.value === "tag:three").textContent'), /#three · 3 skills/);
       assert.equal(await evaluate('document.querySelector("[data-bulk-add]").disabled'), true, 'nothing to add before a choice');
       const chooseBulk = value => evaluate(`(() => { const s = document.querySelector("[data-bulk-select]"); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`);
@@ -1143,7 +1143,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.equal(await evaluate('document.querySelector("[data-relocate-apply]").disabled'), true, 'Relocate waits for a check');
       await evaluate('(() => { const box = document.querySelector("[data-relocate-path]"); box.value = "D:/code/demo-app"; box.dispatchEvent(new Event("input")); })()');
       await click('[data-relocate-check]');
-      await wait('/3 of 4 SkillHub files found here \\(1 edited/.test(document.querySelector("[data-relocate-report]").textContent)', 'relocate preview missing');
+      await wait('/3 of 4 SkillDial files found here \\(1 edited/.test(document.querySelector("[data-relocate-report]").textContent)', 'relocate preview missing');
       await click('[data-relocate-apply]');
       await until(() => fixture.relocated?.path === 'D:/code/demo-app', 'relocate was not sent');
       await wait('document.querySelector("[data-moved-from]") && !document.querySelector("[data-folder-missing]")', 'the move note did not replace the missing notice');
@@ -1199,11 +1199,11 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       // Project-only and Off skills are not "pending": they are never synced globally.
       assert.equal(await evaluate('import("/js/state.js").then(state => state.deployment({ scope: "project", targets: {}, destinations: [] }, ["codex"]).label)'),
         'Project-only \u00b7 not synced globally');
-      // SkillHub's own protocol skill sits in My Skills with a Built-in badge and its token cost.
+      // SkillDial's own protocol skill sits in My Skills with a Built-in badge and its token cost.
       assert.deepEqual(await evaluate(`import("/js/state.js").then(state => [
-        state.inCollection({ name: "00-skillhub-bootstrap", source_category: "system" }, "user", { synced: [] }),
+        state.inCollection({ name: "00-skilldial-bootstrap", source_category: "system" }, "user", { synced: [] }),
         state.inCollection({ name: "other-system", source_category: "system" }, "user", { synced: [] })])`), [true, false]);
-      assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => list.builtInBadge({ name: "00-skillhub-bootstrap", source_category: "system", always_loaded_tokens: 120 })
+      assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => list.builtInBadge({ name: "00-skilldial-bootstrap", source_category: "system", always_loaded_tokens: 120 })
         .filter(Boolean).map(node => node.textContent))`), ['Built-in', '~120 tokens / chat']);
       // skills.sh commands and links.
       assert.deepEqual(await evaluate('import("/js/skillsCli.js").then(cli => ["npx skills add vercel-labs/agent-skills --skill frontend-design", "pnpm dlx skills add a/b@pdf", "https://skills.sh/acme/kit/lint", "npx skills add acme/kit", "react hooks", "owner/repo"].map(cli.parseSkillsCommand))'),
@@ -1243,7 +1243,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.equal(fixture.reads, baseline + 1);
       await assertNoSerializedElements();
 
-      // Every AI tool SkillHub writes to: the header and each row show all three logos and need no "+N" overflow.
+      // Every AI tool SkillDial writes to: the header and each row show all three logos and need no "+N" overflow.
       fixture.manyProviders = true;
       await click('[data-route="library"]');
       fixture.events.write('id: 9\nevent: activity\ndata: {}\n\n');
@@ -1264,13 +1264,13 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       }
       assert.match(await evaluate('document.querySelector("#provider-overview").title'), /3 AI Providers Connected: .*Claude/);
 
-      // An adopted skill shows the tool it came from (original copy, left untouched) next to the tools SkillHub synced it to.
+      // An adopted skill shows the tool it came from (original copy, left untouched) next to the tools SkillDial synced it to.
       const adoptedRow = await evaluate(`(() => {
         const status = document.querySelector('[data-control=row-adopted] + div');
         return { icons: [...status.querySelectorAll('[data-synced-provider]')].map(e => e.dataset.syncedProvider),
           original: [...status.querySelectorAll('[data-original-provider]')].map(e => e.title), pending: status.querySelector('.result-status')?.textContent ?? null };
       })()`);
-      assert.deepEqual(adoptedRow, { icons: ['claude', 'codex', 'gemini'], original: ['Claude — original copy (kept untouched by SkillHub)'], pending: null });
+      assert.deepEqual(adoptedRow, { icons: ['claude', 'codex', 'gemini'], original: ['Claude — original copy (kept untouched by SkillDial)'], pending: null });
 
       // Inspect-only first launch: the sheet shows the budget, findings and the sync preview; nothing is written until Enable sync.
       fixture.manyProviders = false;

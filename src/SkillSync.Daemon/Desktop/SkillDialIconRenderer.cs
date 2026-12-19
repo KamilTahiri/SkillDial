@@ -6,12 +6,12 @@ using System.Windows.Forms;
 
 namespace SkillSync.Daemon.Desktop;
 
-public static class SkillHubIconRenderer
+public static class SkillDialIconRenderer
 {
     private static readonly int[] StandardIconSizes = [16, 32, 48, 64, 256];
 
     /// <summary>
-    /// Creates a multi-resolution native Windows Icon containing the SkillHub modular-grid mark.
+    /// Creates a multi-resolution native Windows Icon containing the SkillDial modular-grid mark.
     /// </summary>
     public static Icon CreateAppIcon(int preferredSize = 64)
     {
@@ -29,7 +29,7 @@ public static class SkillHubIconRenderer
     }
 
     /// <summary>
-    /// Renders the SkillHub mark at the requested pixel size and returns a native Windows Icon.
+    /// Renders the SkillDial mark at the requested pixel size and returns a native Windows Icon.
     /// </summary>
     public static Icon CreateHubIcon(int size = 64)
     {
@@ -108,30 +108,30 @@ public static class SkillHubIconRenderer
         }
     }
 
-    /// <summary>Draws <see cref="SkillHubBrand"/> (the same geometry as <c>skillhub-logo.svg</c>) at the requested pixel size.</summary>
+    /// <summary>Draws <see cref="SkillDialBrand"/> (the same geometry as <c>skilldial-logo.svg</c>) at the requested pixel size.</summary>
     public static Bitmap RenderHubBitmap(int size)
     {
         var bmp = NewCanvas(size, out var g);
         using (g)
         {
-            var scale = size / SkillHubBrand.ViewBox;
-            var inset = Snap(SkillHubBrand.TileInset * scale, size);
+            var scale = size / SkillDialBrand.ViewBox;
+            var inset = Snap(SkillDialBrand.TileInset * scale, size);
             var rect = new RectangleF(inset, inset, size - inset * 2, size - inset * 2);
-            using (var path = CreateRoundedRectPath(rect, SkillHubBrand.TileRadius * scale))
-            using (var tile = new SolidBrush(ColorTranslator.FromHtml(SkillHubBrand.TileColor)))
+            using (var path = CreateRoundedRectPath(rect, SkillDialBrand.TileRadius * scale))
+            using (var tile = new SolidBrush(ColorTranslator.FromHtml(SkillDialBrand.TileColor)))
             {
                 g.FillPath(tile, path);
             }
 
-            var edgeWidth = SkillHubBrand.EdgeStroke * scale;
+            var edgeWidth = SkillDialBrand.EdgeStroke * scale;
             var edgeRect = RectangleF.Inflate(rect, -edgeWidth / 2, -edgeWidth / 2);
-            using (var edgePath = CreateRoundedRectPath(edgeRect, (SkillHubBrand.TileRadius - SkillHubBrand.EdgeStroke / 2) * scale))
-            using (var edge = new Pen(Color.FromArgb((int)MathF.Round(255 * SkillHubBrand.EdgeOpacity), 255, 255, 255), edgeWidth))
+            using (var edgePath = CreateRoundedRectPath(edgeRect, (SkillDialBrand.TileRadius - SkillDialBrand.EdgeStroke / 2) * scale))
+            using (var edge = new Pen(Color.FromArgb((int)MathF.Round(255 * SkillDialBrand.EdgeOpacity), 255, 255, 255), edgeWidth))
             {
                 g.DrawPath(edge, edgePath);
             }
 
-            DrawModules(g, size, scale, 1f, ColorTranslator.FromHtml(SkillHubBrand.GlyphColor), ColorTranslator.FromHtml(SkillHubBrand.AccentColor));
+            DrawModules(g, size, scale, 1f, ColorTranslator.FromHtml(SkillDialBrand.GlyphColor), ColorTranslator.FromHtml(SkillDialBrand.AccentColor));
         }
         return bmp;
     }
@@ -142,11 +142,11 @@ public static class SkillHubIconRenderer
     /// </summary>
     public static Bitmap RenderGlyphBitmap(int size, bool darkSurface)
     {
-        var (main, accent) = darkSurface ? SkillHubBrand.GlyphOnDark : SkillHubBrand.GlyphOnLight;
+        var (main, accent) = darkSurface ? SkillDialBrand.GlyphOnDark : SkillDialBrand.GlyphOnLight;
         var bmp = NewCanvas(size, out var g);
         using (g)
         {
-            DrawModules(g, size, size / SkillHubBrand.ViewBox, SkillHubBrand.GlyphScale, ColorTranslator.FromHtml(main), ColorTranslator.FromHtml(accent));
+            DrawModules(g, size, size / SkillDialBrand.ViewBox, SkillDialBrand.GlyphScale, ColorTranslator.FromHtml(main), ColorTranslator.FromHtml(accent));
         }
         return bmp;
     }
@@ -197,15 +197,15 @@ public static class SkillHubIconRenderer
     {
         using var mainBrush = new SolidBrush(main);
         using var accentBrush = new SolidBrush(accent);
-        var center = SkillHubBrand.ViewBox / 2;
-        foreach (var (x, y, isAccent) in SkillHubBrand.Modules)
+        var center = SkillDialBrand.ViewBox / 2;
+        foreach (var (x, y, isAccent) in SkillDialBrand.Modules)
         {
             float Map(float value) => Snap((center + (value - center) * glyphScale) * scale, size);
             var left = Map(x);
             var top = Map(y);
-            var right = Map(x + SkillHubBrand.ModuleSize);
-            var bottom = Map(y + SkillHubBrand.ModuleSize);
-            using var path = CreateRoundedRectPath(RectangleF.FromLTRB(left, top, right, bottom), SkillHubBrand.ModuleRadius * glyphScale * scale);
+            var right = Map(x + SkillDialBrand.ModuleSize);
+            var bottom = Map(y + SkillDialBrand.ModuleSize);
+            using var path = CreateRoundedRectPath(RectangleF.FromLTRB(left, top, right, bottom), SkillDialBrand.ModuleRadius * glyphScale * scale);
             g.FillPath(isAccent ? accentBrush : mainBrush, path);
         }
     }

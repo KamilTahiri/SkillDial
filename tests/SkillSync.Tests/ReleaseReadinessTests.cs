@@ -9,7 +9,7 @@ namespace SkillSync.Tests;
 /// <summary>Antigravity IDE's global folder, identical built-ins listed once, and the Claude "restart to apply" flow.</summary>
 public sealed class ReleaseReadinessTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-release-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-release-" + Guid.NewGuid().ToString("N"));
 
     private static CanonicalSkillModel Skill(string name) => new()
     {
@@ -52,7 +52,7 @@ public sealed class ReleaseReadinessTests : IDisposable
         var target = manager.DiscoverMcpClientConfigTargets().Single(item => item.ClientId == "antigravity-ide");
         Assert.Equal(Path.Combine(_root, ".gemini", "config", "mcp_config.json"), target.ConfigFilePath);
         manager.ConfigureClient("antigravity-ide", "connect");
-        Assert.True(InstallManager.IsSkillHubPresentInJsonFile(target.ConfigFilePath));
+        Assert.True(InstallManager.IsSkillDialPresentInJsonFile(target.ConfigFilePath));
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class ReleaseReadinessTests : IDisposable
         public bool Launch()
         {
             Launched++;
-            ConfigExistedAtLaunch = ConfigPath is not null && InstallManager.IsSkillHubPresentInJsonFile(ConfigPath);
+            ConfigExistedAtLaunch = ConfigPath is not null && InstallManager.IsSkillDialPresentInJsonFile(ConfigPath);
             Running = true;
             return true;
         }
@@ -145,7 +145,7 @@ public sealed class ReleaseReadinessTests : IDisposable
         var stuck = new FakeClaude(running: true, closes: false) { ConfigPath = config };
         var failed = await new ClaudeDesktopController(new InstallManager(_root), stuck).RestartAndApplyAsync();
         Assert.NotNull(failed.Error);
-        Assert.False(InstallManager.IsSkillHubPresentInJsonFile(config), "nothing is written while Claude still runs");
+        Assert.False(InstallManager.IsSkillDialPresentInJsonFile(config), "nothing is written while Claude still runs");
     }
 
     public void Dispose()

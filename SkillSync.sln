@@ -11,9 +11,9 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillSync.Tests", "tests\SkillSync.Tests\SkillSync.Tests.csproj", "{8F1A6FC5-2502-4D6F-AE7A-1C9C4FCDDE78}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillHub.Core", "src\SkillHub.Core\SkillHub.Core.csproj", "{681C3D60-8F2D-4050-9AF6-4AAD2AE97D9F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillDial.Core", "src\SkillDial.Core\SkillDial.Core.csproj", "{681C3D60-8F2D-4050-9AF6-4AAD2AE97D9F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillHub.Core.Tests", "tests\SkillHub.Core.Tests\SkillHub.Core.Tests.csproj", "{87A61D63-CE6A-4BF6-B32C-52A7004200E1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillDial.Core.Tests", "tests\SkillDial.Core.Tests\SkillDial.Core.Tests.csproj", "{87A61D63-CE6A-4BF6-B32C-52A7004200E1}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

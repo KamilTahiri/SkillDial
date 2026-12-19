@@ -1,4 +1,4 @@
-/* SkillHub components
+/* SkillDial components
  * Controls, rows, cards, dialogs, Explore, palette, toasts and Markdown.
  * Each selector appears once per media context. Design tokens live in base.css. */
 @media (width >= 768px) {
@@ -380,7 +380,7 @@ mark { background: var(--accent-soft); color: var(--text); border-radius: 2px; }
   color: var(--secondary);
 }
 .library-row-status .provider-badge .ui-icon { width: 16px; height: 16px; }
-/* The tool a skill was adopted from: present, marked by a small dot so it reads as "original" next to SkillHub's copies. */
+/* The tool a skill was adopted from: present, marked by a small dot so it reads as "original" next to SkillDial's copies. */
 .library-row-status .provider-badge.original:not(.sync-pill) { position: relative; }
 .library-row-status .provider-badge.original:not(.sync-pill)::after {
   content: ''; position: absolute; right: 0; bottom: 1px; width: 6px; height: 6px;
@@ -2053,7 +2053,7 @@ dialog.onboarding { width: min(640px, calc(100vw - 32px)); padding: 0; }
 .claude-skills-note > .ui-icon { color: var(--accent); margin-top: 2px; }
 
 
-/* Self-update: a slim strip under the header (only shown when a newer SkillHub exists). It stays tinted on hover;
+/* Self-update: a slim strip under the header (only shown when a newer SkillDial exists). It stays tinted on hover;
    only its buttons react, so the strip never flashes into a solid accent block. */
 .update-strip {
   border-bottom: 1px solid var(--hairline);
@@ -2391,7 +2391,7 @@ dialog.workspace-add-dialog { width: min(820px, calc(100% - 24px)); }
 dialog.workspace-add-dialog .workspace-available { max-height: min(56vh, 620px); }
 dialog.workspace-add-dialog .dialog-foot [data-add-summary] { margin-right: auto; }
 
-/* Inspect-only first launch: a header badge, a strip under the header, and the sheet that shows what SkillHub found. */
+/* Inspect-only first launch: a header badge, a strip under the header, and the sheet that shows what SkillDial found. */
 .mode-badge {
   display: inline-flex;
   align-items: center;

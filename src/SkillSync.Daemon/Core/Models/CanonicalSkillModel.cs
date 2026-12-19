@@ -128,7 +128,7 @@ public sealed class CanonicalSkillModel
                 "css" => "CSS",
                 "js" => "JS",
                 "ts" => "TS",
-                "skillhub" => "SkillHub",
+                "skilldial" => "SkillDial",
                 "openai" => "OpenAI",
                 "chatgpt" => "ChatGPT",
                 "docx" => "DOCX",

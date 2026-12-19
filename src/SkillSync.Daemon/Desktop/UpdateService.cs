@@ -59,18 +59,18 @@ public sealed class ProcessCommandRunner : ICommandRunner
 }
 
 /// <summary>
-/// Finds and installs newer SkillHub builds. Two channels:
+/// Finds and installs newer SkillDial builds. Two channels:
 /// <list type="bullet">
 /// <item><b>Source checkout</b> (a developer machine where <c>install.ps1</c> recorded its checkout): <c>git fetch</c> compares
 /// <c>origin/main</c> with the commit baked into this build, and applying runs <c>git pull --ff-only</c> and <c>install.ps1</c>.</item>
 /// <item><b>GitHub Release</b>: the public API (ETag-cached), falling back to the <c>gh</c> CLI so a private repository works for its
-/// owner. Applying downloads <c>SkillHub-Setup.exe</c>, checks it against the release's <c>.sha256</c> file, runs it silently and
-/// starts SkillHub again.</item>
+/// owner. Applying downloads <c>SkillDial-Setup.exe</c>, checks it against the release's <c>.sha256</c> file, runs it silently and
+/// starts SkillDial again.</item>
 /// </list>
 /// </summary>
 public sealed class UpdateService
 {
-    public const string Repository = "KamilTahiri/SkillHub";
+    public const string Repository = "KamilTahiri/SkillDial";
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private readonly HttpClient _http;
     private readonly ICommandRunner _runner;
@@ -118,7 +118,7 @@ public sealed class UpdateService
     private static bool SameCommit(string? a, string? b) =>
         a is { Length: >= 7 } && b is { Length: >= 7 } && (a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The checkout recorded by install.ps1, when it still exists and still is a SkillHub checkout.</summary>
+    /// <summary>The checkout recorded by install.ps1, when it still exists and still is a SkillDial checkout.</summary>
     public string? SourceCheckoutPath()
     {
         var file = Path.Combine(_installDirectory, "source-checkout.json");
@@ -185,7 +185,7 @@ public sealed class UpdateService
         var current = ParseVersion(_currentVersion);
         var newer = latest > current || (latest == current && release.Commit is not null && _currentCommit is not null && !SameCommit(release.Commit, _currentCommit));
         var summary = newer
-            ? $"SkillHub {release.Version} is available (you have {_currentVersion})."
+            ? $"SkillDial {release.Version} is available (you have {_currentVersion})."
             : $"You have the latest release ({_currentVersion}).";
         return Status(release.Version, release.Commit, newer, newer && release.SetupUrl is not null ? "installer" : "none", source, release.Url, summary);
     }
@@ -203,7 +203,7 @@ public sealed class UpdateService
         try { if (File.Exists(cacheFile)) cached = JsonSerializer.Deserialize<CachedRelease>(await File.ReadAllTextAsync(cacheFile, ct).ConfigureAwait(false)); }
         catch (JsonException) { }
         using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("SkillHub", _currentVersion));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("SkillDial", _currentVersion));
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         if (cached?.ETag is { } etag) request.Headers.TryAddWithoutValidation("If-None-Match", etag);
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
@@ -222,7 +222,7 @@ public sealed class UpdateService
         try
         {
             using var commitRequest = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/commits/{release.Tag}");
-            commitRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("SkillHub", _currentVersion));
+            commitRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("SkillDial", _currentVersion));
             commitRequest.Headers.Accept.ParseAdd("application/vnd.github.sha");
             using var commitResponse = await _http.SendAsync(commitRequest, ct).ConfigureAwait(false);
             if (commitResponse.IsSuccessStatusCode) commit = (await commitResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).Trim();
@@ -233,7 +233,7 @@ public sealed class UpdateService
 
     private sealed record CachedRelease(string? ETag, string Body);
 
-    /// <summary>Reads a GitHub release JSON (REST API or gh --json) into the fields SkillHub needs.</summary>
+    /// <summary>Reads a GitHub release JSON (REST API or gh --json) into the fields SkillDial needs.</summary>
     private static ReleaseInfo? ParseRelease(string body)
     {
         using var document = JsonDocument.Parse(body);
@@ -247,8 +247,8 @@ public sealed class UpdateService
             {
                 var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
                 var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : asset.TryGetProperty("url", out var u2) ? u2.GetString() : null;
-                if (string.Equals(name, "SkillHub-Setup.exe", StringComparison.OrdinalIgnoreCase)) setup = url ?? name;
-                if (string.Equals(name, "SkillHub-Setup.exe.sha256", StringComparison.OrdinalIgnoreCase)) checksum = url ?? name;
+                if (string.Equals(name, "SkillDial-Setup.exe", StringComparison.OrdinalIgnoreCase)) setup = url ?? name;
+                if (string.Equals(name, "SkillDial-Setup.exe.sha256", StringComparison.OrdinalIgnoreCase)) checksum = url ?? name;
             }
         }
         var html = root.TryGetProperty("html_url", out var h) ? h.GetString() : root.TryGetProperty("url", out var h2) ? h2.GetString() : null;
@@ -269,19 +269,19 @@ public sealed class UpdateService
     }
 
     /// <summary>
-    /// Prepares and starts the update, then the caller exits SkillHub. Source checkouts refuse to update over uncommitted changes.
+    /// Prepares and starts the update, then the caller exits SkillDial. Source checkouts refuse to update over uncommitted changes.
     /// </summary>
     public async Task<UpdateApplyResult> PrepareAsync(CancellationToken ct = default)
     {
         var status = _last ?? await CheckAsync(ct).ConfigureAwait(false);
-        if (!status.UpdateAvailable) return new UpdateApplyResult(false, "none", "SkillHub is already up to date.");
+        if (!status.UpdateAvailable) return new UpdateApplyResult(false, "none", "SkillDial is already up to date.");
         if (status.Method == "source")
         {
             var checkout = SourceCheckoutPath() ?? throw new InvalidOperationException("The source checkout is no longer available.");
             var dirty = await _runner.RunAsync("git", ["-C", checkout, "status", "--porcelain", "--untracked-files=no"], checkout, ct).ConfigureAwait(false);
             if (dirty.ExitCode != 0 || dirty.Output.Length > 0)
                 return new UpdateApplyResult(false, "source", "The checkout at " + checkout + " has uncommitted changes. Commit or stash them, then update again.");
-            var script = Path.Combine(Path.GetTempPath(), "skillhub-update-source.ps1");
+            var script = Path.Combine(Path.GetTempPath(), "skilldial-update-source.ps1");
             var quotedCheckout = Quote(checkout);
             await File.WriteAllLinesAsync(script,
             [
@@ -292,25 +292,25 @@ public sealed class UpdateService
                 $"& powershell -NoProfile -ExecutionPolicy Bypass -File {Quote(Path.Combine(checkout, "install.ps1"))}"
             ], ct).ConfigureAwait(false);
             _launch(script);
-            return new UpdateApplyResult(true, "source", "Pulling origin/main and running install.ps1. SkillHub restarts when the install finishes.");
+            return new UpdateApplyResult(true, "source", "Pulling origin/main and running install.ps1. SkillDial restarts when the install finishes.");
         }
         var release = _release ?? throw new InvalidOperationException("Check for updates first.");
-        var folder = Path.Combine(Path.GetTempPath(), "SkillHub-Update", release.Version);
+        var folder = Path.Combine(Path.GetTempPath(), "SkillDial-Update", release.Version);
         Directory.CreateDirectory(folder);
-        var setup = Path.Combine(folder, "SkillHub-Setup.exe");
-        var checksumFile = Path.Combine(folder, "SkillHub-Setup.exe.sha256");
+        var setup = Path.Combine(folder, "SkillDial-Setup.exe");
+        var checksumFile = Path.Combine(folder, "SkillDial-Setup.exe.sha256");
         if (release.SetupUrl == "gh")
         {
-            var download = await _runner.RunAsync("gh", ["release", "download", release.Tag, "--repo", Repository, "--pattern", "SkillHub-Setup.exe*", "--dir", folder, "--clobber"], folder, ct).ConfigureAwait(false);
+            var download = await _runner.RunAsync("gh", ["release", "download", release.Tag, "--repo", Repository, "--pattern", "SkillDial-Setup.exe*", "--dir", folder, "--clobber"], folder, ct).ConfigureAwait(false);
             if (download.ExitCode != 0) throw new InvalidOperationException("gh could not download the release assets.");
         }
         else
         {
-            await DownloadAsync(release.SetupUrl ?? throw new InvalidOperationException("The release has no SkillHub-Setup.exe."), setup, ct).ConfigureAwait(false);
-            await DownloadAsync(release.ChecksumUrl ?? throw new InvalidOperationException("The release has no SkillHub-Setup.exe.sha256, so the download cannot be checked."), checksumFile, ct).ConfigureAwait(false);
+            await DownloadAsync(release.SetupUrl ?? throw new InvalidOperationException("The release has no SkillDial-Setup.exe."), setup, ct).ConfigureAwait(false);
+            await DownloadAsync(release.ChecksumUrl ?? throw new InvalidOperationException("The release has no SkillDial-Setup.exe.sha256, so the download cannot be checked."), checksumFile, ct).ConfigureAwait(false);
         }
         VerifyChecksum(setup, checksumFile);
-        var installed = Path.Combine(_installDirectory, "SkillHub.exe");
+        var installed = Path.Combine(_installDirectory, "SkillDial.exe");
         var script2 = Path.Combine(folder, "apply-update.ps1");
         await File.WriteAllLinesAsync(script2,
         [
@@ -320,7 +320,7 @@ public sealed class UpdateService
             $"if ($setup.ExitCode -eq 0) {{ Start-Process -FilePath {Quote(installed)} }}"
         ], ct).ConfigureAwait(false);
         _launch(script2);
-        return new UpdateApplyResult(true, "installer", $"Installing SkillHub {release.Version}. SkillHub closes now and opens again when setup finishes.");
+        return new UpdateApplyResult(true, "installer", $"Installing SkillDial {release.Version}. SkillDial closes now and opens again when setup finishes.");
     }
 
     /// <summary>A PowerShell single-quoted literal.</summary>
@@ -340,16 +340,16 @@ public sealed class UpdateService
     {
         if (!url.StartsWith("https://github.com/" + Repository + "/", StringComparison.OrdinalIgnoreCase) &&
             !url.StartsWith("https://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Updates are only downloaded from the SkillHub GitHub repository.");
+            throw new InvalidOperationException("Updates are only downloaded from the SkillDial GitHub repository.");
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("SkillHub", _currentVersion));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("SkillDial", _currentVersion));
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         await using var output = File.Create(target);
         await response.Content.CopyToAsync(output, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Starts the update script detached so it outlives SkillHub (setup replaces SkillHub's files).</summary>
+    /// <summary>Starts the update script detached so it outlives SkillDial (setup replaces SkillDial's files).</summary>
     private static void Launch(string script)
     {
         var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };

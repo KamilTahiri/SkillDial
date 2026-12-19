@@ -1,6 +1,6 @@
-# SkillHub user guide
+# SkillDial user guide
 
-The [README](../README.md) is the 30-second version. This guide is organized by what you want to do. How SkillHub works inside, its state files and upgrade details are in [architecture.md](architecture.md).
+The [README](../README.md) is the 30-second version. This guide is organized by what you want to do. How SkillDial works inside, its state files and upgrade details are in [architecture.md](architecture.md).
 
 - [Get started: inspect first, then enable sync](#get-started-inspect-first-then-enable-sync)
 - [Control your token budget](#control-your-token-budget)
@@ -8,25 +8,25 @@ The [README](../README.md) is the 30-second version. This guide is organized by 
 - [Test triggers and fix conflicts](#test-triggers-and-fix-conflicts)
 - [Find, inspect and import skills from skills.sh](#find-inspect-and-import-skills-from-skillssh)
 - [Read the Library](#read-the-library)
-- [Use SkillHub from chat: MCP tools](#use-skillhub-from-chat-mcp-tools)
+- [Use SkillDial from chat: MCP tools](#use-skilldial-from-chat-mcp-tools)
 - [Supported tools and paths](#supported-tools-and-paths)
 - [Privacy and local access](#privacy-and-local-access)
 
 ## Get started: inspect first, then enable sync
 
-On a PC where SkillHub has never run, the first launch is **Inspect-only**. Nothing is written to your AI tool folders yet:
+On a PC where SkillDial has never run, the first launch is **Inspect-only**. Nothing is written to your AI tool folders yet:
 
 - The Library lists every skill found in your Claude, Codex and Gemini/Antigravity folders, marked *Found in … · read-only*.
 - You see their always-loaded token budget, skills with the same name but different text in two tools, and skills Codex lists twice.
-- **What will sync do?** lists exactly what **Enable sync** would do: how many skills are copied into your library, which missing copies are written to which tools, and which tools receive the `00-skillhub-bootstrap` skill (with its token cost).
+- **What will sync do?** lists exactly what **Enable sync** would do: how many skills are copied into your library, which missing copies are written to which tools, and which tools receive the `00-skilldial-bootstrap` skill (with its token cost).
 
-Click **Enable sync** when you are ready. Your existing files are never overwritten: a skill's original copy stays in the tool it came from, untouched (its card shows that tool's icon with *original copy*), and copies that differ wait for your review. Until then, chat assistants can read your skills through SkillHub but cannot change them.
+Click **Enable sync** when you are ready. Your existing files are never overwritten: a skill's original copy stays in the tool it came from, untouched (its card shows that tool's icon with *original copy*), and copies that differ wait for your review. Until then, chat assistants can read your skills through SkillDial but cannot change them.
 
 ## Control your token budget
 
 Every Global skill puts its name and description into **every** chat of every tool, whether the skill is used or not. Claude Code shares a small listing budget with plugins: past it, descriptions are dropped and those skills stop triggering.
 
-1. The meter at the top of the Library shows the always-loaded tokens, by pack (a repository you imported from, your personal skills, built-ins). SkillHub's own bootstrap skill is listed as *SkillHub system*, so its cost is never hidden.
+1. The meter at the top of the Library shows the always-loaded tokens, by pack (a repository you imported from, your personal skills, built-ins). SkillDial's own bootstrap skill is listed as *SkillDial system*, so its cost is never hidden.
 2. Open the meter to see each skill's share. **Set pack to Project-only** moves a whole pack out of every chat in one click; the skills keep working in the projects that choose them.
 3. Bulk actions change a selection or every skill with a tag. Each skill can also be set from its page: **Global**, **Project-only** or **Off**.
 4. Shorter descriptions cost less. Skill Doctor (in the editor) flags descriptions that are too long or that summarize the rules instead of saying when to use the skill.
@@ -50,7 +50,7 @@ From chat: `inspect_projects` shows what each project receives and its `director
 
 An agent only loads a skill when your prompt matches its description. Two skills with similar descriptions compete, and the wrong one may win.
 
-- **Test triggers** (Library header, or Ctrl+K): type a prompt you would really write. SkillHub ranks the skills that would load and shows the words that matched. Project-only skills can be included.
+- **Test triggers** (Library header, or Ctrl+K): type a prompt you would really write. SkillDial ranks the skills that would load and shows the words that matched. Project-only skills can be included.
 - **Run Library Audit**: Skill Doctor on every skill. It groups **trigger collisions** (descriptions that overlap), lists **missing companions** (a skill that refers to one you do not have) and flags over-long or vague descriptions.
 - **Fix**: make each colliding description name what is specific to it, or move one of them to Project-only. Run the tester again to confirm the right skill comes first.
 - **Conflicting copies**: when a tool's copy differs from your library, the card shows *needs review*. The review compares both side by side; keep either version. A safety backup is kept, and *Diagnostics* can restore it.
@@ -64,19 +64,19 @@ From chat: `test_skill_trigger` and `audit`.
 3. Choose the tools to sync it to and import. A skill that ships scripts asks once for confirmation.
 4. Imported skills remember their source. When the upstream changes, the **update inbox** offers the new version with a diff.
 
-Skills you installed with `npx skills add` are linked to their upstream the first time SkillHub adopts them. Explore works without a GitHub account and stays off GitHub's anonymous API limit; if you browse a lot, sign in with a token (stored encrypted with Windows DPAPI, sent only to api.github.com) or let SkillHub use `gh auth token`.
+Skills you installed with `npx skills add` are linked to their upstream the first time SkillDial adopts them. Explore works without a GitHub account and stays off GitHub's anonymous API limit; if you browse a lot, sign in with a token (stored encrypted with Windows DPAPI, sent only to api.github.com) or let SkillDial use `gh auth token`.
 
 ## Read the Library
 
 - **My Skills** (yours), **Active & Synced** (everything that reaches a tool), **Built-in & Templates** (OpenAI, Anthropic and Google built-ins found on disk, read-only; copy one to make it yours) and **System**. Tags, filters, instruction search and a Ctrl+K command palette.
-- **Tool icons on a card** show where the skill is present. An icon with a dot is the tool the skill was adopted from: its *original copy*, which SkillHub keeps in step but never overwrites. Hover an icon for details.
+- **Tool icons on a card** show where the skill is present. An icon with a dot is the tool the skill was adopted from: its *original copy*, which SkillDial keeps in step but never overwrites. Hover an icon for details.
 - **History**: 30 revisions per skill with diff and restore. Deleted skills go to a restorable trash.
 - **Skill packs**: export one skill, a selection or a backup as `.skillpack.zip`; importing one reviews name conflicts and scripts first.
 - **Diagnostics**: watched folders, *Verify & Sync All Folders*, conflict backups with compare and restore, and an activity log.
 
-## Use SkillHub from chat: MCP tools
+## Use SkillDial from chat: MCP tools
 
-SkillHub connects to Claude, Codex, Gemini/Antigravity and Cursor automatically (Settings › Connections). Assistants get 14 tools, about 3k tokens of definitions; every skill is also an MCP prompt and resource.
+SkillDial connects to Claude, Codex, Gemini/Antigravity and Cursor automatically (Settings › Connections). Assistants get 14 tools, about 3k tokens of definitions; every skill is also an MCP prompt and resource.
 
 | Read-only (clients may auto-approve) | Writing |
 |---|---|
@@ -84,9 +84,9 @@ SkillHub connects to Claude, Codex, Gemini/Antigravity and Cursor automatically 
 
 - `save_skill` needs the skill's current `expected_hash` to update it, so an assistant cannot overwrite an edit it has not seen.
 - `import_skill` asks for confirmation when a skill ships scripts and returns the exact commit (`revision`); calling it again with that `revision` imports exactly what was previewed.
-- The `00-skillhub-bootstrap` skill teaches assistants these rules and to use the tools instead of copying files between tool folders.
+- The `00-skilldial-bootstrap` skill teaches assistants these rules and to use the tools instead of copying files between tool folders.
 
-Try: *"Use SkillHub to find a skill for Playwright tests in this repo and preview the best three."*
+Try: *"Use SkillDial to find a skill for Playwright tests in this repo and preview the best three."*
 
 ## Supported tools and paths
 
@@ -97,15 +97,15 @@ Try: *"Use SkillHub to find a skill for Playwright tests in this repo and previe
 | Gemini CLI | `~/.gemini/skills` | `~/.gemini/settings.json` | `.gemini/skills` |
 | Antigravity CLI & IDE | `~/.gemini/config/skills`, `~/.gemini/antigravity/skills` | `~/.gemini/config/mcp_config.json` | `.agents/skills` |
 | Cursor | Reads `~/.claude/skills` and `~/.agents/skills` | `~/.cursor/mcp.json` | Reads the Claude / Codex project folders |
-| GitHub Copilot | Reads `~/.claude/skills` | Manual: command `SkillHub.exe`, argument `mcp-stdio` | Reads `.claude/skills` |
+| GitHub Copilot | Reads `~/.claude/skills` | Manual: command `SkillDial.exe`, argument `mcp-stdio` | Reads `.claude/skills` |
 
-- **Codex** lists both `~/.agents/skills` and its older `~/.codex/skills` without merging them, so SkillHub writes only `~/.agents/skills`.
-- **Claude Desktop (Microsoft Store)** rewrites its config while running, so **Restart Claude to apply** in Settings › Connections closes Claude, writes the entry and starts it again. The chat *Skills* screen comes from your claude.ai account and cannot be filled from disk: SkillHub offers upload-ready ZIPs and lists Anthropic's built-in skills read-only.
+- **Codex** lists both `~/.agents/skills` and its older `~/.codex/skills` without merging them, so SkillDial writes only `~/.agents/skills`.
+- **Claude Desktop (Microsoft Store)** rewrites its config while running, so **Restart Claude to apply** in Settings › Connections closes Claude, writes the entry and starts it again. The chat *Skills* screen comes from your claude.ai account and cannot be filled from disk: SkillDial offers upload-ready ZIPs and lists Anthropic's built-in skills read-only.
 - Windsurf, Cline and Roo Code are no longer supported (since 2.0). See [architecture.md](architecture.md#upgrading-from-1x) for what happened to old copies.
 
 ## Privacy and local access
 
-- Skills and sync state stay in your user profile under `~/.skillhub`. Explore contacts GitHub and skills.sh only when you browse, search or import. No telemetry.
-- AI clients connect through `SkillHub.exe mcp-stdio`, which talks only to your own user's named pipe. The optional HTTP MCP endpoint is off by default.
-- Every config file SkillHub edits is backed up first.
+- Skills and sync state stay in your user profile under `~/.skilldial`. Explore contacts GitHub and skills.sh only when you browse, search or import. No telemetry.
+- AI clients connect through `SkillDial.exe mcp-stdio`, which talks only to your own user's named pipe. The optional HTTP MCP endpoint is off by default.
+- Every config file SkillDial edits is backed up first.
 - Uninstalling keeps your skills, backups and settings. Disconnect clients and turn off login startup in Settings first if you want those removed too.

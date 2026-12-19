@@ -1,14 +1,14 @@
-// Checks linked directories (2.2) in the REAL SkillHub window: + Add directory, the Directories rows, Remove directory and
+// Checks linked directories (2.2) in the REAL SkillDial window: + Add directory, the Directories rows, Remove directory and
 // Detach, with the copies verified on disk. Run it through tests/live/run-hidden.mjs (temp --home, hidden desktop, debugging
-// port in SKILLHUB_DEBUG_PORT). The project folders live in a temp folder that is deleted afterwards.
+// port in SKILLDIAL_DEBUG_PORT). The project folders live in a temp folder that is deleted afterwards.
 //
-//   SKILLHUB_SHOTS=<folder> node tests/live/verify-live-directories.mjs
+//   SKILLDIAL_SHOTS=<folder> node tests/live/verify-live-directories.mjs
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const port = process.env.SKILLHUB_DEBUG_PORT ?? '9333';
-const shots = process.env.SKILLHUB_SHOTS;
+const port = process.env.SKILLDIAL_DEBUG_PORT ?? '9333';
+const shots = process.env.SKILLDIAL_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let targets = [];
@@ -17,7 +17,7 @@ for (let attempt = 0; attempt < 60 && !targets.some(t => t.type === 'page' && t.
   try { targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); } catch { /* not ready */ }
 }
 const page = targets.find(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
-if (!page) { console.error('No SkillHub page found on the debugging port.'); process.exit(2); }
+if (!page) { console.error('No SkillDial page found on the debugging port.'); process.exit(2); }
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
 let id = 0;
@@ -61,7 +61,7 @@ const js = value => JSON.stringify(value);
 const dialog = '[...document.querySelectorAll("dialog[open]")].at(-1)';
 const lastDialogButton = `[...${dialog}.querySelectorAll("button")].at(-1).click()`;
 
-const root = join(tmpdir(), 'skillhub-live-dirs-' + process.pid);
+const root = join(tmpdir(), 'skilldial-live-dirs-' + process.pid);
 const primary = join(root, 'Clientwork');
 const portals = join(root, 'Projects', 'Portals');
 const child = join(portals, 'billing');

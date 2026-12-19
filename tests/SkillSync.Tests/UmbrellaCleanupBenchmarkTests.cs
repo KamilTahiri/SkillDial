@@ -15,7 +15,7 @@ namespace SkillSync.Tests;
 /// </summary>
 public sealed class UmbrellaCleanupBenchmarkTests(ITestOutputHelper output) : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-umbrella-bench-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-umbrella-bench-" + Guid.NewGuid().ToString("N"));
 
     private static CanonicalSkillModel Skill(string name) => new()
     {
@@ -82,11 +82,11 @@ public sealed class UmbrellaCleanupBenchmarkTests(ITestOutputHelper output) : ID
         Assert.Equal(0, await workspaces.RetireRemovedTargetsAsync());
     }
 
-    /// <summary>Opt-in timing on a ~4,000-file umbrella: set SKILLHUB_BENCH=1.</summary>
+    /// <summary>Opt-in timing on a ~4,000-file umbrella: set SKILLDIAL_BENCH=1.</summary>
     [Fact]
     public async Task RetiredCleanupOnLargeUmbrellaIsFast()
     {
-        if (Environment.GetEnvironmentVariable("SKILLHUB_BENCH") != "1") return;
+        if (Environment.GetEnvironmentVariable("SKILLDIAL_BENCH") != "1") return;
         var setup = Stopwatch.StartNew();
         var (workspaces, engine, _, id, rules) = await UmbrellaAsync(skills: 34, children: 40, retiredChildren: 10);
         await using var _engine = engine;

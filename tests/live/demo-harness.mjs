@@ -1,23 +1,32 @@
-// Shared by capture-screenshots.mjs and capture-demo.mjs: a REAL SkillHub window running against a throwaway demo profile.
+// Shared by capture-screenshots.mjs and capture-demo.mjs: a REAL SkillDial window running against a throwaway demo profile.
 //
-// The app starts with --home <temp folder>, which moves ~/.skillhub, every AI tool folder (~/.claude, ~/.agents,
+// The app starts with --home <temp folder>, which moves ~/.skilldial, every AI tool folder (~/.claude, ~/.agents,
 // ~/.gemini, ~/.codex), AppData and the WebView2 profile into that folder, and gives it its own single-instance lock
-// and MCP pipe. Your own library and running SkillHub are never read or touched. The window runs on a hidden desktop
-// through ghostrun and is driven over the DevTools protocol. assertPrivate() checks the visible page text for your user
-// name, your home path and the names of the skills in your real ~/.skillhub/skills; every capture must call it first.
-import { spawn } from 'node:child_process';
+// and MCP pipe. Your own library and running SkillDial are never read or touched. The window runs on a hidden desktop
+// through ghostspawn and is driven over the DevTools protocol. assertPrivate() checks the visible page text for your user
+// name, your home path and the names of the skills in your real ~/.skilldial/skills; every capture must call it first.
+import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
+// The hidden-desktop launcher: ghostspawn (ghostrun was its earlier name). SKILLDIAL_GHOST overrides it.
+const ghost = process.env.SKILLDIAL_GHOST ??
+  (['ghostspawn', 'ghostrun'].find(name => spawnSync('where', [name], { stdio: 'ignore', windowsHide: true }).status === 0) ?? 'ghostspawn');
+
 export const delay = ms => new Promise(done => setTimeout(done, ms));
 
 // Words that must never appear in a capture. Only counted in the log, never printed.
-const realSkills = (() => {
-  try { return readdirSync(join(homedir(), '.skillhub', 'skills')).filter(name => !name.startsWith('.') && name.length > 3 && name !== '00-skillhub-bootstrap'); } catch { return []; }
-})();
-export const forbidden = [userInfo().username, homedir(), homedir().replaceAll('\\', '/'), ...realSkills].filter(Boolean);
+// The library may still be in ~/.skillhub (before the 3.0 rename moved it), so both folders are read.
+const realSkills = [...new Set(['.skilldial', '.skillhub'].flatMap(folder => {
+  try {
+    return readdirSync(join(homedir(), folder, 'skills'))
+      .filter(name => !name.startsWith('.') && name.length > 3 && !['00-skilldial-bootstrap', '00-skillhub-bootstrap'].includes(name));
+  } catch { return []; }
+}))];
+// The product name before 3.0 must not show in README captures either.
+export const forbidden = [userInfo().username, homedir(), homedir().replaceAll('\\', '/'), 'SkillHub', ...realSkills].filter(Boolean);
 
 // --- A generic demo profile -------------------------------------------------------------------------------------------
 export const skill = (name, description, body) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${body}\n`;
@@ -41,11 +50,11 @@ const demo = {
 };
 
 /**
- * Seeds a demo profile (plus extraFiles, home-relative paths to contents), starts the app on it under ghostrun and
+ * Seeds a demo profile (plus extraFiles, home-relative paths to contents), starts the app on it under ghostspawn and
  * connects to its page. Returns the CDP helpers; call close() in a finally block to end the app and delete the profile.
  */
 export async function startDemoApp(exe, { timeoutSeconds = 900, extraFiles = {} } = {}) {
-  const home = join(tmpdir(), 'skillhub-demo-' + process.pid);
+  const home = join(tmpdir(), 'skilldial-demo-' + process.pid);
   if (!resolve(home).startsWith(resolve(tmpdir()) + sep)) throw new Error('The demo profile must live in the temp folder.');
   for (const [relative, content] of Object.entries({ ...demo, ...extraFiles })) {
     const path = join(home, ...relative.split('/'));
@@ -53,7 +62,7 @@ export async function startDemoApp(exe, { timeoutSeconds = 900, extraFiles = {} 
     await writeFile(path, content);
   }
   const port = String(9400 + (process.pid % 400));
-  const app = spawn('ghostrun', ['-t', String(timeoutSeconds), '--', exe, '--home', home], {
+  const app = spawn(ghost, ['-t', String(timeoutSeconds), '--', exe, '--home', home], {
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port }, stdio: 'ignore'
   });
   let socket;
@@ -69,7 +78,7 @@ export async function startDemoApp(exe, { timeoutSeconds = 900, extraFiles = {} 
       try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1:')); } catch { /* starting */ }
       if (!page) await delay(1000);
     }
-    if (!page) throw new Error('The demo SkillHub window did not open.');
+    if (!page) throw new Error('The demo SkillDial window did not open.');
     socket = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise(done => socket.addEventListener('open', done, { once: true }));
   } catch (error) {
@@ -115,8 +124,8 @@ export async function startDemoApp(exe, { timeoutSeconds = 900, extraFiles = {} 
       ...[...document.querySelectorAll('[title]')].map(e => e.title)].join('\\n').toLowerCase()`);
     const leaks = forbidden.filter(word => visible.includes(word.toLowerCase()));
     if (leaks.length) {
-      if (process.env.SKILLHUB_SHOW_LEAKS === '1') console.error('Matched: ' + leaks.join(', '));
-      throw new Error(`Refusing to save ${name}: ${leaks.length} personal term(s) are visible (SKILLHUB_SHOW_LEAKS=1 lists them).`);
+      if (process.env.SKILLDIAL_SHOW_LEAKS === '1') console.error('Matched: ' + leaks.join(', '));
+      throw new Error(`Refusing to save ${name}: ${leaks.length} personal term(s) are visible (SKILLDIAL_SHOW_LEAKS=1 lists them).`);
     }
   };
   /** Leaves the inspect-only first launch and seeds a small realistic library (three niche skills Project-only). */

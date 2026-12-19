@@ -5,12 +5,12 @@ import { h, button, heading, panel, field, select, disclosure, confirmAction, er
 import { renderDiff } from '../diff.js';
 import { exportPack, exportPicker } from './skillPacks.js';
 
-const REAPPLY_HINT = 'Re-applies SkillHub’s MCP connection in this tool’s config file if an update overwrote it.';
-// Tools whose MCP settings SkillHub does not write, and how to add SkillHub by hand.
+const REAPPLY_HINT = 'Re-applies SkillDial’s MCP connection in this tool’s config file if an update overwrote it.';
+// Tools whose MCP settings SkillDial does not write, and how to add SkillDial by hand.
 const MANUAL_MCP = {
-  copilot: 'Copilot reads MCP servers from VS Code’s mcp.json or the Copilot CLI settings. Add a server with the command SkillHub.exe and the argument mcp-stdio.'
+  copilot: 'Copilot reads MCP servers from VS Code’s mcp.json or the Copilot CLI settings. Add a server with the command SkillDial.exe and the argument mcp-stdio.'
 };
-const PROVIDER_LABELS = { ...LABELS, canonical: 'SkillHub' };
+const PROVIDER_LABELS = { ...LABELS, canonical: 'SkillDial' };
 const PROVIDER_ICONS = { codex: 'codex', gemini: 'gemini', claude: 'claude', canonical: 'library', home: 'explore' };
 // Engine activity kinds, shown as plain-language badges in Recent Operations.
 const ACTIVITY = {
@@ -84,7 +84,7 @@ export function createSettings(root, app) {
     fill(content,
       active.length ? h('div', { class: 'connection-list' }, active.map(connectionCard))
         : h('div', { class: 'empty' }, h('h2', {}, 'No AI tools detected'),
-          h('p', { class: 'muted' }, 'Install Codex, Gemini CLI, Antigravity or Claude. SkillHub detects them automatically; Cursor and Copilot load the Claude and Codex folders.')),
+          h('p', { class: 'muted' }, 'Install Codex, Gemini CLI, Antigravity or Claude. SkillDial detects them automatically; Cursor and Copilot load the Claude and Codex folders.')),
       missing.length > 0 && h('details', { class: 'connections-other' },
         h('summary', {}, 'Other supported AI tools not installed on this device (' + missing.length + ')'),
         h('ul', {}, missing.map(group => h('li', { class: 'connection-other-row' },
@@ -92,7 +92,7 @@ export function createSettings(root, app) {
           h('div', {}, h('strong', {}, group.label),
             h('p', { class: 'muted' }, group.id in READERS && group.provider?.summary
               ? group.provider.summary
-              : 'Install ' + group.label + ' and SkillHub can connect it from here.')))))),
+              : 'Install ' + group.label + ' and SkillDial can connect it from here.')))))),
       githubAccess());
   }
 
@@ -140,7 +140,7 @@ export function createSettings(root, app) {
   }
 
   // Folder sync and MCP registration are separate: skills reach a tool through its skills folder,
-  // while the MCP connection lets that tool create and edit skills through SkillHub.
+  // while the MCP connection lets that tool create and edit skills through SkillDial.
   function connectionCard(group) {
     const [state, tone] = groupState(group);
     const registered = group.items.filter(item => item.client.is_registered).map(item => item.client.display_name);
@@ -155,10 +155,10 @@ export function createSettings(root, app) {
           : 'No skills synced yet',
         group.issues > 0 && h('span', { class: 'warning' }, ' · ' + group.issues + (group.issues === 1 ? ' needs' : ' need') + ' review')));
     const mcpLine = h('li', { class: 'capability', 'data-state': registered.length ? 'ok' : 'muted' }, icon('plug'),
-      h('span', {}, h('strong', {}, 'SkillHub tools (MCP)'), ' ',
+      h('span', {}, h('strong', {}, 'SkillDial tools (MCP)'), ' ',
         MANUAL_MCP[group.id] ? MANUAL_MCP[group.id]
         : registered.length ? 'Connected in ' + registered.join(' and ')
-          : 'Not connected. Connect below so ' + group.label.split(' ')[0] + ' can create and update skills through SkillHub.'));
+          : 'Not connected. Connect below so ' + group.label.split(' ')[0] + ' can create and update skills through SkillDial.'));
     return h('section', { class: 'connection-card', 'data-state': tone, 'aria-label': group.label },
       h('header', { class: 'connection-head' },
         h('span', { class: 'provider-mark', 'data-provider': group.id }, icon(group.id)),
@@ -171,7 +171,7 @@ export function createSettings(root, app) {
   }
 
   // Claude Desktop's Skills screen lists skills saved in the claude.ai account. The app downloads them into a cache folder
-  // and deletes anything else it finds there, so SkillHub cannot add skills to that screen from disk.
+  // and deletes anything else it finds there, so SkillDial cannot add skills to that screen from disk.
   function claudeSkillsNote() {
     const skills = app.snapshot.skills.filter(skill => skill.source_category === 'user' && !skill.is_catalog_only);
     const feedback = h('div', { role: 'status' });
@@ -188,7 +188,7 @@ export function createSettings(root, app) {
       h('div', { class: 'stack' },
         h('strong', {}, 'Where Claude reads your skills'),
         h('ul', {},
-          h('li', {}, h('strong', {}, 'Claude Code and the Code tab in Claude Desktop'), ' load ~/.claude/skills, which SkillHub keeps in sync.'),
+          h('li', {}, h('strong', {}, 'Claude Code and the Code tab in Claude Desktop'), ' load ~/.claude/skills, which SkillDial keeps in sync.'),
           h('li', {}, h('strong', {}, 'The Skills screen in Claude Desktop chat'), ' shows skills saved in your claude.ai account. Claude downloads those into its own cache and removes anything else from it, so they cannot be synced from disk. Upload a skill there once to use it in chat.')),
         h('div', { class: 'actions wrap' }, zips), feedback));
   }
@@ -200,8 +200,8 @@ export function createSettings(root, app) {
     const action = client.is_registered ? 'repair' : 'connect';
     const update = button([icon(client.is_registered ? 'wrench' : 'plug'), client.is_registered ? 'Re-apply connection' : 'Connect'],
       () => updateClient(client, action, update, feedback), client.is_registered ? 'small' : 'primary small',
-      { disabled: !available && !client.is_registered, title: client.is_registered ? REAPPLY_HINT : 'Add SkillHub to this tool’s MCP config file.',
-        'aria-label': (client.is_registered ? 'Re-apply SkillHub connection for ' : 'Connect ') + client.display_name });
+      { disabled: !available && !client.is_registered, title: client.is_registered ? REAPPLY_HINT : 'Add SkillDial to this tool’s MCP config file.',
+        'aria-label': (client.is_registered ? 'Re-apply SkillDial connection for ' : 'Connect ') + client.display_name });
     const folder = client.client_id === 'antigravity' && group.provider?.provider_root
       ? group.provider.provider_root + '/antigravity/skills'
       : client.client_id === 'antigravity-ide' && group.provider?.provider_root
@@ -220,7 +220,7 @@ export function createSettings(root, app) {
     });
     menu.addEventListener('focusout', event => { if (!menu.contains(event.relatedTarget)) menu.open = false; });
     const restart = client.restart_required && !client.error && h('div', { class: 'restart-hint' }, icon('restart'),
-      h('span', {}, 'Restart ' + client.display_name + ' so it loads SkillHub.'),
+      h('span', {}, 'Restart ' + client.display_name + ' so it loads SkillDial.'),
       button([icon('check'), 'Done'], event => busy(event.currentTarget, async () => {
         await api.client(client.client_id, 'acknowledge');
         await load();
@@ -230,12 +230,12 @@ export function createSettings(root, app) {
       button([icon('restart'), 'Restart Claude to apply'], async event => {
         const control = event.currentTarget;
         if (!await confirmAction('Restart Claude Desktop',
-          'SkillHub will close Claude Desktop, add its MCP connection while Claude is closed, check it, and start Claude again. Your chats are saved in your account. Continue?',
+          'SkillDial will close Claude Desktop, add its MCP connection while Claude is closed, check it, and start Claude again. Your chats are saved in your account. Continue?',
           'Restart Claude', false)) return;
         busy(control, async () => {
           const result = await api.restartClaude();
           if (result.error) throw new Error(result.error);
-          notify(result.registered ? 'SkillHub is connected to Claude Desktop' + (result.relaunched ? ' and Claude is starting again.' : '.') : 'Claude restarted, but the connection was not saved.',
+          notify(result.registered ? 'SkillDial is connected to Claude Desktop' + (result.relaunched ? ' and Claude is starting again.' : '.') : 'Claude restarted, but the connection was not saved.',
             { tone: result.registered ? 'success' : 'warning' });
           await load();
         }, error => feedback.replaceChildren(errorText(error.message)));
@@ -254,8 +254,8 @@ export function createSettings(root, app) {
   async function updateClient(client, action, control, feedback) {
     const label = { remove: 'Disconnect', repair: 'Re-apply connection', connect: 'Connect' }[action] ?? action;
     const text = action === 'remove'
-      ? 'Remove SkillHub from the ' + client.display_name + ' configuration? Your skills stay in place. The file is backed up first.'
-      : label + ' SkillHub in the ' + client.display_name + ' configuration? An existing file is backed up before a change.';
+      ? 'Remove SkillDial from the ' + client.display_name + ' configuration? Your skills stay in place. The file is backed up first.'
+      : label + ' SkillDial in the ' + client.display_name + ' configuration? An existing file is backed up before a change.';
     if (!(await confirmAction(label + ' ' + client.display_name, text, label, action === 'remove'))) return;
     busy(control, async () => {
       const result = await api.client(client.client_id, action);
@@ -271,7 +271,7 @@ export function createSettings(root, app) {
     const show = info => {
       const install = info.update_available && button([icon('download'), 'Update & Restart'], () => app.applyUpdate(info), 'primary');
       fill(status,
-        h('p', {}, 'You have SkillHub ', h('strong', {}, info.current_version), info.current_commit ? h('span', { class: 'muted' }, ' (' + info.current_commit.slice(0, 7) + ')') : null, '.'),
+        h('p', {}, 'You have SkillDial ', h('strong', {}, info.current_version), info.current_commit ? h('span', { class: 'muted' }, ' (' + info.current_commit.slice(0, 7) + ')') : null, '.'),
         h('p', { class: info.update_available ? '' : 'muted' }, info.summary),
         info.error && h('p', { class: 'warning' }, info.error),
         h('p', { class: 'field-help' }, info.source === 'source-checkout' ? 'This build came from a source checkout, so updates follow origin/main (git pull + install.ps1).'
@@ -318,8 +318,8 @@ export function createSettings(root, app) {
     content.replaceChildren(h('section', { class: 'settings-group' }, h('h2', {}, 'Appearance'),
       h('div', { class: 'settings-row spread' }, field('Theme', theme), feedback)),
       h('section', { class: 'settings-group' }, h('h2', {}, 'Startup and window behavior'),
-        toggle('Start SkillHub when I sign in', 'startup', data.auto_start),
-        toggle('Keep SkillHub running in the tray', 'tray', data.close_to_tray)),
+        toggle('Start SkillDial when I sign in', 'startup', data.auto_start),
+        toggle('Keep SkillDial running in the tray', 'tray', data.close_to_tray)),
       updatesSection(),
       h('section', { class: 'settings-group' }, h('h2', {}, 'Backup & skill packs'),
         h('p', { class: 'muted' }, 'A .skillpack.zip holds each SKILL.md, every companion file and a manifest. Import one from Explore › Import from URL / File.'),
@@ -328,7 +328,7 @@ export function createSettings(root, app) {
           button('Export selected skills…', () => exportPicker(app)),
           button('Import a skill pack…', () => app.navigate('explore').then(done => done && app.directImport?.())))),
       h('section', { class: 'settings-group' }, h('h2', {}, 'Welcome guide'),
-        h('div', { class: 'settings-row spread' }, h('p', { class: 'muted' }, 'See which AI tools SkillHub found, what is in your library, and how to use it from chat.'),
+        h('div', { class: 'settings-row spread' }, h('p', { class: 'muted' }, 'See which AI tools SkillDial found, what is in your library, and how to use it from chat.'),
           button('Run Welcome Guide', () => app.showOnboarding()))));
   }
 
@@ -370,7 +370,7 @@ export function createSettings(root, app) {
         h('div', { class: 'spread' },
           h('div', {}, h('p', { class: 'muted' }, watcher.running
             ? 'Watching ' + (watcher.roots ?? folders.length) + ' folders' : 'The folder watcher is starting or offline'),
-            h('small', { class: 'field-help' }, 'SkillHub notices edits in these folders and copies them to your other AI tools.')),
+            h('small', { class: 'field-help' }, 'SkillDial notices edits in these folders and copies them to your other AI tools.')),
           h('div', { class: 'verify-action' }, verify,
             h('small', { class: 'field-help' }, 'Checks all AI tool folders on disk, repairs missing copies, and checks for external edits.'))),
         folderList),
@@ -401,7 +401,7 @@ export function createSettings(root, app) {
       }, 'small');
       const undo = entry.can_undo && button('Undo last replacement', async event => {
         const control = event.currentTarget;
-        if (!await confirmAction('Undo replacement', 'Put this tool’s saved files back and stop SkillHub from overwriting this copy?', 'Undo replacement')) return;
+        if (!await confirmAction('Undo replacement', 'Put this tool’s saved files back and stop SkillDial from overwriting this copy?', 'Undo replacement')) return;
         busy(control, async () => {
           await api.undoConflict(entry.id, entry.revision);
           notify('Restored the tool’s saved files.');
@@ -416,7 +416,7 @@ export function createSettings(root, app) {
         modal('Backup of ' + entry.skill, h('div', { class: 'stack' },
           h('p', { class: 'muted' }, (preview.provider ? (PROVIDER_LABELS[preview.provider] ?? preview.provider) + ' copy' : 'Tool copy') + ' saved ' + when(entry.saved_at) + '.'),
           preview.current_markdown == null
-            ? h('div', { class: 'stack' }, h('p', { class: 'warning' }, 'The skill no longer exists in SkillHub. This is the full backup.'),
+            ? h('div', { class: 'stack' }, h('p', { class: 'warning' }, 'The skill no longer exists in SkillDial. This is the full backup.'),
               h('pre', { class: 'diff-plain' }, preview.backup_markdown))
             : renderDiff(preview.current_markdown, preview.backup_markdown, { labels: ['Current skill', 'Backup'] }),
           changed.length > 0 && disclosure('Bundle files that differ (' + changed.length + ')', h('div', { class: 'stack' },
@@ -428,7 +428,7 @@ export function createSettings(root, app) {
           h('div', { class: 'backup-title' }, h('strong', {}, entry.skill),
             entry.provider && h('span', { class: 'status-badge small muted' }, (PROVIDER_LABELS[entry.provider] ?? entry.provider) + ' copy'),
             h('small', { class: 'muted', title: entry.saved_at ? new Date(entry.saved_at).toLocaleString('en-US') : '' }, when(entry.saved_at))),
-          h('p', {}, entry.reason ?? 'This tool’s copy differed from SkillHub’s version, so it was saved before syncing.'),
+          h('p', {}, entry.reason ?? 'This tool’s copy differed from SkillDial’s version, so it was saved before syncing.'),
           h('p', { class: 'path muted' }, entry.destination + (entry.file_count > 1 ? ' · ' + entry.file_count + ' files' : ''))),
         h('div', { class: 'actions wrap' }, compare, restoreReplace, restoreNew, undo));
     }
@@ -462,7 +462,7 @@ export function createSettings(root, app) {
         if (backups.length) {
           const retained = h('details', { class: 'disclosure backups' },
             h('summary', {}, 'Conflict & Safety Backups (' + backups.length + ')'),
-            h('p', { class: 'field-help' }, 'When an AI tool’s copy of a skill differs from SkillHub’s, SkillHub saves that copy here before syncing, so nothing is lost.'),
+            h('p', { class: 'field-help' }, 'When an AI tool’s copy of a skill differs from SkillDial’s, SkillDial saves that copy here before syncing, so nothing is lost.'),
             h('div', { class: 'stack' }, backups.map(backupRow)));
           retained.open = showSnapshots;
           retained.addEventListener('toggle', () => { showSnapshots = retained.open; });

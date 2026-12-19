@@ -10,7 +10,7 @@ namespace SkillSync.Daemon.Core.Providers;
 /// </summary>
 public sealed record SkillRoot(string Path, IReadOnlyList<string>? WhenAnyExists = null, bool WriteTarget = true, string? FlatExtension = null);
 
-/// <summary>An MCP configuration file SkillHub can register itself in. A null path is resolved in code (Claude Desktop).</summary>
+/// <summary>An MCP configuration file SkillDial can register itself in. A null path is resolved in code (Claude Desktop).</summary>
 public sealed record McpClientDefinition(string Id, string DisplayName, string? HomeRelativePath, bool Toml = false);
 
 /// <summary>
@@ -38,7 +38,7 @@ public sealed record ProviderDefinition(
 }
 
 /// <summary>
-/// Every AI tool SkillHub knows, in one table: where its skills live globally and in a project, how it is detected and where
+/// Every AI tool SkillDial knows, in one table: where its skills live globally and in a project, how it is detected and where
 /// its MCP configuration is. Changing a tool's folder layout is a change to its row here.
 /// </summary>
 public static class ProviderRegistry
@@ -71,7 +71,7 @@ public static class ProviderRegistry
             ReadsSkillsOf: [], new GeminiTranspiler(),
             "Gemini CLI loads ~/.gemini/skills; Antigravity also gets a copy in its own folders."),
         // Codex reads ~/.agents/skills. ~/.codex/skills is its deprecated location and Codex does not de-duplicate the two,
-        // so SkillHub writes only ~/.agents/skills (its .system built-ins are still listed by BuiltInCatalogScanner).
+        // so SkillDial writes only ~/.agents/skills (its .system built-ins are still listed by BuiltInCatalogScanner).
         new("codex", ProviderType.Codex, "ChatGPT / OpenAI Codex",
             [new(".agents/skills")],
             ".agents/skills", "Codex, Antigravity & agents (.agents/skills)",
@@ -91,20 +91,20 @@ public static class ProviderRegistry
             [],
             ReadsSkillsOf: ["claude"], null,
             "Copilot in VS Code loads ~/.claude/skills, so it receives every skill synced to Claude. " +
-            "Copilot reads MCP servers from VS Code's mcp.json: add the command SkillHub.exe with the argument mcp-stdio.")
+            "Copilot reads MCP servers from VS Code's mcp.json: add the command SkillDial.exe with the argument mcp-stdio.")
     ];
 
-    /// <summary>Tools that received their own copies before SkillHub 2.0, with what to use instead.</summary>
+    /// <summary>Tools that received their own copies before SkillDial 2.0, with what to use instead.</summary>
     public static readonly IReadOnlyDictionary<string, string> RemovedProviders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["cursor"] = "Cursor loads ~/.claude/skills and ~/.agents/skills: use claude or codex.",
         ["copilot"] = "GitHub Copilot loads ~/.claude/skills: use claude.",
-        ["windsurf"] = "Windsurf was removed in SkillHub 2.0.",
-        ["cline"] = "Cline was removed in SkillHub 2.0.",
-        ["roocode"] = "Roo Code was removed in SkillHub 2.0."
+        ["windsurf"] = "Windsurf was removed in SkillDial 2.0.",
+        ["cline"] = "Cline was removed in SkillDial 2.0.",
+        ["roocode"] = "Roo Code was removed in SkillDial 2.0."
     };
 
-    /// <summary>Global folders SkillHub 1.x wrote for tools it no longer writes to; the 2.0 migration retires its copies there.</summary>
+    /// <summary>Global folders SkillDial 1.x wrote for tools it no longer writes to; the 2.0 migration retires its copies there.</summary>
     public static readonly IReadOnlyList<SkillRoot> RetiredRoots =
     [
         new(".codex/skills"), new(".cursor/rules", FlatExtension: ".mdc"), new(".copilot/skills"),

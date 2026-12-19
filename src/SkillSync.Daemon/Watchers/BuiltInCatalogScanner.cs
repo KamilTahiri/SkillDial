@@ -62,7 +62,7 @@ public sealed class BuiltInCatalogScanner(string userHomeRoot, string localAppDa
 
             var slug = ProviderDiscoveryService.NormalizeSlug(folderName);
             if (string.IsNullOrEmpty(slug) ||
-                string.Equals(slug, ProviderDiscoveryService.LegacyBootstrapSkillName, StringComparison.OrdinalIgnoreCase) ||
+                ProviderDiscoveryService.IsLegacyBootstrap(slug) ||
                 !seenPaths.Add(skillMdPath))
             {
                 return;

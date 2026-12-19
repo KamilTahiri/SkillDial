@@ -55,7 +55,7 @@ public sealed partial class SyncEngine
 
     private async Task MigrateLegacyStoreAsync()
     {
-        var marker = SkillPaths.Resolve(_discovery.SkillHubRoot, ".legacy-skill-store-migrated");
+        var marker = SkillPaths.Resolve(_discovery.SkillDialRoot, ".legacy-skill-store-migrated");
         if (File.Exists(marker))
         {
             return;
@@ -75,7 +75,7 @@ public sealed partial class SyncEngine
         }))
         {
             var name = Path.GetFileName(directory);
-            if (name.StartsWith('.') || name == ProviderDiscoveryService.LegacyBootstrapSkillName)
+            if (name.StartsWith('.') || ProviderDiscoveryService.IsLegacyBootstrap(name))
             {
                 continue;
             }
@@ -174,7 +174,7 @@ public sealed partial class SyncEngine
         if (slug == BootstrapSkillName)
         {
             model.SourceCategory = "system";
-            model.OriginProvider = "SkillHub System";
+            model.OriginProvider = "SkillDial System";
         }
         SkillStorage.ValidateModel(model);
         return model;
@@ -230,7 +230,7 @@ public sealed partial class SyncEngine
         var entry = GetEntry(slug);
         if (entry.Deleted)
         {
-            throw new SkillConflictException($"'{slug}' is in SkillHub trash. Restore it before using that name.");
+            throw new SkillConflictException($"'{slug}' is in SkillDial trash. Restore it before using that name.");
         }
 
         await CommitCanonicalAsync(slug, model, entry, reason).ConfigureAwait(false);
@@ -284,7 +284,7 @@ public sealed partial class SyncEngine
         }
 
         // Pre-update snapshot: the version being replaced is kept in History first, so a skill that predates History (or was
-        // edited outside SkillHub) never loses its baseline on its first edit.
+        // edited outside SkillDial) never loses its baseline on its first edit.
         if (observed.Markdown is not null && observed.Hash == pending.PreviousHash)
         {
             try

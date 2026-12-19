@@ -8,7 +8,7 @@ namespace SkillSync.Tests;
 /// <summary>The first edit of a skill that has no History entries keeps its previous version.</summary>
 public sealed class HistoryBaselineTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-history-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-history-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public async Task FirstEditOfASkillWithoutHistoryKeepsItsBaseline()
@@ -22,7 +22,7 @@ public sealed class HistoryBaselineTests : IDisposable
         }, "test");
 
         // A skill written before History existed has no snapshots at all.
-        var history = Path.Combine(discovery.SkillHubRoot, "history", "legacy");
+        var history = Path.Combine(discovery.SkillDialRoot, "history", "legacy");
         Directory.Delete(history, recursive: true);
         Assert.Empty(engine.ListRevisions("legacy"));
 

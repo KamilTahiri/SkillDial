@@ -11,7 +11,7 @@ namespace SkillSync.Tests;
 /// <summary>Project workspaces, .skillpack.zip round trips and the first-run onboarding flag.</summary>
 public sealed class WaveTwoTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-wave2-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-wave2-" + Guid.NewGuid().ToString("N"));
 
     private static CanonicalSkillModel Skill(string name, string body, Dictionary<string, string>? files = null)
     {
@@ -112,7 +112,7 @@ public sealed class WaveTwoTests : IDisposable
             Assert.NotNull(zip.GetEntry("skillpack.json"));
             Assert.NotNull(zip.GetEntry("skills/pack-demo/SKILL.md"));
             Assert.NotNull(zip.GetEntry("skills/pack-demo/scripts/run.sh"));
-            Assert.Contains("\"skillhub.skillpack\"", new StreamReader(zip.GetEntry("skillpack.json")!.Open()).ReadToEnd());
+            Assert.Contains("\"skilldial.skillpack\"", new StreamReader(zip.GetEntry("skillpack.json")!.Open()).ReadToEnd());
         }
         Assert.Equal("pack-demo.skillpack.zip", SkillPackService.SuggestFileName(["pack-demo"]));
 

@@ -17,7 +17,7 @@ public sealed partial class SyncEngine
     private TagUndo? _tagUndo;
     private string? _tagRegistryError;
 
-    private string TagFilePath => SkillPaths.Resolve(_discovery.SkillHubRoot, "tags.json");
+    private string TagFilePath => SkillPaths.Resolve(_discovery.SkillDialRoot, "tags.json");
 
     private void LoadTags()
     {
@@ -34,7 +34,7 @@ public sealed partial class SyncEngine
         }
         catch (Exception exception) when (exception is JsonException or ArgumentException or IOException or UnauthorizedAccessException)
         {
-            _tagRegistryError = "SkillHub could not read tags.json. Repair the file or restore a backup, then restart SkillHub.";
+            _tagRegistryError = "SkillDial could not read tags.json. Repair the file or restore a backup, then restart SkillDial.";
             PublishActivity(string.Empty, "tags", "error", _tagRegistryError);
         }
     }
@@ -44,7 +44,7 @@ public sealed partial class SyncEngine
         var custom = Volatile.Read(ref _customTags);
         var counts = _managed.Values.Where(skill => skill.SourceCategory != "system")
             .SelectMany(skill => skill.Tags.Select(ProviderDiscoveryService.NormalizeSlug)
-                .Where(tag => tag.Length > 0 && tag is not ("system" or "skillhub" or "meta-skill"))
+                .Where(tag => tag.Length > 0 && tag is not ("system" or "skilldial" or "skillhub" or "meta-skill"))
                 .Distinct(StringComparer.OrdinalIgnoreCase))
             .GroupBy(tag => tag, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);

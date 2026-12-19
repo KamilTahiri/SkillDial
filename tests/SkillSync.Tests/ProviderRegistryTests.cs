@@ -10,10 +10,10 @@ using Xunit;
 
 namespace SkillSync.Tests;
 
-/// <summary>SkillHub 2.0: one provider registry, retired provider names, and the ledger v2 → v3 migration.</summary>
+/// <summary>SkillDial 2.0: one provider registry, retired provider names, and the ledger v2 → v3 migration.</summary>
 public sealed class ProviderRegistryTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-registry-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-registry-" + Guid.NewGuid().ToString("N"));
 
     public ProviderRegistryTests()
     {
@@ -105,13 +105,13 @@ public sealed class ProviderRegistryTests : IDisposable
             agentsCopy = await File.ReadAllTextAsync(discovery.GetSkillPrimaryFilePath(ProviderType.Codex, "untouched"));
         }
 
-        // What SkillHub 1.x left behind: a ~/.codex/skills mirror and a Cursor rule, both owned by the ledger.
+        // What SkillDial 1.x left behind: a ~/.codex/skills mirror and a Cursor rule, both owned by the ledger.
         var codexCopy = Path.Combine(_root, ".codex", "skills", "untouched", "SKILL.md");
         var cursorRule = Path.Combine(_root, ".cursor", "rules", "edited.mdc");
         Directory.CreateDirectory(Path.GetDirectoryName(codexCopy)!);
         Directory.CreateDirectory(Path.GetDirectoryName(cursorRule)!);
         await File.WriteAllTextAsync(codexCopy, agentsCopy);
-        // A copy whose SKILL.md is untouched but which also holds a file SkillHub never wrote (Codex UI metadata).
+        // A copy whose SKILL.md is untouched but which also holds a file SkillDial never wrote (Codex UI metadata).
         var metadataCopy = Path.Combine(_root, ".codex", "skills", "with-metadata", "SKILL.md");
         var metadataText = await File.ReadAllTextAsync(discovery.GetSkillPrimaryFilePath(ProviderType.Codex, "with-metadata"));
         var metadataYaml = Path.Combine(_root, ".codex", "skills", "with-metadata", "agents", "openai.yaml");
@@ -173,7 +173,7 @@ public sealed class ProviderRegistryTests : IDisposable
         var registered = await workspaces.RegisterAsync(project, null);
         await workspaces.UpdateAsync(registered.Id, ["site-rules"], ["claude"], null);
 
-        // A record written by SkillHub 1.x: a Cursor target and two Cursor rules it owns, one edited since.
+        // A record written by SkillDial 1.x: a Cursor target and two Cursor rules it owns, one edited since.
         var untouched = Path.Combine(project, ".cursor", "rules", "site-rules.mdc");
         var edited = Path.Combine(project, ".github", "skills", "site-rules", "SKILL.md");
         Directory.CreateDirectory(Path.GetDirectoryName(untouched)!);

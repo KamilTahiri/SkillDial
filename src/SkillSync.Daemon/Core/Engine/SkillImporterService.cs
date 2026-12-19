@@ -110,9 +110,9 @@ public sealed partial class SkillImporterService
     {
         _engine = engine;
         _http = remote ?? SharedHttp;
-        GitHub = new GitHubCredentials(engine.Discovery.SkillHubRoot);
-        _indexer = new RepositoryIndexer(_http, Path.Combine(engine.Discovery.SkillHubRoot, "cache", "github")) { Credentials = GitHub };
-        _skillsSh = new SkillsShDirectory(_http, Path.Combine(engine.Discovery.SkillHubRoot, "cache", "skills-sh"));
+        GitHub = new GitHubCredentials(engine.Discovery.SkillDialRoot);
+        _indexer = new RepositoryIndexer(_http, Path.Combine(engine.Discovery.SkillDialRoot, "cache", "github")) { Credentials = GitHub };
+        _skillsSh = new SkillsShDirectory(_http, Path.Combine(engine.Discovery.SkillDialRoot, "cache", "skills-sh"));
     }
 
     public RepositoryIndexer Indexer => _indexer;
@@ -126,7 +126,7 @@ public sealed partial class SkillImporterService
         {
             Timeout = TimeSpan.FromSeconds(60)
         };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SkillHub", ProductVersionText()));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SkillDial", ProductVersionText()));
         return client;
     }
 

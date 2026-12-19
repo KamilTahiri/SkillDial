@@ -7,7 +7,7 @@ namespace SkillSync.Daemon.Core.Engine;
 
 public sealed record DestinationIssue(string Skill, string Title, string Provider, string Label, string Path,
     string State, string? Detail);
-public sealed record ReviewFile(string Path, string Change, string? SkillHub, string? Provider);
+public sealed record ReviewFile(string Path, string Change, string? SkillDial, string? Provider);
 public sealed record DestinationReview(DestinationIssue Issue, string Version, string Reason, IReadOnlyList<ReviewFile> Files,
     IReadOnlyList<string> Actions);
 

@@ -138,7 +138,7 @@ public static class SkillPaths
                 var attributes = File.GetAttributes(current);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                 {
-                    throw new IOException($"SkillHub cannot access reparse point '{current}'.");
+                    throw new IOException($"SkillDial cannot access reparse point '{current}'.");
                 }
                 // Only folders are remembered: a file can be replaced by a link at any time, a folder chain is re-checked
                 // by the next pass.

@@ -7,12 +7,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $setupPath = (Resolve-Path -LiteralPath $Setup).Path
-if ((Get-Item -LiteralPath $setupPath).VersionInfo.ProductName.Trim() -ne 'SkillHub Setup Smoke Test') {
+if ((Get-Item -LiteralPath $setupPath).VersionInfo.ProductName.Trim() -ne 'SkillDial Setup Smoke Test') {
     throw 'Build the test-identity installer with -TestPackage -OutputDirectory dist/setup-test.'
 }
 $SourceWeb = (Resolve-Path -LiteralPath $SourceWeb).Path
-$work = Join-Path ([IO.Path]::GetTempPath()) ('skillhub-setup-test-' + [guid]::NewGuid().ToString('N'))
-$install = Join-Path $work 'SkillHub'
+$work = Join-Path ([IO.Path]::GetTempPath()) ('skilldial-setup-test-' + [guid]::NewGuid().ToString('N'))
+$install = Join-Path $work 'SkillDial'
 $testHome = Join-Path $work 'home'
 [IO.Directory]::CreateDirectory($testHome) | Out-Null
 
@@ -45,11 +45,11 @@ $plantedRun = $null
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 # The test package's uninstall cleanup runs with --home of this variable. Inno expands it when setup INSTALLS (the
 # uninstall entry is recorded then), so it must be set before the first setup run.
-$env:SKILLHUB_SMOKE_HOME = $testHome
+$env:SKILLDIAL_SMOKE_HOME = $testHome
 try {
     Run-Setup $setupPath $flags
     Assert-Payload
-    $exe = Join-Path $install 'SkillHub.exe'
+    $exe = Join-Path $install 'SkillDial.exe'
     $marker = Join-Path $install 'user-data-marker.txt'
     Set-Content -LiteralPath $marker -Value 'Keep user files'
     $damaged = Join-Path $install 'wwwroot\index.html'
@@ -72,30 +72,30 @@ try {
     if ($response.StatusCode -ne 200 -or $response.Content -notmatch 'explore-screen') { throw 'The installed application did not serve the Workbench.' }
 
     # Registrations the uninstaller must clean up, in the test's own home: MCP entries that launch this copy, next to
-    # one that launches another SkillHub copy (which must stay) and unrelated servers and settings.
-    $elsewhere = 'C:\Elsewhere\SkillHub\SkillHub.exe'
+    # one that launches another SkillDial copy (which must stay) and unrelated servers and settings.
+    $elsewhere = 'C:\Elsewhere\SkillDial\SkillDial.exe'
     $claudeCode = Join-Path $testHome '.claude.json'
     $gemini = Join-Path $testHome '.gemini\settings.json'
     $codex = Join-Path $testHome '.codex\config.toml'
     foreach ($folder in @((Split-Path $gemini), (Split-Path $codex))) { [IO.Directory]::CreateDirectory($folder) | Out-Null }
-    @{ theme = 'dark'; mcpServers = @{ github = @{ command = 'gh' }; skillhub = @{ command = $exe; args = @('mcp-stdio') } } } |
+    @{ theme = 'dark'; mcpServers = @{ github = @{ command = 'gh' }; skilldial = @{ command = $exe; args = @('mcp-stdio') } } } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $claudeCode -Encoding utf8
-    @{ mcpServers = @{ skillhub = @{ command = $elsewhere; args = @('mcp-stdio') } } } |
+    @{ mcpServers = @{ skilldial = @{ command = $elsewhere; args = @('mcp-stdio') } } } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $gemini -Encoding utf8
     $tomlExe = $exe.Replace('\', '\\')
-    Set-Content -LiteralPath $codex -Encoding utf8 -Value "[mcp_servers.node_repl]`ncommand = `"node`"`n`n[mcp_servers.skillhub]`ncommand = `"$tomlExe`"`nargs = [`"mcp-stdio`"]`n"
+    Set-Content -LiteralPath $codex -Encoding utf8 -Value "[mcp_servers.node_repl]`ncommand = `"node`"`n`n[mcp_servers.skilldial]`ncommand = `"$tomlExe`"`nargs = [`"mcp-stdio`"]`n"
 
     # The sign-in entry lives in the real HKCU. Plant one for this copy only when the machine has none (CI); on a
-    # machine with its own SkillHub entry, prove instead that uninstalling this copy leaves that entry untouched.
-    $ownRun =(Get-ItemProperty -LiteralPath $runKey -Name 'SkillHub' -ErrorAction SilentlyContinue).SkillHub
+    # machine with its own SkillDial entry, prove instead that uninstalling this copy leaves that entry untouched.
+    $ownRun =(Get-ItemProperty -LiteralPath $runKey -Name 'SkillDial' -ErrorAction SilentlyContinue).SkillDial
     if (-not $ownRun) {
         # Some CI runner profiles have no Run key at all; a normal Windows profile always has it.
         if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey | Out-Null }
         $plantedRun = '"' + $exe + '" --background --port 45880'
-        New-ItemProperty -LiteralPath $runKey -Name 'SkillHub' -Value $plantedRun -PropertyType String -Force | Out-Null
+        New-ItemProperty -LiteralPath $runKey -Name 'SkillDial' -Value $plantedRun -PropertyType String -Force | Out-Null
     }
-    # Every other SkillHub process (for example the user's own app) must survive this uninstall.
-    $others = @(Get-Process -Name 'SkillHub' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $daemon.Id })
+    # Every other SkillDial process (for example the user's own app) must survive this uninstall.
+    $others = @(Get-Process -Name 'SkillDial' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $daemon.Id })
 
     # Uninstall while the app is still running: the cleanup step must stop it so its files can be deleted.
     $uninstall =Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' | Select-Object -First 1
@@ -106,33 +106,33 @@ try {
     if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the executable in place.' }
     if (-not (Test-Path -LiteralPath $marker)) { throw 'Uninstall removed an unowned file.' }
     foreach ($other in $others) {
-        if ((Get-Process -Id $other.Id -ErrorAction SilentlyContinue) -eq $null) { throw "Uninstall stopped another SkillHub process ($($other.Id))." }
+        if ((Get-Process -Id $other.Id -ErrorAction SilentlyContinue) -eq $null) { throw "Uninstall stopped another SkillDial process ($($other.Id))." }
     }
-    $run = (Get-ItemProperty -LiteralPath $runKey -Name 'SkillHub' -ErrorAction SilentlyContinue).SkillHub
+    $run = (Get-ItemProperty -LiteralPath $runKey -Name 'SkillDial' -ErrorAction SilentlyContinue).SkillDial
     if ($ownRun -and $run -ne $ownRun) { throw "Uninstall changed another copy's sign-in entry." }
     if (-not $ownRun -and $run) { throw 'Uninstall left the sign-in entry of this copy.' }
-    Write-Host $(if ($ownRun) { "Sign-in entry: this machine's own SkillHub entry was left untouched." }
+    Write-Host $(if ($ownRun) { "Sign-in entry: this machine's own SkillDial entry was left untouched." }
         else { "Sign-in entry: the entry planted for this copy was removed (clean machine)." })
     $claudeServers = (Get-Content -LiteralPath $claudeCode -Raw | ConvertFrom-Json).mcpServers
-    if ($claudeServers.skillhub) { throw 'Uninstall left the Claude Code MCP entry of this copy.' }
+    if ($claudeServers.skilldial) { throw 'Uninstall left the Claude Code MCP entry of this copy.' }
     if (-not $claudeServers.github) { throw 'Uninstall removed an unrelated Claude Code MCP server.' }
     $codexText = Get-Content -LiteralPath $codex -Raw
-    if ($codexText -match '\[mcp_servers\.skillhub\]') { throw 'Uninstall left the Codex MCP entry of this copy.' }
+    if ($codexText -match '\[mcp_servers\.skilldial\]') { throw 'Uninstall left the Codex MCP entry of this copy.' }
     if ($codexText -notmatch '\[mcp_servers\.node_repl\]') { throw 'Uninstall removed an unrelated Codex MCP server.' }
-    if ((Get-Content -LiteralPath $gemini -Raw | ConvertFrom-Json).mcpServers.skillhub.command -ne $elsewhere) {
-        throw "Uninstall removed the MCP entry of another SkillHub copy."
+    if ((Get-Content -LiteralPath $gemini -Raw | ConvertFrom-Json).mcpServers.skilldial.command -ne $elsewhere) {
+        throw "Uninstall removed the MCP entry of another SkillDial copy."
     }
     Write-Host 'Setup install, asset verification, repair, startup, running-app uninstall and registration cleanup passed.'
 }
 finally {
-    Remove-Item Env:SKILLHUB_SMOKE_HOME -ErrorAction SilentlyContinue
+    Remove-Item Env:SKILLDIAL_SMOKE_HOME -ErrorAction SilentlyContinue
     if ($daemon -and -not $daemon.HasExited) { Stop-Process -Id $daemon.Id; $daemon.WaitForExit() }
-    if ($plantedRun -and (Get-ItemProperty -LiteralPath $runKey -Name 'SkillHub' -ErrorAction SilentlyContinue).SkillHub -eq $plantedRun) {
-        Remove-ItemProperty -LiteralPath $runKey -Name 'SkillHub'
+    if ($plantedRun -and (Get-ItemProperty -LiteralPath $runKey -Name 'SkillDial' -ErrorAction SilentlyContinue).SkillDial -eq $plantedRun) {
+        Remove-ItemProperty -LiteralPath $runKey -Name 'SkillDial'
     }
     $resolved = [IO.Path]::GetFullPath($work)
     if ((Split-Path -Parent $resolved) -eq [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') -and
-        (Split-Path -Leaf $resolved) -match '^skillhub-setup-test-[a-f0-9]{32}$' -and (Test-Path -LiteralPath $resolved)) {
+        (Split-Path -Leaf $resolved) -match '^skilldial-setup-test-[a-f0-9]{32}$' -and (Test-Path -LiteralPath $resolved)) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }

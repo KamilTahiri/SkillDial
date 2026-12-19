@@ -43,7 +43,7 @@ public sealed class ClaudeDesktopController(InstallManager install, IClaudeDeskt
         var target = install.ConfigureClient("claude-desktop", "connect");
         var relaunched = wasRunning && processes.Launch();
         if (relaunched) install.ConfigureClient("claude-desktop", "acknowledge");
-        return new ClaudeRestartResult(wasRunning, relaunched, target.IsSkillHubRegistered, target.ConfigFilePath, target.Error);
+        return new ClaudeRestartResult(wasRunning, relaunched, target.IsSkillDialRegistered, target.ConfigFilePath, target.Error);
     }
 }
 

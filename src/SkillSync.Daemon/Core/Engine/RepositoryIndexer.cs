@@ -51,7 +51,7 @@ public sealed record RepositoryIndex(
 
 /// <summary>
 /// Downloads a repository once per commit (as a codeload tarball, which does not use the GitHub REST quota),
-/// classifies every Markdown document, and caches the result under <c>~/.skillhub/cache/github/{owner}/{repo}/{sha}/</c>.
+/// classifies every Markdown document, and caches the result under <c>~/.skilldial/cache/github/{owner}/{repo}/{sha}/</c>.
 /// Falls back to the Git Trees API plus raw.githubusercontent.com when the tarball is unavailable or too large.
 /// </summary>
 public sealed class RepositoryIndexer
@@ -470,7 +470,7 @@ public sealed class RepositoryIndexer
         return (files, excluded);
     }
 
-    /// <summary>True when the relative path can be stored as a supporting file in SkillHub's canonical bundle.</summary>
+    /// <summary>True when the relative path can be stored as a supporting file in SkillDial's canonical bundle.</summary>
     public static bool IsBundlePath(string relative)
     {
         try

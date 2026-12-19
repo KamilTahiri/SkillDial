@@ -57,7 +57,8 @@ public sealed partial class SyncEngine
             }
         }
         var installed = InstalledProviderNames();
-        var trash = _ledger.Skills.Where(pair => pair.Value.Deleted && pair.Value.Tombstone is not null)
+        // The pre-rename bootstrap skill is retired by SkillDial itself, not by the user: it is not offered for restore.
+        var trash = _ledger.Skills.Where(pair => pair.Value.Deleted && pair.Value.Tombstone is not null && !ProviderDiscoveryService.IsLegacyBootstrap(pair.Key))
             .Select(pair => ReadTrashSkill(pair.Key, pair.Value, installed)).OrderByDescending(item => item.DeletedAt).ToArray();
         var issues = _managed.Values.SelectMany(skill => GetEntry(skill.Name).Targets.Values
             .Where(target => installed.Contains(target.Provider) && target.State is "conflict" or "missing" or "error")
@@ -121,18 +122,18 @@ public sealed partial class SyncEngine
     {
         if (string.IsNullOrWhiteSpace(details))
         {
-            return "This tool's copy was different from SkillHub's version, so SkillHub saved it before syncing.";
+            return "This tool's copy was different from SkillDial's version, so SkillDial saved it before syncing.";
         }
         const string unreadable = "The provider edit could not be applied.";
         return details switch
         {
-            var d when d.StartsWith("Multiple provider files", StringComparison.Ordinal) => "Two files in this tool use the same skill name. SkillHub kept this one aside.",
-            var d when d.StartsWith(unreadable, StringComparison.Ordinal) => ("An edit made in this tool could not be read, so SkillHub saved it instead of losing it. " + d[unreadable.Length..].Trim()).Trim(),
-            var d when d.StartsWith("Provider and canonical changes", StringComparison.Ordinal) => "The skill was edited in SkillHub and in this tool at the same time. This is the tool's version.",
-            var d when d.StartsWith("The destination already contains an unowned skill", StringComparison.Ordinal) => "This tool already had its own skill with this name. SkillHub saved it before syncing.",
-            var d when d.StartsWith("The destination has edits or unowned files", StringComparison.Ordinal) => "This tool's copy had edits or extra files that SkillHub did not write. They were saved first.",
+            var d when d.StartsWith("Multiple provider files", StringComparison.Ordinal) => "Two files in this tool use the same skill name. SkillDial kept this one aside.",
+            var d when d.StartsWith(unreadable, StringComparison.Ordinal) => ("An edit made in this tool could not be read, so SkillDial saved it instead of losing it. " + d[unreadable.Length..].Trim()).Trim(),
+            var d when d.StartsWith("Provider and canonical changes", StringComparison.Ordinal) => "The skill was edited in SkillDial and in this tool at the same time. This is the tool's version.",
+            var d when d.StartsWith("The destination already contains an unowned skill", StringComparison.Ordinal) => "This tool already had its own skill with this name. SkillDial saved it before syncing.",
+            var d when d.StartsWith("The destination has edits or unowned files", StringComparison.Ordinal) => "This tool's copy had edits or extra files that SkillDial did not write. They were saved first.",
             var d when d.StartsWith("A projection was interrupted", StringComparison.Ordinal) => "A sync was interrupted (for example by a shutdown) and the copy changed afterwards.",
-            var d when d.StartsWith("An edited provider file was kept during withdrawal", StringComparison.Ordinal) => "Sync was turned off for this tool, but its copy had edits. SkillHub kept them here.",
+            var d when d.StartsWith("An edited provider file was kept during withdrawal", StringComparison.Ordinal) => "Sync was turned off for this tool, but its copy had edits. SkillDial kept them here.",
             var d when d.StartsWith("Saved before resolving", StringComparison.Ordinal) => "Saved automatically before you resolved a review, so that choice can be undone.",
             var d when d.StartsWith("A snapshot restore was interrupted", StringComparison.Ordinal) => "A restore was interrupted and the copy changed afterwards.",
             _ => details

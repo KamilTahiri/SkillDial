@@ -76,7 +76,7 @@ public sealed partial class SyncEngine
             return true;
         }, ct);
 
-    /// <summary>Reconciles every skill. While SkillHub only inspects, it re-reads the tool folders instead and writes nothing.</summary>
+    /// <summary>Reconciles every skill. While SkillDial only inspects, it re-reads the tool folders instead and writes nothing.</summary>
     public Task<SyncReconciliationReport> SynchronizeAllAsync(CancellationToken ct = default) => _inspectOnly
         ? InspectInsteadAsync(ct)
         : RunAsync(async () =>
@@ -402,7 +402,7 @@ public sealed partial class SyncEngine
         if (target.State == "conflict" && target.ConflictHash == SnapshotHash(observed)) return;
         if (observed.Markdown is null && target.LastWrittenRawHash.Length != 0 && target.State != "withdrawn" && !allowMissingRepair)
         {
-            await SetStateAsync(target, "missing", "The provider copy was removed outside SkillHub.").ConfigureAwait(false);
+            await SetStateAsync(target, "missing", "The provider copy was removed outside SkillDial.").ConfigureAwait(false);
             return;
         }
 

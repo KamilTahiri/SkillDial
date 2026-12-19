@@ -1,9 +1,9 @@
-// Reads the REAL SkillHub window's DOM through WebView2's remote debugging port.
-// Run it through tests/live/run-hidden.mjs, which starts the installed SkillHub on a hidden desktop (ghostrun) with a temp
-// --home and a debugging port and passes the port in SKILLHUB_DEBUG_PORT. Never point it at the user's own SkillHub window.
+// Reads the REAL SkillDial window's DOM through WebView2's remote debugging port.
+// Run it through tests/live/run-hidden.mjs, which starts the installed SkillDial on a hidden desktop (ghostspawn) with a temp
+// --home and a debugging port and passes the port in SKILLDIAL_DEBUG_PORT. Never point it at the user's own SkillDial window.
 //
 //   node tests/live/verify-live-dom.mjs
-const port = process.env.SKILLHUB_DEBUG_PORT ?? '9333';
+const port = process.env.SKILLDIAL_DEBUG_PORT ?? '9333';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let targets = [];
 // Up to 60 s: the port answers before the app has navigated to its own page, so wait until that page is listed.
@@ -12,7 +12,7 @@ for (let attempt = 0; attempt < 60 && !targets.some(t => t.type === 'page' && t.
   try { targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); } catch { /* not ready */ }
 }
 const page = targets.find(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
-if (!page) { console.error('No SkillHub page found on the debugging port.'); process.exit(2); }
+if (!page) { console.error('No SkillDial page found on the debugging port.'); process.exit(2); }
 console.log('Connected to', page.url);
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }));
@@ -79,7 +79,7 @@ try {
   console.log('Rendered rules/async-parallel.md: ' + ruleText.replace(/\s+/g, ' ').slice(0, 160) + '…');
   check(ruleText.length > 200, 'rules/async-parallel.md content renders in the preview');
 
-  // Adopted skills: the tool a skill came from shows as present (original copy), never as missing next to SkillHub's copies.
+  // Adopted skills: the tool a skill came from shows as present (original copy), never as missing next to SkillDial's copies.
   await evaluate('document.querySelector("[data-route=library]").click()');
   await until('document.querySelector(".library-row-status")', 'library rows');
   const adopted = await evaluate(`(() => {

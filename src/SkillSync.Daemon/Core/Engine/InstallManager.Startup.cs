@@ -52,7 +52,7 @@ public sealed partial class InstallManager
 
     /// <summary>
     /// Removes the Windows sign-in entry only when it launches <paramref name="executable"/>, so uninstalling one copy
-    /// (or a smoke-test copy) never removes the entry of another SkillHub install. The path check makes this safe with a
+    /// (or a smoke-test copy) never removes the entry of another SkillDial install. The path check makes this safe with a
     /// custom home too, which the unscoped overload skips.
     /// </summary>
     public (bool Success, string Details) UnregisterOsAutoStart(string executable)
@@ -62,7 +62,7 @@ public sealed partial class InstallManager
         {
             using var key = Registry.CurrentUser.OpenSubKey(WindowsRunRegistryPath, writable: true);
             var removed = new List<string>();
-            foreach (var name in new[] { WindowsRunValueName, LegacyWindowsRunValueName })
+            foreach (var name in LegacyWindowsRunValueNames.Prepend(WindowsRunValueName))
             {
                 if (key?.GetValue(name) is string command && LaunchesExecutable(command, executable))
                 {
@@ -75,6 +75,27 @@ public sealed partial class InstallManager
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             return (false, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 3.0 rename: when the sign-in list still starts SkillHub (or SkillSync), SkillDial takes over the entry, so the
+    /// choice to start at sign-in carries over and the old entry is removed. Returns whether an entry was moved.
+    /// </summary>
+    public bool MigrateLegacyAutoStart(string? executable = null)
+    {
+        if (_hasCustomHome || !OperatingSystem.IsWindows()) return false;
+        try
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(WindowsRunRegistryPath))
+            {
+                if (key is null || !LegacyWindowsRunValueNames.Any(name => key.GetValue(name) is string)) return false;
+            }
+            return RegisterOsAutoStart(executable).Success;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
         }
     }
 
@@ -93,20 +114,21 @@ public sealed partial class InstallManager
             var shortcutPaths = new List<string>();
             if (!string.IsNullOrEmpty(desktopDir) && Directory.Exists(desktopDir))
             {
-                shortcutPaths.Add(Path.Combine(desktopDir, "SkillHub.lnk"));
+                shortcutPaths.Add(Path.Combine(desktopDir, "SkillDial.lnk"));
             }
 
             if (!string.IsNullOrEmpty(startMenuDir) && Directory.Exists(startMenuDir))
             {
-                shortcutPaths.Add(Path.Combine(startMenuDir, "SkillHub.lnk"));
+                shortcutPaths.Add(Path.Combine(startMenuDir, "SkillDial.lnk"));
             }
 
-            // Remove any old "SkillSync.lnk" shortcuts
+            // Remove shortcuts of earlier product names (SkillSync, SkillHub).
             foreach (var dir in new[] { desktopDir, startMenuDir })
             {
-                if (!string.IsNullOrEmpty(dir))
+                if (string.IsNullOrEmpty(dir)) continue;
+                foreach (var oldName in new[] { "SkillSync.lnk", "SkillHub.lnk" })
                 {
-                    var oldLnk = Path.Combine(dir, "SkillSync.lnk");
+                    var oldLnk = Path.Combine(dir, oldName);
                     if (File.Exists(oldLnk))
                     {
                         try { File.Delete(oldLnk); } catch { }
@@ -115,12 +137,12 @@ public sealed partial class InstallManager
             }
 
             var workDir = Path.GetDirectoryName(targetExecutablePath) ?? "";
-            foreach (var staleIcon in new[] { "skillhub.ico", "skillhub-v2.ico" })
+            foreach (var staleIcon in new[] { "skillhub.ico", "skillhub-v2.ico", "skillhub-v3.ico" })
             {
                 try { File.Delete(Path.Combine(workDir, staleIcon)); } catch { }
             }
 
-            var iconPath = Path.Combine(workDir, "skillhub-v3.ico" /* SkillHubBrand.IconFileName (Desktop is not part of SkillHub.Core) */);
+            var iconPath = Path.Combine(workDir, "skilldial.ico" /* SkillDialBrand.IconFileName (Desktop is not part of SkillDial.Core) */);
             var iconLocation = File.Exists(iconPath) ? $"{iconPath},0" : $"{targetExecutablePath},0";
 
             foreach (var lnkPath in shortcutPaths)
@@ -154,11 +176,43 @@ public sealed partial class InstallManager
     }
 
     /// <summary>
-    /// Points existing SkillHub.lnk shortcuts in <paramref name="directories"/> that launch <paramref name="executablePath"/>
-    /// at the icon file shipped next to it. Shortcuts made by older builds (or by <c>SkillHub.exe install</c>) keep the path
+    /// Points existing SkillDial.lnk shortcuts in <paramref name="directories"/> that launch <paramref name="executablePath"/>
+    /// at the icon file shipped next to it. Shortcuts made by older builds (or by <c>SkillDial.exe install</c>) keep the path
     /// of an icon the installer has since removed, which Windows would show as a blank icon. Nothing is created or deleted.
     /// Returns how many shortcuts were updated.
     /// </summary>
+    /// <summary>
+    /// 3.0 rename: removes <c>SkillHub.lnk</c> shortcuts from the desktop and the Start menu folder (made by
+    /// <c>SkillHub.exe install</c>; Setup's own Start menu entry is removed by the old uninstaller). A desktop shortcut is
+    /// replaced by <c>SkillDial.lnk</c>, so the icon the user placed there keeps working. Returns how many were replaced.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static int ReplacePreRenameShortcuts(string executablePath, string desktopDirectory, string programsDirectory)
+    {
+        var replaced = 0;
+        foreach (var directory in new[] { desktopDirectory, programsDirectory })
+        {
+            if (string.IsNullOrEmpty(directory)) continue;
+            var old = Path.Combine(directory, "SkillHub.lnk");
+            if (!File.Exists(old)) continue;
+            try
+            {
+                File.Delete(old);
+                replaced++;
+                var current = Path.Combine(directory, "SkillDial.lnk");
+                if (directory == desktopDirectory && !File.Exists(current))
+                {
+                    var workDir = Path.GetDirectoryName(executablePath) ?? "";
+                    var icon = Path.Combine(workDir, "skilldial.ico");
+                    CreateShortcutViaWScript(current, executablePath, workDir, File.Exists(icon) ? $"{icon},0" : $"{executablePath},0");
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+        if (replaced > 0) FlushWindowsIconCache();
+        return replaced;
+    }
+
     [SupportedOSPlatform("windows")]
     public static int RepointShortcutIcons(string executablePath, IEnumerable<string> directories)
     {
@@ -166,14 +220,14 @@ public sealed partial class InstallManager
         try
         {
             var workDir = Path.GetDirectoryName(executablePath) ?? "";
-            var iconPath = Path.Combine(workDir, "skillhub-v3.ico" /* SkillHubBrand.IconFileName (Desktop is not part of SkillHub.Core) */);
+            var iconPath = Path.Combine(workDir, "skilldial.ico" /* SkillDialBrand.IconFileName (Desktop is not part of SkillDial.Core) */);
             var iconLocation = File.Exists(iconPath) ? $"{iconPath},0" : $"{executablePath},0";
             var shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType is null) return 0;
             dynamic shell = Activator.CreateInstance(shellType)!;
             foreach (var directory in directories)
             {
-                var lnkPath = string.IsNullOrEmpty(directory) ? "" : Path.Combine(directory, "SkillHub.lnk");
+                var lnkPath = string.IsNullOrEmpty(directory) ? "" : Path.Combine(directory, "SkillDial.lnk");
                 if (!File.Exists(lnkPath)) continue;
                 try
                 {
@@ -210,7 +264,7 @@ public sealed partial class InstallManager
             foreach (var dir in new[] { desktopDir, startMenuDir })
             {
                 if (string.IsNullOrEmpty(dir)) continue;
-                foreach (var name in new[] { "SkillHub.lnk", "SkillSync.lnk" })
+                foreach (var name in new[] { "SkillDial.lnk", "SkillSync.lnk" })
                 {
                     var p = Path.Combine(dir, name);
                     if (File.Exists(p))
@@ -235,7 +289,7 @@ public sealed partial class InstallManager
             dynamic shortcut = shell.CreateShortcut(shortcutPath);
             shortcut.TargetPath = targetPath;
             shortcut.WorkingDirectory = workingDirectory;
-            shortcut.Description = "SkillHub — AI Agent Skills Manager";
+            shortcut.Description = "SkillDial — AI Agent Skills Manager";
             shortcut.IconLocation = iconLocation;
             shortcut.Save();
         }
@@ -275,7 +329,7 @@ public sealed partial class InstallManager
             if (processPath.EndsWith("dotnet", StringComparison.OrdinalIgnoreCase) ||
                 processPath.EndsWith("dotnet.exe", StringComparison.OrdinalIgnoreCase))
             {
-                var entryAssembly = Path.Combine(AppContext.BaseDirectory, "SkillHub.dll");
+                var entryAssembly = Path.Combine(AppContext.BaseDirectory, "SkillDial.dll");
                 if (File.Exists(entryAssembly))
                 {
                     args = $"\"{entryAssembly}\" daemon {modeFlag}--port {port}";
@@ -311,14 +365,21 @@ public sealed partial class InstallManager
     }
 
     /// <param name="onlyInDirectory">Stop only processes started from this folder (one install), and wait until they
-    /// have exited so their files can be deleted. Null stops every SkillHub process.</param>
-    public static int StopRunningDaemonProcesses(string? onlyInDirectory = null)
+    /// have exited so their files can be deleted. Null stops every SkillDial process.</param>
+    public static int StopRunningDaemonProcesses(string? onlyInDirectory = null) =>
+        StopProcesses(onlyInDirectory, ["SkillDial", "SkillHub", "skillsync"]);
+
+    /// <summary>Stops a running SkillHub (the product before the 3.0 rename) so its library can be copied safely.
+    /// SkillDial processes are left alone.</summary>
+    public static int StopPreRenameProcesses() => StopProcesses(null, ["SkillHub", "skillsync"]);
+
+    private static int StopProcesses(string? onlyInDirectory, string[] names)
     {
         var currentPid = Environment.ProcessId;
         var stoppedCount = 0;
         var folder = onlyInDirectory is null ? null : Path.GetFullPath(onlyInDirectory).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
 
-        foreach (var procName in new[] { "SkillHub", "skillsync" })
+        foreach (var procName in names)
         {
             try
             {
@@ -376,14 +437,14 @@ public sealed partial class InstallManager
                   <string>{port}</string>
               """;
 
-        var logDir = Path.Combine(_userHomeRoot, ".skillhub", "logs");
+        var logDir = Path.Combine(_userHomeRoot, ".skilldial", "logs");
         return $"""
             <?xml version="1.0" encoding="UTF-8"?>
             <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
             <plist version="1.0">
             <dict>
               <key>Label</key>
-              <string>com.skillhub.daemon</string>
+              <string>com.skilldial.daemon</string>
               <key>ProgramArguments</key>
               <array>
             {programArgsXml}
@@ -409,7 +470,7 @@ public sealed partial class InstallManager
 
         return $"""
             [Unit]
-            Description=SkillHub AI Skill Manager and Local MCP Server
+            Description=SkillDial AI Skill Manager and Local MCP Server
             After=network.target
 
             [Service]
@@ -430,7 +491,7 @@ public sealed partial class InstallManager
         {
             var commandLine = BuildDaemonLaunchCommandLine(exePath, port);
             using var key = Registry.CurrentUser.CreateSubKey(WindowsRunRegistryPath, writable: true);
-            key.DeleteValue(LegacyWindowsRunValueName, throwOnMissingValue: false);
+            foreach (var legacy in LegacyWindowsRunValueNames) key.DeleteValue(legacy, throwOnMissingValue: false);
             key.SetValue(WindowsRunValueName, commandLine, RegistryValueKind.String);
             return (true, "Windows Registry (HKCU\\...\\Run)", commandLine);
         }
@@ -447,7 +508,7 @@ public sealed partial class InstallManager
         {
             using var key = Registry.CurrentUser.OpenSubKey(WindowsRunRegistryPath, writable: true);
             key?.DeleteValue(WindowsRunValueName, throwOnMissingValue: false);
-            key?.DeleteValue(LegacyWindowsRunValueName, throwOnMissingValue: false);
+            foreach (var legacy in LegacyWindowsRunValueNames) key?.DeleteValue(legacy, throwOnMissingValue: false);
             return (true, $"Removed '{WindowsRunValueName}' from HKCU\\{WindowsRunRegistryPath}.");
         }
         catch (Exception ex)
@@ -461,7 +522,7 @@ public sealed partial class InstallManager
         try
         {
             var launchAgentsDir = Path.Combine(_userHomeRoot, "Library", "LaunchAgents");
-            var logDir = Path.Combine(_userHomeRoot, ".skillhub", "logs");
+            var logDir = Path.Combine(_userHomeRoot, ".skilldial", "logs");
             Directory.CreateDirectory(launchAgentsDir);
             Directory.CreateDirectory(logDir);
 

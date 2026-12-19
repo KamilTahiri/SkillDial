@@ -6,7 +6,7 @@ namespace SkillSync.Daemon.Api;
 
 public sealed class LocalHttpAccess
 {
-    public const string DesktopHeader = "X-SkillHub-Session";
+    public const string DesktopHeader = "X-SkillDial-Session";
     private readonly string? _mcpToken;
     public string DesktopToken { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 

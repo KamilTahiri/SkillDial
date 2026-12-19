@@ -3,13 +3,13 @@ import { icon } from '../icons.js';
 import { renderDiff } from '../diff.js';
 import { h, button, modal, errorText, busy, notify, copy, confirmAction, disclosure, fill } from '../ui.js';
 
-/** The text pasted into any chat to make an assistant follow a skill, matching SkillHub's MCP prompt. */
+/** The text pasted into any chat to make an assistant follow a skill, matching SkillDial's MCP prompt. */
 export function skillPrompt(skill) {
   const parts = [`Follow the skill “${skill.title || skill.name}” for this request.`];
   if (skill.when_to_use?.trim()) parts.push('When to use: ' + skill.when_to_use.trim());
   parts.push((skill.instructions_markdown ?? '').trim());
   const files = Object.keys(skill.supporting_files ?? {});
-  if (files.length) parts.push('Bundled files (in ~/.skillhub/skills/' + skill.name + '/):\n' + files.map(path => '- ' + path).join('\n'));
+  if (files.length) parts.push('Bundled files (in ~/.skilldial/skills/' + skill.name + '/):\n' + files.map(path => '- ' + path).join('\n'));
   return parts.join('\n\n') + '\n';
 }
 

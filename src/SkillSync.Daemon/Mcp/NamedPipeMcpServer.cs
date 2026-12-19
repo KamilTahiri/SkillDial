@@ -9,15 +9,15 @@ namespace SkillSync.Daemon.Mcp;
 
 public sealed class NamedPipeMcpServer : BackgroundService
 {
-    internal const string ShowWindowCommand = "{\"jsonrpc\":\"2.0\",\"method\":\"skillhub/window/show\"}";
+    internal const string ShowWindowCommand = "{\"jsonrpc\":\"2.0\",\"method\":\"skilldial/window/show\"}";
     private const int MaxMessageBytes = 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private readonly SkillHubWindowController _window;
+    private readonly SkillDialWindowController _window;
     private readonly LocalDaemonIdentity _identity;
     private readonly McpJsonRpcHandler _rpcHandler;
     private readonly ILogger<NamedPipeMcpServer> _logger;
 
-    public NamedPipeMcpServer(McpJsonRpcHandler rpcHandler, ILogger<NamedPipeMcpServer> logger, SkillHubWindowController window,
+    public NamedPipeMcpServer(McpJsonRpcHandler rpcHandler, ILogger<NamedPipeMcpServer> logger, SkillDialWindowController window,
         SkillSync.Daemon.Watchers.ProviderDiscoveryService discovery)
     {
         _rpcHandler = rpcHandler;

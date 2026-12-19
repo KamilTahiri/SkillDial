@@ -1,4 +1,4 @@
-/* SkillHub layout
+/* SkillDial layout
  * App shell, screens and page structure.
  * Each selector appears once per media context. Design tokens live in base.css. */
 html { --app-bar-height: 60px; }
@@ -17,7 +17,7 @@ body { min-height: 100vh; }
   white-space: nowrap;
 }
 .brand-label { white-space: nowrap; }
-/* The brand mark is the same SVG as the window, tray and installer icon (generated from SkillHubBrand.cs). */
+/* The brand mark is the same SVG as the window, tray and installer icon (generated from SkillDialBrand.cs). */
 .brand-logo {
   width: 24px;
   height: 24px;

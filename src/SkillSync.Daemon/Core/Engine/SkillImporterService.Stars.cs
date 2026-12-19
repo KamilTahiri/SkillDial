@@ -17,7 +17,7 @@ public sealed partial class SkillImporterService
 
     private sealed record StarsEntry(int? Stars, string? ETag, DateTimeOffset FetchedAt);
 
-    private string StarsCachePath => Path.Combine(_engine.Discovery.SkillHubRoot, "cache", "github", "stars.json");
+    private string StarsCachePath => Path.Combine(_engine.Discovery.SkillDialRoot, "cache", "github", "stars.json");
 
     private void LoadStars()
     {

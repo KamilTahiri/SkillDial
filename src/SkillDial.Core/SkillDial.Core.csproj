@@ -10,7 +10,7 @@
              LinkBase="Core" />
     <Compile Include="..\SkillSync.Daemon\Watchers\ProviderDiscoveryService.cs" Link="ProviderDiscoveryService.cs" />
     <Compile Include="..\SkillSync.Daemon\Watchers\BuiltInCatalogScanner.cs" Link="BuiltInCatalogScanner.cs" />
-    <InternalsVisibleTo Include="SkillHub" />
+    <InternalsVisibleTo Include="SkillDial" />
     <InternalsVisibleTo Include="SkillSync.Tests" />
     <PackageReference Include="YamlDotNet" Version="16.1.3" />
   </ItemGroup>

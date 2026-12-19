@@ -17,7 +17,7 @@ public sealed class WaveOneTests : IDisposable
 {
     private const string CommitA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string CommitB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-wave1-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-wave1-" + Guid.NewGuid().ToString("N"));
 
     private static CanonicalSkillModel Skill(string name, string description, string body, Dictionary<string, string>? files = null)
     {
@@ -133,17 +133,17 @@ public sealed class WaveOneTests : IDisposable
         var prompts = await Call("prompts/list");
         var prompt = Assert.Single(prompts["prompts"]!.AsArray(), item => item!["name"]!.GetValue<string>() == "pdf-forms");
         Assert.Equal("Pdf Forms", prompt!["title"]!.GetValue<string>(), ignoreCase: true);
-        var message = await Call("prompts/get", new { name = "skillhub:pdf-forms", arguments = new { task = "Fill invoice.pdf" } });
+        var message = await Call("prompts/get", new { name = "skilldial:pdf-forms", arguments = new { task = "Fill invoice.pdf" } });
         var text = message["messages"]![0]!["content"]!["text"]!.GetValue<string>();
         Assert.Contains("Open the form and fill it.", text);
-        Assert.Contains("skillhub://skills/pdf-forms/files/references/fields.md", text);
+        Assert.Contains("skilldial://skills/pdf-forms/files/references/fields.md", text);
         Assert.Contains("Task: Fill invoice.pdf", text);
 
         var resources = await Call("resources/list");
-        Assert.Contains(resources["resources"]!.AsArray(), item => item!["uri"]!.GetValue<string>() == "skillhub://skills/pdf-forms");
-        var skillText = (await Call("resources/read", new { uri = "skillhub://skills/pdf-forms" }))["contents"]![0]!["text"]!.GetValue<string>();
+        Assert.Contains(resources["resources"]!.AsArray(), item => item!["uri"]!.GetValue<string>() == "skilldial://skills/pdf-forms");
+        var skillText = (await Call("resources/read", new { uri = "skilldial://skills/pdf-forms" }))["contents"]![0]!["text"]!.GetValue<string>();
         Assert.Contains("Open the form and fill it.", skillText);
-        var fileText = (await Call("resources/read", new { uri = "skillhub://skills/pdf-forms/files/references/fields.md" }))["contents"]![0]!["text"]!.GetValue<string>();
+        var fileText = (await Call("resources/read", new { uri = "skilldial://skills/pdf-forms/files/references/fields.md" }))["contents"]![0]!["text"]!.GetValue<string>();
         Assert.Equal("Field list.", fileText);
         Assert.Equal(2, (await Call("resources/templates/list"))["resourceTemplates"]!.AsArray().Count);
 
@@ -157,7 +157,7 @@ public sealed class WaveOneTests : IDisposable
     [Fact]
     public async Task RetiredToolFoldersReceiveNothing()
     {
-        // SkillHub 2.0 writes Claude, Gemini and ~/.agents/skills only; Cursor and Copilot read those folders.
+        // SkillDial 2.0 writes Claude, Gemini and ~/.agents/skills only; Cursor and Copilot read those folders.
         foreach (var folder in new[] { ".copilot", ".cursor", Path.Combine(".codeium", "windsurf"), Path.Combine("Documents", "Cline"), ".roo", ".codex" })
             Directory.CreateDirectory(Path.Combine(_root, folder));
         var discovery = new ProviderDiscoveryService(_root);

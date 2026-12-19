@@ -62,7 +62,7 @@ public sealed class DesktopPreferencesStore(ProviderDiscoveryService discovery)
 
     public void SetBounds(DesktopBounds bounds) => Update(current => current with { Bounds = bounds });
 
-    private string GetPath() => SkillPaths.Resolve(discovery.SkillHubRoot, "desktop.json");
+    private string GetPath() => SkillPaths.Resolve(discovery.SkillDialRoot, "desktop.json");
 
     private DesktopPreferences Update(Func<DesktopPreferences, DesktopPreferences> update)
     {

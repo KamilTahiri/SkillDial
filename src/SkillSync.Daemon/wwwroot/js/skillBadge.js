@@ -2,7 +2,7 @@ import { api } from './api.js';
 import { skillKey } from './state.js';
 import { h, button, modal, busy, notify, errorText } from './ui.js';
 
-// Skill badge icons: simple 24px outline glyphs drawn for SkillHub. They use currentColor, so they follow the theme
+// Skill badge icons: simple 24px outline glyphs drawn for SkillDial. They use currentColor, so they follow the theme
 // and the badge tint exactly like the two-letter monogram they replace.
 const NS = 'http://www.w3.org/2000/svg';
 const p = d => ['path', { d }];
@@ -105,7 +105,7 @@ export async function resizeImage(file) {
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
 }
 
-/** Icon picker: built-in icons, an uploaded image, or back to initials. Saved only in ~/.skillhub/appearance. */
+/** Icon picker: built-in icons, an uploaded image, or back to initials. Saved only in ~/.skilldial/appearance. */
 export function showIconPicker(app, skill) {
   const key = skillKey(skill);
   const current = appearanceFor(skill, app.snapshot.appearance);
@@ -159,7 +159,7 @@ export function showIconPicker(app, skill) {
     h('section', { class: 'stack icon-picker-section' }, h('h3', {}, 'Built-in icons'), filter, grid, noMatch),
     h('section', { class: 'stack icon-picker-section' }, h('h3', {}, 'Your own image'),
       h('div', { class: 'actions' }, upload, file,
-        h('small', { class: 'muted' }, 'Stored only in SkillHub (~/.skillhub/appearance). AI tool folders never change.'))),
+        h('small', { class: 'muted' }, 'Stored only in SkillDial (~/.skilldial/appearance). AI tool folders never change.'))),
     feedback], [reset, button('Cancel', () => dialog.close()), save]);
   dialog.classList.add('icon-picker');
   return dialog;

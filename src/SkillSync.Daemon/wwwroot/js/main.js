@@ -13,6 +13,9 @@ import { createWorkspaces } from './components/workspaces.js';
 import { showOnboarding } from './components/onboarding.js';
 import { enableSync, promptEnableSync, showInspection } from './components/inspect.js';
 
+// Before any component reads its stored preferences (function declarations are hoisted).
+migrateStorageKeys();
+
 const views = Object.fromEntries(['library', 'reader', 'editor', 'explore', 'projects', 'settings']
   .map(name => [name, document.getElementById(name + '-screen')]));
 const nav = document.getElementById('primary-nav');
@@ -79,7 +82,7 @@ function setMode(next) {
   inspectBanner.replaceChildren(h('div', { class: 'update-strip-inner' },
     h('span', { class: 'update-strip-icon', 'aria-hidden': 'true' }, icon('info')),
     h('p', { class: 'update-strip-text' }, h('strong', {}, 'Inspect-only'),
-      h('span', { class: 'muted' }, ' · SkillHub shows the skills already on this PC and has not written to any AI tool folder.')),
+      h('span', { class: 'muted' }, ' · SkillDial shows the skills already on this PC and has not written to any AI tool folder.')),
     h('div', { class: 'update-strip-actions' },
       button('What will sync do?', () => app.showInspection(), 'quiet small', { 'data-inspect-action': 'review' }), enable)));
 }
@@ -88,12 +91,12 @@ function afterEnable() {
   api.preferences().then(data => { if (data.onboarding_completed === false) showOnboarding(app); }).catch(() => {});
 }
 modeBadge.addEventListener('click', () => app.showInspection());
-window.addEventListener('skillhub:read-only', () => promptEnableSync(app));
+window.addEventListener('skilldial:read-only', () => promptEnableSync(app));
 
 // Self-update: checked a few seconds after start and every six hours. A slim strip under the header names the new
 // version; "Later" hides it until a newer one appears (Settings › Updates and the command palette still offer it).
 let updateInfo;
-const DISMISSED_UPDATE = 'skillhub_dismissed_update';
+const DISMISSED_UPDATE = 'skilldial_dismissed_update';
 const updateVersion = info => info?.latest_version ? 'v' + info.latest_version : (info?.latest_commit ?? '').slice(0, 7);
 function dismissedUpdate() { try { return localStorage.getItem(DISMISSED_UPDATE); } catch { return null; } }
 function showUpdate(info) {
@@ -102,7 +105,7 @@ function showUpdate(info) {
   updateBanner.hidden = !updateInfo || dismissedUpdate() === version;
   if (updateBanner.hidden) { updateBanner.replaceChildren(); return; }
   const apply = button([icon('download'), 'Update & Restart'], () => applyUpdate(), 'primary small',
-    { 'data-update-action': 'apply', title: 'Install ' + version + ' and reopen SkillHub' });
+    { 'data-update-action': 'apply', title: 'Install ' + version + ' and reopen SkillDial' });
   const later = button([icon('close')], () => {
     try { localStorage.setItem(DISMISSED_UPDATE, version); } catch { /* Storage blocked: hide for this session only. */ }
     updateBanner.hidden = true;
@@ -119,11 +122,11 @@ const strips = new ResizeObserver(() => document.documentElement.style.setProper
   updateBanner.offsetHeight + inspectBanner.offsetHeight + 'px'));
 strips.observe(updateBanner);
 strips.observe(inspectBanner);
-async function checkSkillHubUpdate(refresh) {
+async function checkSkillDialUpdate(refresh) {
   try { showUpdate(await api.updateStatus(refresh)); } catch { /* Offline: try again later. */ }
 }
 async function applyUpdate(info = updateInfo) {
-  if (!await confirmAction('Update SkillHub', (info?.summary ?? 'A newer SkillHub is available.') + ' SkillHub closes, installs the update and opens again.', 'Update & Restart', false)) return;
+  if (!await confirmAction('Update SkillDial', (info?.summary ?? 'A newer SkillDial is available.') + ' SkillDial closes, installs the update and opens again.', 'Update & Restart', false)) return;
   const apply = updateBanner.querySelector('[data-update-action=apply]');
   if (apply) apply.disabled = true;
   try {
@@ -133,8 +136,8 @@ async function applyUpdate(info = updateInfo) {
     notify(error.message, { tone: 'error' });
   } finally { if (apply) apply.disabled = false; }
 }
-setTimeout(() => checkSkillHubUpdate(true), 5000);
-setInterval(() => checkSkillHubUpdate(true), 6 * 60 * 60_000);
+setTimeout(() => checkSkillDialUpdate(true), 5000);
+setInterval(() => checkSkillDialUpdate(true), 6 * 60 * 60_000);
 const library = createLibrary(views.library, app);
 const reader = createReader(views.reader, app);
 const editor = createEditor(views.editor, app);
@@ -285,7 +288,7 @@ function renderProviderButton() {
   const label = loaded ? count + (count === 1 ? ' AI Provider Connected' : ' AI Providers Connected') : 'Checking providers';
   const tooltip = label + (count ? ': ' + providers.map(id => providerNames[id]).join(', ') : '') +
     (issues ? ' · ' + issues + (issues === 1 ? ' skill needs' : ' skills need') + ' attention' : '') +
-    (online ? '' : ' · Reconnecting to SkillHub');
+    (online ? '' : ' · Reconnecting to SkillDial');
   providerButton.disabled = !loaded;
   providerButton.classList.toggle('offline', !online);
   providerButton.classList.toggle('no-providers', !count);
@@ -301,7 +304,7 @@ function renderProviderButton() {
 }
 function connection(connected) {
   online = connected;
-  status.textContent = connected ? 'Connected to local SkillHub' : 'Reconnecting to SkillHub';
+  status.textContent = connected ? 'Connected to local SkillDial' : 'Reconnecting to SkillDial';
   renderProviderButton();
 }
 
@@ -327,7 +330,7 @@ providerButton.addEventListener('click', () => {
         (provider?.summary ?? 'Reads the Claude and Codex skill folders.'))));
   }
   const dialog = modal('AI providers', [
-    !online && h('p', { class: 'warning' }, 'Reconnecting to SkillHub. Showing last detected providers.'),
+    !online && h('p', { class: 'warning' }, 'Reconnecting to SkillDial. Showing last detected providers.'),
     h('ul', { class: 'provider-overview-list' }, rows)
   ], button('Connection settings', () => {
     dialog.addEventListener('close', app.showConnections, { once: true });
@@ -373,7 +376,7 @@ document.getElementById('brand-home').addEventListener('click', () => navigate('
 function paletteCommands() {
   const dark = document.documentElement.dataset.theme === 'dark';
   return [
-    updateInfo && { group: 'Actions', label: 'Update SkillHub to ' + updateVersion(updateInfo), hint: 'Install the new version and restart', icon: 'download', run: () => applyUpdate() },
+    updateInfo && { group: 'Actions', label: 'Update SkillDial to ' + updateVersion(updateInfo), hint: 'Install the new version and restart', icon: 'download', run: () => applyUpdate() },
     { group: 'Actions', label: 'New skill', icon: 'plus', run: () => app.newSkill() },
     { group: 'Actions', label: 'Import from URL / File', hint: 'GitHub link, owner/repo, SKILL.md or .skillpack.zip', icon: 'download', run: () => navigate('explore').then(done => done && explore.directImport()) },
     { group: 'Actions', label: 'Search the library', icon: 'search', shortcut: '/', run: () => navigate('library', { focusSearch: true }) },
@@ -429,9 +432,26 @@ window.addEventListener('beforeunload', event => {
   if (route === 'editor' && editor.isDirty) event.preventDefault();
 });
 
+// 3.0: SkillHub was renamed to SkillDial. The desktop profile (drafts, list preferences) is copied over by the app;
+// move its "skillhub…" keys to the matching "skilldial…" names once, keeping any value already stored under the new name.
+function migrateStorageKeys() {
+  try {
+    const legacy = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key?.startsWith('skillhub')) legacy.push(key);
+    }
+    for (const key of legacy) {
+      const renamed = 'skilldial' + key.slice('skillhub'.length);
+      if (localStorage.getItem(renamed) === null) localStorage.setItem(renamed, localStorage.getItem(key));
+      localStorage.removeItem(key);
+    }
+  } catch { /* Storage blocked: preferences start fresh. */ }
+}
+
 async function migrateTags() {
   let previous;
-  try { previous = JSON.parse(localStorage.getItem('skillhub_custom_tags') ?? '[]'); } catch { return; }
+  try { previous = JSON.parse(localStorage.getItem('skilldial_custom_tags') ?? '[]'); } catch { return; }
   if (!Array.isArray(previous) || !previous.length) return;
   const valid = [];
   for (const tag of previous) {
@@ -439,7 +459,7 @@ async function migrateTags() {
   }
   try {
     for (const tag of new Set(valid)) await api.createTag(tag);
-    localStorage.removeItem('skillhub_custom_tags');
+    localStorage.removeItem('skilldial_custom_tags');
   } catch { /* Leave the old copy available for retry on next startup. */ }
 }
 let themeWrites = 0;
@@ -468,7 +488,7 @@ themeButton.addEventListener('click', async () => {
 applyTheme('system');
 api.preferences().then(data => {
   if (!themeWrites) applyTheme(confirmedTheme = data.theme);
-  // First launch: Inspect-only shows what SkillHub found first; the welcome sheet follows once sync is enabled.
+  // First launch: Inspect-only shows what SkillDial found first; the welcome sheet follows once sync is enabled.
   api.syncMode().then(state => {
     setMode(state.mode);
     if (state.mode === 'inspect') firstSnapshot.then(() => app.showInspection());

@@ -11,8 +11,8 @@ namespace SkillSync.Tests;
 /// <summary>1.6.0: metadata-only tag tools, project lifecycle over MCP, multi-project sharing, umbrella folders and the new rules.</summary>
 public sealed class TagsAndProjectLifecycleTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-tags-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-lifecycle-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-tags-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-lifecycle-" + Guid.NewGuid().ToString("N"));
 
     public TagsAndProjectLifecycleTests()
     {
@@ -125,9 +125,9 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         Assert.Contains("art-tools", engine.GetSkill("chat-handoff")!.Tags);
         Assert.True(engine.GetSkill("infra-core")!.Revision > revision);
         // History keeps the previous version for every changed skill.
-        Assert.NotEmpty(Directory.EnumerateFiles(Path.Combine(_root, ".skillhub", "history", "infra-core")));
+        Assert.NotEmpty(Directory.EnumerateFiles(Path.Combine(_root, ".skilldial", "history", "infra-core")));
         // Provider copies follow.
-        Assert.Contains("art-tools", File.ReadAllText(Path.Combine(_root, ".skillhub", "skills", "infra-core", "SKILL.md")));
+        Assert.Contains("art-tools", File.ReadAllText(Path.Combine(_root, ".skilldial", "skills", "infra-core", "SKILL.md")));
 
         var again = await Call(rpc, "manage_tags", new { action = "add", skills = new[] { "infra-core" }, tags = new[] { "art-tools" } });
         Assert.Equal("unchanged", again["status"]!.GetValue<string>());
@@ -257,14 +257,14 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         Assert.Contains("infra-core", Strings(inside["global_skills"]));
         Assert.DoesNotContain("storefront-ui", Strings(inside["global_skills"]));
 
-        // The umbrella itself: its own projected files are reported as SkillHub-managed; a hand-made skill is flagged.
+        // The umbrella itself: its own projected files are reported as SkillDial-managed; a hand-made skill is flagged.
         Directory.CreateDirectory(Path.Combine(umbrella, ".claude", "skills", "hand-made"));
         File.WriteAllText(Path.Combine(umbrella, ".claude", "skills", "hand-made", "SKILL.md"), "---\nname: hand-made\n---\nMine.");
         var top = await Call(rpc, "inspect_projects", new { path = umbrella });
         Assert.False(top["projects"]![0]!["inherited"]!.GetValue<bool>());
         var onDisk = top["on_disk"]!.AsArray();
-        Assert.Contains(onDisk, item => item!["slug"]!.GetValue<string>() == "storefront-ui" && item["managed_by_skill_hub"]!.GetValue<bool>());
-        Assert.Contains(onDisk, item => item!["slug"]!.GetValue<string>() == "hand-made" && !item["managed_by_skill_hub"]!.GetValue<bool>());
+        Assert.Contains(onDisk, item => item!["slug"]!.GetValue<string>() == "storefront-ui" && item["managed_by_skill_dial"]!.GetValue<bool>());
+        Assert.Contains(onDisk, item => item!["slug"]!.GetValue<string>() == "hand-made" && !item["managed_by_skill_dial"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -309,14 +309,14 @@ public sealed class TagsAndProjectLifecycleTests : IDisposable
         Assert.Contains("`.git` boundary", bootstrap.InstructionsMarkdown);
         Assert.Contains("ask about those specific skills", bootstrap.InstructionsMarkdown);
         Assert.Contains("`list_tags`", bootstrap.InstructionsMarkdown);
-        Assert.Contains("mcp__skillhub__inspect_projects", bootstrap.Targets.Claude.AllowedTools);
-        Assert.Contains("mcp__skillhub__manage_tags", bootstrap.Targets.Claude.AllowedTools);
+        Assert.Contains("mcp__skilldial__inspect_projects", bootstrap.Targets.Claude.AllowedTools);
+        Assert.Contains("mcp__skilldial__manage_tags", bootstrap.Targets.Claude.AllowedTools);
 
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         var (rpc, init) = await Initialized(engine);
         var instructions = init["result"]!["instructions"]!.GetValue<string>();
         // The server instructions stay short and point at the bootstrap skill, which holds the rules.
-        Assert.Contains("00-skillhub-bootstrap", instructions);
+        Assert.Contains("00-skilldial-bootstrap", instructions);
 
         var tools = JsonNode.Parse((await rpc.ProcessMessageAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}"""))!)!["result"]!["tools"]!.AsArray()
             .Select(tool => tool!["name"]!.GetValue<string>()).ToArray();

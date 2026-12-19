@@ -17,7 +17,7 @@ namespace SkillSync.Tests;
 
 public sealed class LocalContractTests : IAsyncLifetime
 {
-    private readonly string _home = Path.Combine(Path.GetTempPath(), $"skillhub-http-{Guid.NewGuid():N}");
+    private readonly string _home = Path.Combine(Path.GetTempPath(), $"skilldial-http-{Guid.NewGuid():N}");
     private const string McpToken = "test-only-http-mcp-token-with-32-characters";
     private readonly LocalHttpAccess _access = new(McpToken);
     private ProviderDiscoveryService _discovery = null!;
@@ -44,7 +44,7 @@ public sealed class LocalContractTests : IAsyncLifetime
         builder.Services.AddSingleton<IDesktopStartup>(_startup);
         builder.Services.AddSingleton(importer);
         builder.Services.AddSingleton<DesktopPreferencesStore>();
-        builder.Services.AddSingleton<SkillHubWindowController>();
+        builder.Services.AddSingleton<SkillDialWindowController>();
         builder.Services.AddSingleton<MultiRootFileWatcher>();
         builder.Services.AddSingleton<WorkspaceService>();
         builder.Services.AddSingleton<SkillPackService>();

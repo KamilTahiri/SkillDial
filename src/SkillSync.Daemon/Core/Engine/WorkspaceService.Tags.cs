@@ -51,7 +51,7 @@ public sealed partial class WorkspaceService
         return keys;
     }
 
-    /// <summary>Managed skills that can be delivered through a tag: never catalog entries or SkillHub's own system skills.</summary>
+    /// <summary>Managed skills that can be delivered through a tag: never catalog entries or SkillDial's own system skills.</summary>
     private IEnumerable<CanonicalSkillModel> TaggedLibrary() =>
         _engine.ListSkills().Where(skill => !skill.IsCatalogOnly && skill.SourceCategory != "system" && skill.Tags.Count > 0)
             .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase);

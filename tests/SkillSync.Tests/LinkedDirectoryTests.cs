@@ -12,8 +12,8 @@ namespace SkillSync.Tests;
 public sealed class LinkedDirectoryTests : IDisposable
 {
     private static readonly TimeSpan NoDeadlock = TimeSpan.FromSeconds(30);
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-linked-" + Guid.NewGuid().ToString("N"));
-    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skillhub-linked-projects-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-linked-" + Guid.NewGuid().ToString("N"));
+    private readonly string _projects = Path.Combine(Path.GetTempPath(), "skilldial-linked-projects-" + Guid.NewGuid().ToString("N"));
 
     public LinkedDirectoryTests()
     {
@@ -50,7 +50,7 @@ public sealed class LinkedDirectoryTests : IDisposable
 
     private static string Copy(string folder, string skill) => Path.Combine(folder, ".claude", "skills", skill, "SKILL.md");
 
-    private string RecordFile(string id) => Path.Combine(_root, ".skillhub", "workspaces", id + ".json");
+    private string RecordFile(string id) => Path.Combine(_root, ".skilldial", "workspaces", id + ".json");
 
     /// <summary>A project "Clientwork" on one folder with a hand-picked skill and a followed tag.</summary>
     private static async Task<WorkspaceStatus> PrimaryAsync(WorkspaceService workspaces, string path)

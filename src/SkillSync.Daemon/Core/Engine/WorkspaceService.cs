@@ -20,7 +20,7 @@ public static class WorkspaceTargets
     public static string Label(string target) => ProviderRegistry.Find(target)?.ProjectLabel ?? target;
 
     /// <summary>
-    /// Keeps the targets SkillHub still writes. A record that named only retired tools (Cursor, Copilot, ...) falls back to
+    /// Keeps the targets SkillDial still writes. A record that named only retired tools (Cursor, Copilot, ...) falls back to
     /// the defaults: Cursor and Copilot read those folders, so the project keeps reaching them.
     /// </summary>
     public static List<string> Normalize(IEnumerable<string>? targets)
@@ -30,7 +30,7 @@ public static class WorkspaceTargets
         return kept.Count == 0 && requested.Count > 0 ? [.. Defaults] : kept;
     }
 
-    /// <summary>Project folders SkillHub 1.x wrote for tools it no longer writes to (Cursor, Copilot, Windsurf, Cline, Roo Code).</summary>
+    /// <summary>Project folders SkillDial 1.x wrote for tools it no longer writes to (Cursor, Copilot, Windsurf, Cline, Roo Code).</summary>
     public static readonly IReadOnlyList<string> RetiredFolders = [".cursor/rules/", ".github/skills/", ".windsurf/skills/", ".clinerules/", ".roo/rules/"];
 
     /// <summary>True for an owned project-relative path (umbrella keys start with the child folder) inside a retired folder.</summary>
@@ -48,7 +48,7 @@ public sealed class WorkspaceRecord
     [JsonPropertyName("path")] public string Path { get; set; } = string.Empty;
     [JsonPropertyName("skills")] public List<string> Skills { get; set; } = [];
     [JsonPropertyName("targets")] public List<string> Targets { get; set; } = [.. WorkspaceTargets.Defaults];
-    /// <summary>Files SkillHub wrote, by project-relative path, with the normalized hash it wrote.</summary>
+    /// <summary>Files SkillDial wrote, by project-relative path, with the normalized hash it wrote.</summary>
     [JsonPropertyName("owned")] public Dictionary<string, string> Owned { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
     /// Keep the generated skill folders out of Git by listing them in <c>.git/info/exclude</c> (never committed).
@@ -69,7 +69,7 @@ public sealed class WorkspaceRecord
     [JsonPropertyName("exclude")] public List<string> Exclude { get; set; } = [];
     /// <summary>NTFS/ReFS identity of the folder (2.1), so a move or rename on the same volume is followed automatically.</summary>
     [JsonPropertyName("folder_id")] public FolderIdentity? FolderId { get; set; }
-    /// <summary>The path before SkillHub last followed or relocated the folder, shown once as a notice.</summary>
+    /// <summary>The path before SkillDial last followed or relocated the folder, shown once as a notice.</summary>
     [JsonPropertyName("moved_from")] public string? MovedFrom { get; set; }
     [JsonPropertyName("moved_at")] public DateTimeOffset? MovedAt { get; set; }
     /// <summary>
@@ -131,10 +131,10 @@ public sealed record SharedProject(
 
 /// <summary>
 /// Projects chosen library skills into a project's own AI folders (<c>.claude/skills</c>, <c>.agents/skills</c>,
-/// <c>.gemini/skills</c>). Projection is one way: SkillHub stays the
+/// <c>.gemini/skills</c>). Projection is one way: SkillDial stays the
 /// source of truth. Like the provider ledger, a workspace only overwrites or deletes files whose content still matches
-/// what SkillHub wrote, so files a person created or edited in the project are never lost. Records live as JSON files
-/// in <c>~/.skillhub/workspaces/</c>.
+/// what SkillDial wrote, so files a person created or edited in the project are never lost. Records live as JSON files
+/// in <c>~/.skilldial/workspaces/</c>.
 /// </summary>
 public sealed partial class WorkspaceService : IDisposable
 {
@@ -158,7 +158,7 @@ public sealed partial class WorkspaceService : IDisposable
     private readonly Dictionary<string, UmbrellaWatch> _umbrellaWatchers = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    /// <summary>How long a new umbrella subfolder settles (a clone or an Explorer rename) before SkillHub writes into it.</summary>
+    /// <summary>How long a new umbrella subfolder settles (a clone or an Explorer rename) before SkillDial writes into it.</summary>
     public TimeSpan UmbrellaSettleDelay { get; set; } = TimeSpan.FromMilliseconds(1500);
 
     private sealed record UmbrellaWatch(string Path, FileSystemWatcher Watcher, Timer Timer);
@@ -242,7 +242,7 @@ public sealed partial class WorkspaceService : IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException or ObjectDisposedException) { }
     }
 
-    public string Root => System.IO.Path.Combine(_discovery.SkillHubRoot, "workspaces");
+    public string Root => System.IO.Path.Combine(_discovery.SkillDialRoot, "workspaces");
 
     /// <summary>How long skill changes coalesce before the project folders are rewritten in the background.</summary>
     public TimeSpan ChangeDebounce { get; set; } = TimeSpan.FromMilliseconds(600);
@@ -355,7 +355,7 @@ public sealed partial class WorkspaceService : IDisposable
         return synced;
     }
 
-    /// <summary>Project names per chosen skill key (library name or catalog id), for "Project-only · billing-api, SkillHub" labels.</summary>
+    /// <summary>Project names per chosen skill key (library name or catalog id), for "Project-only · billing-api, SkillDial" labels.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> ProjectNamesBySkill() =>
         ReadAll().SelectMany(record => EffectiveSkills(record).Select(skill => (Skill: skill, record.Name)))
             .GroupBy(item => item.Skill, StringComparer.OrdinalIgnoreCase)
@@ -504,7 +504,7 @@ public sealed partial class WorkspaceService : IDisposable
 
     /// <summary>Rewrites a project; in an umbrella the subfolder that contains <paramref name="focus"/> goes first.</summary>
     /// <summary>
-    /// SkillHub 2.0: re-syncs once every project that still owns files in a retired tool folder, so copies nobody edited
+    /// SkillDial 2.0: re-syncs once every project that still owns files in a retired tool folder, so copies nobody edited
     /// are removed and edited ones are reported (the normal withdrawal rules). Called at startup; a no-op afterwards.
     /// </summary>
     public async Task<int> RetireRemovedTargetsAsync(CancellationToken ct = default)
@@ -521,7 +521,7 @@ public sealed partial class WorkspaceService : IDisposable
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 // Shown with the project (inspect_projects, Projects screen) instead of failing silently in the background.
-                _issues[id] = [new("retired tool folders", "SkillHub could not remove copies for tools it no longer supports: " + error.Message)];
+                _issues[id] = [new("retired tool folders", "SkillDial could not remove copies for tools it no longer supports: " + error.Message)];
             }
         }
         return count;
@@ -552,7 +552,7 @@ public sealed partial class WorkspaceService : IDisposable
                 if (onDisk is not null && onDisk != record.Owned[relative])
                 {
                     record.Owned.Remove(relative);
-                    issues.Add(new(relative, "SkillHub no longer writes this tool's folder, but the copy was edited in the project, so SkillHub left it in place."));
+                    issues.Add(new(relative, "SkillDial no longer writes this tool's folder, but the copy was edited in the project, so SkillDial left it in place."));
                     continue;
                 }
                 try
@@ -576,6 +576,40 @@ public sealed partial class WorkspaceService : IDisposable
         finally { _gate.Release(); }
     }
 
+    /// <summary>
+    /// SkillDial 3.0: rewrites every project's <c>.git/info/exclude</c> blocks once, so blocks written with the SkillHub
+    /// markers are replaced in place by SkillDial blocks with the same entries (no stale block stays behind). Project
+    /// files are not touched. A marker file in the library makes it a no-op afterwards.
+    /// </summary>
+    public async Task<int> RenameExcludeBlocksAsync(CancellationToken ct = default)
+    {
+        if (_engine.IsInspectOnly) return 0;
+        var marker = Path.Combine(_discovery.SkillDialRoot, ".exclude-markers-renamed");
+        if (File.Exists(marker)) return 0;
+        var count = 0;
+        var failed = false;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var record in ReadAll())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!Directory.Exists(record.Path)) continue;
+                var issues = new List<WorkspaceIssue>();
+                WriteExcludeBlocks(record, ExcludeFolders(record, OwnedChildren(record)), issues);
+                if (issues.Count > 0) { failed = true; _issues[record.Id] = [.. _issues.GetValueOrDefault(record.Id) ?? [], .. issues]; }
+                count++;
+            }
+        }
+        finally { _gate.Release(); }
+        if (!failed)
+        {
+            Directory.CreateDirectory(_discovery.SkillDialRoot);
+            await AtomicFileWriter.WriteTextAtomicallyAsync(marker, "Exclude blocks use the SkillDial markers.\n").ConfigureAwait(false);
+        }
+        return count;
+    }
+
     public async Task<WorkspaceStatus> SyncAsync(string id, string? focus, CancellationToken ct = default)
     {
         _engine.EnsureWritable();
@@ -592,7 +626,7 @@ public sealed partial class WorkspaceService : IDisposable
 
     /// <summary>
     /// Forgets one directory (<paramref name="wholeProject"/> false) or every directory of its project. With
-    /// <paramref name="removeFiles"/>, SkillHub first deletes the unedited files it wrote there. Removing a project's primary
+    /// <paramref name="removeFiles"/>, SkillDial first deletes the unedited files it wrote there. Removing a project's primary
     /// directory promotes its oldest linked directory, which keeps the project's name, skills and tags.
     /// </summary>
     public async Task<IReadOnlyList<WorkspaceIssue>> RemoveAsync(string id, bool removeFiles, CancellationToken ct = default, bool wholeProject = false)
@@ -660,7 +694,7 @@ public sealed partial class WorkspaceService : IDisposable
             if (model.Scope == CanonicalSkillModel.ScopeOff)
             {
                 // A subscribed tag quietly skips its Off skills; a hand-picked Off skill is reported.
-                if (record.Skills.Contains(key, StringComparer.OrdinalIgnoreCase)) notes?.Add(new(key, "This skill is turned Off in SkillHub, so it was not written. Set it to Project-only or Global to use it here."));
+                if (record.Skills.Contains(key, StringComparer.OrdinalIgnoreCase)) notes?.Add(new(key, "This skill is turned Off in SkillDial, so it was not written. Set it to Project-only or Global to use it here."));
                 continue;
             }
             var slug = ProviderDiscoveryService.NormalizeSlug(model.Name);
@@ -746,8 +780,8 @@ public sealed partial class WorkspaceService : IDisposable
             if (onDisk is not null && onDisk != owned && !shared.IsTheirs(path, onDisk))
             {
                 issues.Add(new(relative, owned is null
-                    ? "A file the project already had is in the way. SkillHub left it untouched."
-                    : "This copy was edited in the project. SkillHub kept the edit; edit the skill in SkillHub instead."));
+                    ? "A file the project already had is in the way. SkillDial left it untouched."
+                    : "This copy was edited in the project. SkillDial kept the edit; edit the skill in SkillDial instead."));
                 continue;
             }
             try
@@ -791,7 +825,7 @@ public sealed partial class WorkspaceService : IDisposable
             else
             {
                 record.Owned.Remove(relative);
-                issues.Add(new(relative, "Removed from the workspace, but the file was edited in the project, so SkillHub left it in place."));
+                issues.Add(new(relative, "Removed from the workspace, but the file was edited in the project, so SkillDial left it in place."));
             }
         }
         // Each child repository of an umbrella gets its own exclude block, and the umbrella's own block is cleared (and vice versa).
@@ -804,7 +838,7 @@ public sealed partial class WorkspaceService : IDisposable
         if (movedFrom is not null)
         {
             RefreshUmbrellaWatchers();
-            _engine.PublishNotice("projects", "moved", $"Project {record.Name} moved from {movedFrom} to {record.Path}; SkillHub followed it.");
+            _engine.PublishNotice("projects", "moved", $"Project {record.Name} moved from {movedFrom} to {record.Path}; SkillDial followed it.");
         }
     }
 
@@ -875,7 +909,7 @@ public sealed partial class WorkspaceService : IDisposable
 
     private sealed record SharedFiles(Dictionary<string, string> Owned, HashSet<string> Wanted, HashSet<string> Above)
     {
-        /// <summary>The file on disk is exactly what a neighbouring project wrote, so it is SkillHub's and may be replaced.</summary>
+        /// <summary>The file on disk is exactly what a neighbouring project wrote, so it is SkillDial's and may be replaced.</summary>
         public bool IsTheirs(string path, string hash) => Owned.TryGetValue(Path.GetFullPath(path), out var theirs) && theirs == hash;
     }
 
@@ -993,11 +1027,11 @@ public sealed partial class WorkspaceService : IDisposable
         // The user folder holds the global AI folders; projecting there would fight the global sync.
         if (string.Equals(full, home, StringComparison.OrdinalIgnoreCase) || SkillPaths.IsInside(full, home))
             throw new ArgumentException("Your user folder already receives the global library. Choose a project folder inside it instead.");
-        if (SkillPaths.IsInside(_discovery.SkillHubRoot, full) ||
+        if (SkillPaths.IsInside(_discovery.SkillDialRoot, full) ||
             ProviderRegistry.All.SelectMany(provider => provider.DetectAny.Concat(provider.GlobalRoots.Select(root => root.Path.Split('/')[0])))
                 .Append(".claude").Append(".codex").Distinct()
                 .Any(folder => SkillPaths.IsInside(Path.Combine(home, folder), full)))
-            throw new ArgumentException("That folder belongs to SkillHub or an AI tool. Choose your project's own folder.");
+            throw new ArgumentException("That folder belongs to SkillDial or an AI tool. Choose your project's own folder.");
         SkillPaths.AssertNoReparsePoints(full);
         return full;
     }
@@ -1042,7 +1076,7 @@ public sealed partial class WorkspaceService : IDisposable
         record.Skills ??= [];
         record.Tags ??= [];
         record.Exclude ??= [];
-        // Records from SkillHub 1.x may name tools that no longer get project copies; their owned files are withdrawn on the next sync.
+        // Records from SkillDial 1.x may name tools that no longer get project copies; their owned files are withdrawn on the next sync.
         record.Targets = WorkspaceTargets.Normalize(record.Targets);
         return record;
     }
@@ -1081,13 +1115,17 @@ public sealed partial class WorkspaceService : IDisposable
 }
 
 /// <summary>
-/// Keeps SkillHub's generated project skill folders out of Git through the repository's <c>info/exclude</c> file, which
-/// works like .gitignore but is never committed. SkillHub only edits its own marked block.
+/// Keeps SkillDial's generated project skill folders out of Git through the repository's <c>info/exclude</c> file, which
+/// works like .gitignore but is never committed. SkillDial only edits its own marked block.
 /// </summary>
 public static class GitExclude
 {
-    public const string Begin = "# >>> SkillHub project skills (managed by SkillHub; edit in the Projects tab) >>>";
-    public const string End = "# <<< SkillHub project skills <<<";
+    public const string Begin = "# >>> SkillDial project skills (managed by SkillDial; edit in the Projects tab) >>>";
+    public const string End = "# <<< SkillDial project skills <<<";
+    /// <summary>Markers written before the 3.0 rename. A block that starts with one is read as SkillDial's own block for
+    /// the same path and owner, and the next write replaces it with the current markers.</summary>
+    public const string PreRenameBegin = "# >>> SkillHub project skills (managed by SkillHub; edit in the Projects tab) >>>";
+    public const string PreRenameEnd = "# <<< SkillHub project skills <<<";
 
     /// <summary>One entry per generated skill folder or rule file, relative to the project folder.</summary>
     public static IReadOnlyList<string> EntriesFor(IEnumerable<string> ownedFiles)
@@ -1122,7 +1160,7 @@ public static class GitExclude
     }
 
     /// <summary>The marker lines of one project's block. A project in a subfolder of the repository gets its own block,
-    /// so several SkillHub projects inside one repository (a monorepo, an umbrella repo) never erase each other's entries.</summary>
+    /// so several SkillDial projects inside one repository (a monorepo, an umbrella repo) never erase each other's entries.</summary>
     public static (string Begin, string End) MarkersFor(string prefix, string? owner = null)
     {
         var suffix = (prefix.Length == 0 ? string.Empty : " /" + prefix.TrimEnd('/')) + (string.IsNullOrEmpty(owner) ? string.Empty : " [" + owner + "]");
@@ -1130,7 +1168,7 @@ public static class GitExclude
     }
 
     /// <summary>Replaces this project's block with <paramref name="entries"/>; an empty list removes it. Outside Git: nothing to do.</summary>
-    /// <param name="owner">Tags the block when the folder can hold several SkillHub blocks for the same path, as an umbrella's
+    /// <param name="owner">Tags the block when the folder can hold several SkillDial blocks for the same path, as an umbrella's
     /// block next to the block of a project registered in that subfolder.</param>
     public static void Write(string projectFolder, IReadOnlyList<string> entries, string? owner = null)
     {
@@ -1138,24 +1176,26 @@ public static class GitExclude
         var prefix = Path.GetRelativePath(repository.Root, Path.GetFullPath(projectFolder)).Replace('\\', '/');
         prefix = prefix == "." ? string.Empty : prefix.TrimEnd('/') + "/";
         var (begin, end) = MarkersFor(prefix, owner);
+        var suffix = begin[Begin.Length..];
+        var legacyBegin = PreRenameBegin + suffix;
         var existing = File.Exists(repository.ExcludePath) ? File.ReadAllText(repository.ExcludePath) : string.Empty;
         var kept = new List<string>();
         List<string>? block = null;
         var blockIsOurs = false;
         foreach (var line in existing.Replace("\r\n", "\n").Split('\n'))
         {
-            if (block is null && (line == begin || line.StartsWith(Begin, StringComparison.Ordinal)))
+            if (block is null && (line.StartsWith(Begin, StringComparison.Ordinal) || line.StartsWith(PreRenameBegin, StringComparison.Ordinal)))
             {
                 block = [line];
-                blockIsOurs = line == begin;
+                blockIsOurs = line == begin || line == legacyBegin;
                 continue;
             }
             if (block is null) { kept.Add(line); continue; }
             block.Add(line);
-            if (!line.StartsWith(End, StringComparison.Ordinal)) continue;
+            if (!line.StartsWith(End, StringComparison.Ordinal) && !line.StartsWith(PreRenameEnd, StringComparison.Ordinal)) continue;
             // A block written before per-project markers (1.5.x) belongs to this project when all its entries do.
             var body = block.Skip(1).Take(block.Count - 2).Where(entry => entry.Length > 0).ToList();
-            var legacyOurs = owner is null && block[0] == Begin && prefix.Length > 0 && body.Count > 0 &&
+            var legacyOurs = owner is null && (block[0] == Begin || block[0] == PreRenameBegin) && prefix.Length > 0 && body.Count > 0 &&
                 body.All(entry => entry.StartsWith("/" + prefix, StringComparison.OrdinalIgnoreCase));
             if (!blockIsOurs && !legacyOurs) kept.AddRange(block);
             block = null;

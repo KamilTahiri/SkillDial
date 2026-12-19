@@ -2,14 +2,14 @@ using SkillSync.Daemon.Core.Engine;
 using SkillSync.Daemon.Watchers;
 using Xunit;
 
-namespace SkillHub.Core.Tests;
+namespace SkillDial.Core.Tests;
 
 public sealed class StoreMigrationTests
 {
     [Fact]
     public async Task LegacyStoreCopiesSkillsOnceAndKeepsTheOriginal()
     {
-        var home = Path.Combine(Path.GetTempPath(), "skillhub-migration-" + Guid.NewGuid().ToString("N"));
+        var home = Path.Combine(Path.GetTempPath(), "skilldial-migration-" + Guid.NewGuid().ToString("N"));
         var original = Path.Combine(home, ".skillsync", "skills", "legacy-skill", "SKILL.md");
         Directory.CreateDirectory(Path.GetDirectoryName(original)!);
         await File.WriteAllTextAsync(original, "---\nname: legacy-skill\ndescription: A legacy skill\n---\nOriginal body.\n");

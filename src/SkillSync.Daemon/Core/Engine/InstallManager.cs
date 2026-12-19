@@ -13,7 +13,7 @@ public sealed record McpClientConfigTarget(
     string ConfigFilePath,
     bool ParentDirectoryExists,
     bool ConfigFileExists,
-    bool IsSkillHubRegistered,
+    bool IsSkillDialRegistered,
     string? Error = null
 );
 
@@ -34,21 +34,24 @@ public interface IDesktopStartup
 
 public sealed partial class InstallManager : IDesktopStartup
 {
-    public const string McpServerKey = "skillhub";
-    public const string LegacyMcpServerKey = "skillsync";
+    public const string McpServerKey = "skilldial";
+    /// <summary>MCP keys of earlier product names (SkillHub before 3.0, SkillSync before 1.0). An entry under one of
+    /// them that runs <c>mcp-stdio</c> from a SkillHub or SkillSync executable is replaced by the current key.</summary>
+    public static readonly string[] LegacyMcpServerKeys = ["skillhub", "skillsync"];
 
     private const string WindowsRunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string WindowsRunValueName = "SkillHub";
-    private const string LegacyWindowsRunValueName = "SkillSyncDaemon";
-    private const string MacLaunchAgentFileName = "com.skillhub.daemon.plist";
-    private const string LinuxSystemdServiceName = "skillhub.service";
+    private const string WindowsRunValueName = "SkillDial";
+    /// <summary>Sign-in entries of earlier product names, removed when the current one is written.</summary>
+    internal static readonly string[] LegacyWindowsRunValueNames = ["SkillHub", "SkillSyncDaemon"];
+    private const string MacLaunchAgentFileName = "com.skilldial.daemon.plist";
+    private const string LinuxSystemdServiceName = "skilldial.service";
 
     private readonly string _userHomeRoot;
     private readonly string _appDataRoot;
     private readonly bool _hasCustomHome;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _restartPending = new(StringComparer.Ordinal);
 
-    /// <summary>True after SkillHub changed this client's MCP configuration and the user has not confirmed a client restart.</summary>
+    /// <summary>True after SkillDial changed this client's MCP configuration and the user has not confirmed a client restart.</summary>
     public bool IsRestartPending(string clientId) => _restartPending.ContainsKey(clientId);
 
     public InstallManager(string? customUserHomeRoot = null, string? customAppDataRoot = null)
@@ -67,7 +70,7 @@ public sealed partial class InstallManager : IDesktopStartup
     public static string GetDefaultLocalInstallDirectory()
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(localAppData, "SkillHub");
+        return Path.Combine(localAppData, "SkillDial");
     }
 
     public static void AttachParentConsoleIfAvailable()
@@ -113,11 +116,11 @@ public sealed partial class InstallManager : IDesktopStartup
             return Path.GetFullPath(currentProcess);
         }
 
-        var entryAssemblyLocation = Path.Combine(AppContext.BaseDirectory, "SkillHub.dll");
+        var entryAssemblyLocation = Path.Combine(AppContext.BaseDirectory, "SkillDial.dll");
         if (File.Exists(entryAssemblyLocation))
         {
             var dir = AppContext.BaseDirectory;
-            var exeName = OperatingSystem.IsWindows() ? "SkillHub.exe" : "SkillHub";
+            var exeName = OperatingSystem.IsWindows() ? "SkillDial.exe" : "SkillDial";
             var candidateExe = Path.Combine(dir, exeName);
             if (File.Exists(candidateExe))
             {
@@ -127,7 +130,7 @@ public sealed partial class InstallManager : IDesktopStartup
             return Path.GetFullPath(entryAssemblyLocation);
         }
 
-        return "SkillHub";
+        return "SkillDial";
     }
 
     public (string Command, string[] Args) BuildMcpStdioCommandSpec(string? overrideExecutablePath = null)

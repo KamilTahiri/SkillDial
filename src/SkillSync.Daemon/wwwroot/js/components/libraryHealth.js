@@ -103,8 +103,8 @@ export async function showBudget(app) {
             h('small', { class: 'muted' }, ' ' + pack.skills.length + (pack.skills.length === 1 ? ' skill' : ' skills') +
               ' · ' + pack.global_skills + ' global' + (pack.project_only_skills ? ' · ' + pack.project_only_skills + ' Project-only' : '') +
               (pack.off_skills ? ' · ' + pack.off_skills + ' Off' : '')),
-            // SkillHub's own bootstrap skill is counted like any other, so the app never hides its own cost.
-            !canMove && h('small', { class: 'muted budget-system-note' }, 'SkillHub’s own skill, counted in this budget. It stays Global so agents use SkillHub’s tools instead of copying files.')),
+            // SkillDial's own bootstrap skill is counted like any other, so the app never hides its own cost.
+            !canMove && h('small', { class: 'muted budget-system-note' }, 'SkillDial’s own skill, counted in this budget. It stays Global so agents use SkillDial’s tools instead of copying files.')),
           h('div', { class: 'actions' },
             h('span', { class: 'budget-share' }, pack.tokens > 0 || pack.global_skills > 0 ? '~' + formatTokens(pack.tokens) + ' (' + share + '%)'
               : pack.off_skills === pack.skills.length ? 'Off' : 'Project-only'),

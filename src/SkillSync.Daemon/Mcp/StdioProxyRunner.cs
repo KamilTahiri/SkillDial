@@ -22,7 +22,7 @@ public static class StdioProxyRunner
             await using var pipe = await ConnectOrStartAsync(identity, port, ct).ConfigureAwait(false);
             if (pipe is null)
             {
-                await Console.Error.WriteLineAsync("SkillHub's local daemon is unavailable. Open SkillHub and retry.").ConfigureAwait(false);
+                await Console.Error.WriteLineAsync("SkillDial's local daemon is unavailable. Open SkillDial and retry.").ConfigureAwait(false);
                 return 1;
             }
             return await BridgeAsync(pipe, ct).ConfigureAwait(false);
@@ -33,7 +33,7 @@ public static class StdioProxyRunner
         }
         catch (IOException exception)
         {
-            await Console.Error.WriteLineAsync("SkillHub MCP connection closed: " + exception.Message).ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("SkillDial MCP connection closed: " + exception.Message).ConfigureAwait(false);
             return 1;
         }
     }
@@ -60,7 +60,7 @@ public static class StdioProxyRunner
                 // starting, so keep waiting. Only an exit with an error code (a failed start) earns a new attempt.
                 if (daemon is { HasExited: true } && daemon.ExitCode != 0 && attempts < MaxStartAttempts)
                 {
-                    await Console.Error.WriteLineAsync($"SkillHub's daemon exited with code {daemon.ExitCode}; starting it again.").ConfigureAwait(false);
+                    await Console.Error.WriteLineAsync($"SkillDial's daemon exited with code {daemon.ExitCode}; starting it again.").ConfigureAwait(false);
                     daemon.Dispose();
                     attempts++;
                     daemon = TryStart(identity, port);
@@ -126,7 +126,7 @@ public static class StdioProxyRunner
             };
             if (Path.GetFileNameWithoutExtension(process).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             {
-                info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SkillHub.dll"));
+                info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SkillDial.dll"));
             }
             info.ArgumentList.Add("daemon");
             info.ArgumentList.Add("--background");
@@ -150,7 +150,7 @@ public static class StdioProxyRunner
         }
         catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine("Could not start SkillHub: " + exception.Message);
+            Console.Error.WriteLine("Could not start SkillDial: " + exception.Message);
             return null;
         }
     }
@@ -211,7 +211,7 @@ public static class StdioProxyRunner
         }
         catch (TimeoutException)
         {
-            await Console.Error.WriteLineAsync("SkillHub timed out while waiting for pending MCP responses.").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("SkillDial timed out while waiting for pending MCP responses.").ConfigureAwait(false);
             return 1;
         }
         finally
@@ -230,7 +230,7 @@ public static class StdioProxyRunner
     private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
 
     /// <summary>The JSON-RPC method of the notification that carries the client's working folder.</summary>
-    public const string ClientFolderMethod = "notifications/skillhub/client_folder";
+    public const string ClientFolderMethod = "notifications/skilldial/client_folder";
 
     internal static string ClientFolderNotification(string folder) =>
         JsonSerializer.Serialize(new { jsonrpc = "2.0", method = ClientFolderMethod, @params = new { path = folder } });

@@ -7,15 +7,15 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SkillSync.Daemon</RootNamespace>
-    <AssemblyName>SkillHub</AssemblyName>
-    <Product>SkillHub</Product>
-    <Description>SkillHub — Local AI Skill Hub, Transpiler &amp; MCP Server</Description>
-    <ApplicationIcon Condition="Exists('skillhub-v3.ico')">skillhub-v3.ico</ApplicationIcon>
+    <AssemblyName>SkillDial</AssemblyName>
+    <Product>SkillDial</Product>
+    <Description>SkillDial — Local AI Skill Manager, Transpiler &amp; MCP Server</Description>
+    <ApplicationIcon Condition="Exists('skilldial.ico')">skilldial.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
-    <ProjectReference Include="..\SkillHub.Core\SkillHub.Core.csproj" />
+    <ProjectReference Include="..\SkillDial.Core\SkillDial.Core.csproj" />
     <InternalsVisibleTo Include="SkillSync.Tests" />
     <Compile Remove="Core\**\*.cs;Watchers\ProviderDiscoveryService.cs" />
     <Compile Include="Core\Engine\InstallManager*.cs;Core\Engine\ConfigFileEditor.cs;Core\Engine\JsonMcpConfigEditor.cs;Core\Engine\TomlMcpConfigEditor.cs" />

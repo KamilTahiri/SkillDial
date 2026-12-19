@@ -1,9 +1,9 @@
 
 [CmdletBinding()]
 param(
-    [string]$Compiler = $env:SKILLHUB_ISCC,
+    [string]$Compiler = $env:SKILLDIAL_ISCC,
     [string]$OutputDirectory,
-    [string]$SignCommand = $env:SKILLHUB_SETUP_SIGN_COMMAND,
+    [string]$SignCommand = $env:SKILLDIAL_SETUP_SIGN_COMMAND,
     [switch]$TestPackage
 )
 
@@ -24,19 +24,19 @@ if (-not $Compiler) {
         if ($registered) { $Compiler = $registered }
     }
 }
-if (-not (Test-Path -LiteralPath $Compiler -PathType Leaf)) { throw 'Install Inno Setup 6 or set SKILLHUB_ISCC.' }
+if (-not (Test-Path -LiteralPath $Compiler -PathType Leaf)) { throw 'Install Inno Setup 6 or set SKILLDIAL_ISCC.' }
 
 $projectRoot = Join-Path $PSScriptRoot 'src\SkillSync.Daemon'
 $project = Join-Path $projectRoot 'SkillSync.Daemon.csproj'
-$stage = Join-Path ([IO.Path]::GetTempPath()) ('skillhub-package-' + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path ([IO.Path]::GetTempPath()) ('skilldial-package-' + [guid]::NewGuid().ToString('N'))
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if ($stage -eq $output) { throw 'Choose a separate setup output directory.' }
 [IO.Directory]::CreateDirectory($output) | Out-Null
-$setup = Join-Path $output 'SkillHub-Setup.exe'
+$setup = Join-Path $output 'SkillDial-Setup.exe'
 try {
     dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $stage --nologo
-    if ($LASTEXITCODE -ne 0) { throw "SkillHub publish failed ($LASTEXITCODE)." }
-    Copy-Item -LiteralPath (Join-Path $projectRoot 'skillhub-v3.ico') -Destination $stage
+    if ($LASTEXITCODE -ne 0) { throw "SkillDial publish failed ($LASTEXITCODE)." }
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'skilldial.ico') -Destination $stage
     $sourceWeb = Join-Path $projectRoot 'wwwroot'
     $publishedWeb = Join-Path $stage 'wwwroot'
     $files = @(Get-ChildItem -LiteralPath $sourceWeb -File -Recurse)
@@ -51,7 +51,7 @@ try {
     foreach ($notice in @('LICENSE','NOTICE','THIRD_PARTY_NOTICES.md')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $notice) -Destination $stage
     }
-    $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $stage 'SkillHub.dll')).Version.ToString(3)
+    $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $stage 'SkillDial.dll')).Version.ToString(3)
     $manifest = foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName) {
         [ordered]@{ path = $file.FullName.Substring($stage.Length).TrimStart('\','/').Replace('\','/'); sha256 = (Get-FileHash -LiteralPath $file.FullName).Hash }
     }
@@ -60,19 +60,19 @@ try {
     $arguments = @('/Qp', "/DPayload=$stage", "/DOutput=$output", "/DProductVersion=$version")
     if ($TestPackage) { $arguments += "/DTestPackage" }
     if ($SignCommand) {
-        $arguments += @('/DReleaseSigning', "/Sskillhub=$SignCommand")
+        $arguments += @('/DReleaseSigning', "/Sskilldial=$SignCommand")
     }
-    & $Compiler @arguments (Join-Path $PSScriptRoot 'installer\SkillHub.iss')
+    & $Compiler @arguments (Join-Path $PSScriptRoot 'installer\SkillDial.iss')
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Setup compilation failed ($LASTEXITCODE)." }
     if ($SignCommand -and (Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'Valid') { throw 'Setup signature did not verify.' }
-    "$((Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant())  SkillHub-Setup.exe" |
+    "$((Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant())  SkillDial-Setup.exe" |
         Set-Content -LiteralPath "$setup.sha256" -Encoding ascii
     Write-Host "Built $setup and its SHA-256 checksum."
 }
 finally {
     $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
     $resolved = [IO.Path]::GetFullPath($stage)
-    if ((Split-Path -Parent $resolved) -eq $temp -and (Split-Path -Leaf $resolved) -match '^skillhub-package-[a-f0-9]{32}$' -and
+    if ((Split-Path -Parent $resolved) -eq $temp -and (Split-Path -Leaf $resolved) -match '^skilldial-package-[a-f0-9]{32}$' -and
         (Test-Path -LiteralPath $resolved)) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }

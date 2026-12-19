@@ -8,12 +8,12 @@ using Xunit;
 
 namespace SkillSync.Tests;
 
-/// <summary>Custom skill badges stay in SkillHub's side files, and one brand mark is used on every surface.</summary>
+/// <summary>Custom skill badges stay in SkillDial's side files, and one brand mark is used on every surface.</summary>
 public sealed class SkillAppearanceAndBrandTests : IDisposable
 {
     private static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "skillhub-appearance-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skilldial-appearance-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public async Task IconsAndImagesNeverTouchTheSkillOrAnyAiToolFolder()
@@ -40,7 +40,7 @@ public sealed class SkillAppearanceAndBrandTests : IDisposable
         var listed = Assert.Single(appearance.List());
         Assert.Contains("data:image/png;base64,", System.Text.Json.JsonSerializer.Serialize(listed.Value));
 
-        // Only ~/.skillhub/appearance changed: the canonical skill, its fingerprints and every AI tool folder are byte-identical.
+        // Only ~/.skilldial/appearance changed: the canonical skill, its fingerprints and every AI tool folder are byte-identical.
         var after = Snapshot();
         Assert.Equal(before, after);
         var skill = engine.GetSkill("imported-ui")!;
@@ -86,25 +86,25 @@ public sealed class SkillAppearanceAndBrandTests : IDisposable
     {
         var repository = RepositoryRoot();
         var daemon = Path.Combine(repository, "src", "SkillSync.Daemon");
-        var svg = SkillHubBrand.Svg();
-        Assert.Equal(svg, File.ReadAllText(Path.Combine(daemon, "wwwroot", "img", "skillhub-logo.svg")).ReplaceLineEndings("\n"));
-        Assert.Equal(svg, File.ReadAllText(Path.Combine(repository, "docs", "brand", "skillhub-logo.svg")).ReplaceLineEndings("\n"));
+        var svg = SkillDialBrand.Svg();
+        Assert.Equal(svg, File.ReadAllText(Path.Combine(daemon, "wwwroot", "img", "skilldial-logo.svg")).ReplaceLineEndings("\n"));
+        Assert.Equal(svg, File.ReadAllText(Path.Combine(repository, "docs", "brand", "skilldial-logo.svg")).ReplaceLineEndings("\n"));
 
         var index = File.ReadAllText(Path.Combine(daemon, "wwwroot", "index.html"));
-        Assert.Contains("<link rel=\"icon\" type=\"image/svg+xml\" href=\"/img/skillhub-logo.svg\">", index);
-        Assert.Contains("class=\"brand-logo\" src=\"/img/skillhub-logo.svg\"", index);
+        Assert.Contains("<link rel=\"icon\" type=\"image/svg+xml\" href=\"/img/skilldial-logo.svg\">", index);
+        Assert.Contains("class=\"brand-logo\" src=\"/img/skilldial-logo.svg\"", index);
         Assert.DoesNotContain("brand-mark", index);
-        Assert.Contains("docs/brand/skillhub-logo.svg", File.ReadAllText(Path.Combine(repository, "README.md")));
-        var setup = File.ReadAllText(Path.Combine(repository, "installer", "SkillHub.iss"));
-        Assert.Contains($@"SetupIconFile={{#Payload}}\{SkillHubBrand.IconFileName}", setup);
-        Assert.Contains($@"IconFilename: ""{{app}}\{SkillHubBrand.IconFileName}""", setup);
-        Assert.Contains($"<ApplicationIcon Condition=\"Exists('{SkillHubBrand.IconFileName}')\">{SkillHubBrand.IconFileName}</ApplicationIcon>",
+        Assert.Contains("docs/brand/skilldial-logo.svg", File.ReadAllText(Path.Combine(repository, "README.md")));
+        var setup = File.ReadAllText(Path.Combine(repository, "installer", "SkillDial.iss"));
+        Assert.Contains($@"SetupIconFile={{#Payload}}\{SkillDialBrand.IconFileName}", setup);
+        Assert.Contains($@"IconFilename: ""{{app}}\{SkillDialBrand.IconFileName}""", setup);
+        Assert.Contains($"<ApplicationIcon Condition=\"Exists('{SkillDialBrand.IconFileName}')\">{SkillDialBrand.IconFileName}</ApplicationIcon>",
             File.ReadAllText(Path.Combine(daemon, "SkillSync.Daemon.csproj")));
-        Assert.Contains($"'{SkillHubBrand.IconFileName}'", File.ReadAllText(Path.Combine(repository, "build-installer.ps1")));
+        Assert.Contains($"'{SkillDialBrand.IconFileName}'", File.ReadAllText(Path.Combine(repository, "build-installer.ps1")));
         Assert.False(File.Exists(Path.Combine(daemon, "skillhub-v2.ico")), "the previous icon must not stay checked in");
 
         // The checked-in .ico holds the modular grid at 16-256 px: three white modules and a teal one on the ink tile.
-        var frames = IconFrames(File.ReadAllBytes(Path.Combine(daemon, SkillHubBrand.IconFileName)));
+        var frames = IconFrames(File.ReadAllBytes(Path.Combine(daemon, SkillDialBrand.IconFileName)));
         Assert.Equal([16, 32, 48, 64, 256], frames.Keys.Order().ToArray());
         using var large = new Bitmap(new MemoryStream(frames[256]));
         AssertWhite(large.GetPixel(84, 84));
@@ -120,7 +120,7 @@ public sealed class SkillAppearanceAndBrandTests : IDisposable
         AssertWhite(small.GetPixel(5, 5));
         AssertTeal(small.GetPixel(11, 11));
 
-        using var rendered = SkillHubIconRenderer.RenderHubBitmap(256);
+        using var rendered = SkillDialIconRenderer.RenderHubBitmap(256);
         AssertInk(rendered.GetPixel(128, 128));
         AssertTeal(rendered.GetPixel(184, 184));
     }
@@ -128,8 +128,8 @@ public sealed class SkillAppearanceAndBrandTests : IDisposable
     [Fact]
     public void TheTrayGlyphHasNoTileAndFollowsTheTaskbarTheme()
     {
-        using var dark = SkillHubIconRenderer.RenderGlyphBitmap(64, darkSurface: true);
-        using var light = SkillHubIconRenderer.RenderGlyphBitmap(64, darkSurface: false);
+        using var dark = SkillDialIconRenderer.RenderGlyphBitmap(64, darkSurface: true);
+        using var light = SkillDialIconRenderer.RenderGlyphBitmap(64, darkSurface: false);
         Assert.Equal(0, dark.GetPixel(32, 32).A);
         Assert.Equal(0, dark.GetPixel(2, 2).A);
         AssertWhite(dark.GetPixel(18, 18));
@@ -168,10 +168,10 @@ public sealed class SkillAppearanceAndBrandTests : IDisposable
         throw new DirectoryNotFoundException("SkillSync.sln was not found above " + AppContext.BaseDirectory);
     }
 
-    /// <summary>Every file outside ~/.skillhub/appearance with its content hash.</summary>
+    /// <summary>Every file outside ~/.skilldial/appearance with its content hash.</summary>
     private Dictionary<string, string> Snapshot()
     {
-        var appearance = Path.Combine(_root, ".skillhub", "appearance") + Path.DirectorySeparatorChar;
+        var appearance = Path.Combine(_root, ".skilldial", "appearance") + Path.DirectorySeparatorChar;
         return Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)
             .Where(path => !path.StartsWith(appearance, StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".lock", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(path => Path.GetRelativePath(_root, path), path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))));

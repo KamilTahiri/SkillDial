@@ -22,7 +22,7 @@ public sealed record TagReport(
 /// <summary>Pure tag analysis over the library (no I/O), used by <c>list_tags</c>.</summary>
 public static class TagHygiene
 {
-    private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase) { "system", "skillhub", "meta-skill" };
+    private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase) { "system", "skilldial", "skillhub", "meta-skill" };
 
     public static TagReport Analyze(IEnumerable<CanonicalSkillModel> library, IEnumerable<string>? registeredTags = null)
     {
@@ -56,7 +56,7 @@ public static class TagHygiene
         var pairs = new List<TagPair>();
         foreach (var (tag, forms) in spellings.Where(item => item.Value.Count > 1))
             pairs.Add(new TagPair(tag, string.Join(" / ", forms.Order(StringComparer.Ordinal)), "spelling",
-                $"Skills write #{tag} as {string.Join(", ", forms.Order(StringComparer.Ordinal))}; SkillHub treats them as one tag."));
+                $"Skills write #{tag} as {string.Join(", ", forms.Order(StringComparer.Ordinal))}; SkillDial treats them as one tag."));
         var used = usage.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList();
         for (var i = 0; i < used.Count; i++)
         for (var j = i + 1; j < used.Count; j++)

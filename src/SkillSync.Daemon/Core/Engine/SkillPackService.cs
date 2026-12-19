@@ -66,7 +66,9 @@ public sealed record SkillPackApplyResult(
 /// </summary>
 public sealed class SkillPackService(SyncEngine engine)
 {
-    public const string Format = "skillhub.skillpack";
+    public const string Format = "skilldial.skillpack";
+    /// <summary>Packs exported before the 3.0 rename; read like current ones.</summary>
+    public const string PreRenameFormat = "skillhub.skillpack";
     public const int MaxPackBytes = 20 * 1024 * 1024;
     private const int MaxEntries = 4096;
     private const long MaxExpandedBytes = 64L * 1024 * 1024;
@@ -99,15 +101,15 @@ public sealed class SkillPackService(SyncEngine engine)
                 entries.Add(new SkillPackEntry(copy.Name, copy.GetEffectiveTitle(), copy.Description, copy.Revision,
                     files.Select(pair => SkillPaths.NormalizeRelative(pair.Key)).ToArray(), ContentHasher.ComputeSemanticHash(copy)));
             }
-            Write(zip, "skillpack.json", JsonSerializer.Serialize(new SkillPackManifest(Format, 1, DateTimeOffset.UtcNow, "SkillHub " + Version, entries), Json));
+            Write(zip, "skillpack.json", JsonSerializer.Serialize(new SkillPackManifest(Format, 1, DateTimeOffset.UtcNow, "SkillDial " + Version, entries), Json));
         }
         return buffer.ToArray();
     }
 
     public static string SuggestFileName(IReadOnlyList<string>? names) =>
         names is { Count: 1 } ? ProviderDiscoveryService.NormalizeSlug(names[0]) + ".skillpack.zip"
-        : names is { Count: > 1 } ? $"skillhub-{names.Count}-skills.skillpack.zip"
-        : $"skillhub-backup-{DateTime.Now:yyyy-MM-dd}.skillpack.zip";
+        : names is { Count: > 1 } ? $"skilldial-{names.Count}-skills.skillpack.zip"
+        : $"skilldial-backup-{DateTime.Now:yyyy-MM-dd}.skillpack.zip";
 
     private static void Write(ZipArchive zip, string path, string content)
     {
@@ -136,7 +138,7 @@ public sealed class SkillPackService(SyncEngine engine)
         {
             try { manifest = JsonSerializer.Deserialize<SkillPackManifest>(ReadText(manifestEntry) ?? "null"); }
             catch (JsonException) { throw new ArgumentException("The pack's skillpack.json is not valid."); }
-            if (manifest is not null && manifest.Format != Format) throw new ArgumentException("This archive is not a SkillHub skill pack.");
+            if (manifest is not null && manifest.Format != Format && manifest.Format != PreRenameFormat) throw new ArgumentException("This archive is not a SkillDial skill pack.");
         }
 
         var skipped = new List<string>();

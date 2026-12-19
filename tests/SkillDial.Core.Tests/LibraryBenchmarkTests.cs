@@ -6,7 +6,7 @@ using SkillSync.Daemon.Watchers;
 using Xunit;
 using Xunit.Abstractions;
 
-namespace SkillHub.Core.Tests;
+namespace SkillDial.Core.Tests;
 
 public sealed class LibraryBenchmarkTests(ITestOutputHelper output)
 {
@@ -14,11 +14,11 @@ public sealed class LibraryBenchmarkTests(ITestOutputHelper output)
     [Trait("Category", "Benchmark")]
     public async Task CatalogBaseline()
     {
-        if (Environment.GetEnvironmentVariable("SKILLHUB_BENCHMARK") != "1") return;
+        if (Environment.GetEnvironmentVariable("SKILLDIAL_BENCHMARK") != "1") return;
 
         foreach (var count in new[] { 500, 5000 })
         {
-            var root = Path.Combine(Path.GetTempPath(), "skillhub-benchmark-" + Guid.NewGuid().ToString("N"));
+            var root = Path.Combine(Path.GetTempPath(), "skilldial-benchmark-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var body = string.Join('\n', Enumerable.Repeat("Use this fixture to validate a representative instruction body.", 36));
