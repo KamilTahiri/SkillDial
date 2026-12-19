@@ -434,6 +434,8 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         })()`);
         const expectedPlaceholder = fullFits ? 'Search skills, tags, and instructions' : 'Search skills… (/)';
         await wait('document.querySelector("#library-search").placeholder === ' + JSON.stringify(expectedPlaceholder), 'placeholder at ' + width);
+        assert.deepEqual(await evaluate('[...document.querySelectorAll("input[type=search]")].filter(input => input.autocomplete !== "off" || input.spellcheck).map(input => input.getAttribute("aria-label") ?? input.placeholder)'),
+          [], 'search boxes offer no autocomplete history and no spellcheck');
         const header = await evaluate(`(() => {
           const rect = selector => document.querySelector(selector).getBoundingClientRect();
           const brand = rect('.brand'), nav = rect('#primary-nav'), tools = rect('.app-tools');
@@ -835,7 +837,9 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       // Welcome guide: three steps, opened from Settings, marks onboarding done when closed.
       fixture.onboarded = false;
       await textButton('Appearance & Startup');
-      await wait('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Backup All My Skills"))');
+      await wait('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Back up library"))');
+      assert.equal(await evaluate('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Restore from backup"))'), true);
+      assert.equal(await evaluate('document.querySelector("#settings-screen [data-restore-file]")?.type'), 'file');
       await textButton('Run Welcome Guide');
       await wait('document.querySelector("dialog.onboarding[open]")?.textContent.includes("Your AI tools")');
       assert.match(await evaluate('document.querySelector(".onboarding-body").textContent'), /SkillDial found 2 AI tools/);
@@ -1221,7 +1225,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       })()`);
       await wait('document.querySelector("dialog[open] .pack-skill")');
       assert.equal(fixture.packUpload.file_name, 'team.skillpack.zip');
-      assert.match(await evaluate('document.querySelector("dialog[open] .pack-skill").textContent'), /Name in use: fixture[\s\S]*risky patterns/);
+      assert.match(await evaluate('document.querySelector("dialog[open] .pack-skill").textContent'), /Name in use: fixture[\s\S]*with warnings/);
       assert.equal(await evaluate('document.querySelector("dialog[open] .pack-rename input").value'), 'fixture-2');
       await evaluate('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Import selected skills").click()');
       await until(() => fixture.packApply, 'Pack import was not applied');

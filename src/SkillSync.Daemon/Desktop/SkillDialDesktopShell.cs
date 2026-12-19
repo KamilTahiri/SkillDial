@@ -287,6 +287,21 @@ public sealed class SkillDialMainForm : Form
         ApplyWindowTheme(_isDarkTheme);
     }
 
+    /// <summary>
+    /// Popups the page cannot style (select lists, tag suggestions, the date picker) follow the profile's colour scheme,
+    /// not the page's <c>color-scheme</c>, so it tracks the app theme.
+    /// </summary>
+    private void ApplyBrowserColorScheme(bool isDark)
+    {
+        if (_webView?.CoreWebView2 is not { } web) return;
+        try
+        {
+            web.Profile.PreferredColorScheme = SystemInformation.HighContrast ? CoreWebView2PreferredColorScheme.Auto
+                : isDark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+    }
+
     public void ApplyWindowTheme(bool isDark)
     {
         _isDarkTheme = isDark;
@@ -296,6 +311,7 @@ public sealed class SkillDialMainForm : Form
         {
             _webView.DefaultBackgroundColor = bg;
         }
+        ApplyBrowserColorScheme(isDark);
 
         if (!IsHandleCreated || !OperatingSystem.IsWindows())
         {
@@ -431,6 +447,10 @@ public sealed class SkillDialMainForm : Form
             web.Settings.AreDevToolsEnabled = false;
             web.Settings.IsZoomControlEnabled = true;
             web.Settings.IsWebMessageEnabled = true;
+            // No browser autofill: it remembered every search typed into the app and showed it in a white history dropdown.
+            web.Settings.IsGeneralAutofillEnabled = false;
+            web.Settings.IsPasswordAutosaveEnabled = false;
+            ApplyBrowserColorScheme(_isDarkTheme);
             web.NavigationStarting += (_, args) => args.Cancel = !IsAppUri(args.Uri);
             web.FrameNavigationStarting += (_, args) => args.Cancel = !IsAppUri(args.Uri);
             web.NewWindowRequested += (_, args) => args.Handled = true;

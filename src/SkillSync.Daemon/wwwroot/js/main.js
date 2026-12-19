@@ -382,7 +382,7 @@ function paletteCommands() {
     { group: 'Actions', label: 'Search the library', icon: 'search', shortcut: '/', run: () => navigate('library', { focusSearch: true }) },
     { group: 'Actions', label: dark ? 'Switch to light theme' : 'Switch to dark theme', icon: dark ? 'sun' : 'moon', run: () => themeButton.click() },
     { group: 'Actions', label: 'Verify & Sync All Folders', hint: 'Check every AI tool folder and repair missing copies', icon: 'sync', run: reconcile },
-    { group: 'Actions', label: 'Backup All My Skills', hint: 'Download a .skillpack.zip', icon: 'download', run: () => import('./components/skillPacks.js').then(module => module.exportPack([])).catch(error => notify(error.message, { tone: 'error' })) },
+    { group: 'Actions', label: 'Back up library', hint: 'Download every skill with tags, scope and badges', icon: 'download', run: () => import('./components/skillPacks.js').then(module => module.exportPack([])).catch(error => notify(error.message, { tone: 'error' })) },
     { group: 'Actions', label: 'Add a project workspace', icon: 'plus', run: () => navigate('projects').then(done => done && workspaces.addProject()) },
     { group: 'Actions', label: 'Test skill triggers', hint: 'See which skill would load for a sample prompt', icon: 'search', run: () => import('./components/libraryHealth.js').then(module => module.showTriggerTester(app)) },
     { group: 'Actions', label: 'Run Library Audit', hint: 'Skill Doctor for every skill: collisions, missing companions, budget', icon: 'check', run: () => import('./components/libraryHealth.js').then(module => module.showLibraryAudit(app)) },

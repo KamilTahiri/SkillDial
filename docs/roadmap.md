@@ -1,18 +1,20 @@
 # Roadmap
 
-Candidates for after 3.0. They are ideas, not promises: each one names what SkillDial already does, what is missing,
+Candidates for after 3.1. They are ideas, not promises: each one names what SkillDial already does, what is missing,
 and what has to stay true (local-first, no database, nothing written without review). Order is not priority.
 
 ## 1. Static security and prompt-injection scan
 
 **Goal:** flag a skill that tries to steer an agent or exfiltrate data *before* it reaches any AI tool folder.
 
-- **Today:** Skill Doctor lists the scripts in a skill and flags risky commands in them (`curl … | sh`,
-  `Invoke-Expression`/`eval`, encoded commands, recursive deletes, `sudo`, reads of `.ssh`/`.aws/credentials`, network
-  sends) plus leaked secrets. Explore shows that list before import and asks once when a skill ships scripts.
+- **Today:** Skill Doctor lists the scripts in a skill and flags risky commands in them (`curl`/`irm … | sh`/`iex`,
+  `Invoke-Expression`/`iex`/`eval`, encoded commands, recursive deletes, `sudo`, reads of `.ssh`/`.aws/credentials`,
+  network sends) plus leaked secrets. Since 3.1 it also flags hidden characters (zero-width, bidi overrides
+  `U+202A–202E`/`U+2066–2069`, tag characters `U+E0000–E007F`) in the description, SKILL.md and every companion file,
+  and always checks SKILL.md for remote code piped into a shell and encoded commands. Explore, skill packs and the MCP
+  `import_skill` tool show these findings before import and ask once.
 - **Missing:**
-  - Hidden or invisible Unicode in SKILL.md and companion files: zero-width characters, bidi overrides (`U+202A–202E`,
-    `U+2066–2069`), tag characters (`U+E0000` block), homoglyphs in commands.
+  - Homoglyphs in commands (Cyrillic or Greek letters that look like Latin ones).
   - Prompt-injection phrasing in instructions ("ignore previous instructions", requests to hide actions from the user,
     to disable confirmations, or to send files elsewhere).
   - `.env`, SSH-key and browser-profile exfiltration patterns in Markdown code fences, not only in script files.
@@ -43,15 +45,16 @@ and what has to stay true (local-first, no database, nothing written without rev
 
 **Goal:** the same library on a second PC, and a backup you own, without a SkillDial server.
 
-- **Today:** `.skillpack.zip` exports one skill, a selection or a backup of canonical skills; import reviews name
-  conflicts and scripts.
+- **Today:** `.skillpack.zip` exports one skill or a selection; import reviews name conflicts and scripts. Since 3.1,
+  Settings › *Back up library* saves every personal skill with its tags, scope, sync choices, import fingerprints and
+  badge, and *Restore from backup…* brings them back unchanged (still your own skills). Project paths, `folder_id`s,
+  `owned` hashes, linked directories, history, caches and the ledger stay on the PC.
 - **Missing:**
-  - A full export that also carries tags, scopes, Auto-sync tag subscriptions and skill badges, and leaves out
-    machine-specific state: project paths, `folder_id`s, `owned` hashes, linked directories, caches, the ledger.
+  - Auto-sync tag subscriptions and project skill sets in the backup, re-linked on the receiving PC by name or
+    folder picker.
   - Optional sync with a Git repository the user owns: SkillDial commits `skills/` plus a portable manifest, pulls on
     request, and turns a concurrent edit into the existing conflict review. Credentials stay with Git (`gh auth`,
     Git Credential Manager).
-  - On the receiving PC, projects are re-linked by name or folder picker instead of copying paths.
 - **Constraints:** 100% local-first; no hosted service; the file system stays the only persistence layer; nothing
   syncs until the user turns it on.
 

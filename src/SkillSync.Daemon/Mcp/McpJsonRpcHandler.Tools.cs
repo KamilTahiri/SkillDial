@@ -524,8 +524,8 @@ public sealed partial class McpJsonRpcHandler
                 : !global ? " with scope " + placement.Scope
                 : providers.Count > 0 ? " and sync it to " + string.Join(", ", providers) : string.Empty;
             var question = "This skill from " + (plan.Repository ?? source ?? repo) + starsText + " contains " + scripts.Count +
-                " item(s) an agent may run: " + string.Join(", ", scripts.Take(8).Select(script => script.Path)) +
-                (risky.Length > 0 ? " (risky patterns: " + string.Join("; ", risky) + ")" : string.Empty) +
+                " item(s) to review (scripts, shell commands or hidden characters): " + string.Join(", ", scripts.Take(8).Select(script => script.Path)) +
+                (risky.Length > 0 ? " (warnings: " + string.Join("; ", risky) + ")" : string.Empty) +
                 ". Do you want me to import it" + where + " anyway?";
             return JsonSerializer.Serialize(new
             {

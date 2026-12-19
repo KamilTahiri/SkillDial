@@ -1,7 +1,15 @@
 import { icon } from './icons.js';
 
+/** Text boxes never offer browser autocomplete history; search boxes are not spell-checked either. */
+function inputDefaults(attributes) {
+  const type = String(attributes.type ?? 'text');
+  if (!['text', 'search'].includes(type)) return attributes;
+  return { autocomplete: 'off', ...(type === 'search' ? { spellcheck: 'false' } : {}), ...attributes };
+}
+
 export function h(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
+  if (tag === 'input') attributes = inputDefaults(attributes);
   for (const [key, value] of Object.entries(attributes)) {
     if (value === undefined || value === null || value === false) continue;
     if (key.startsWith('on')) element.addEventListener(key.slice(2).toLowerCase(), value);

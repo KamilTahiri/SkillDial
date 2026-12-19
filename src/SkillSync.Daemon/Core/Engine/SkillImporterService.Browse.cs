@@ -162,7 +162,10 @@ public sealed partial class SkillImporterService
                     if (best == 0) return (Row: row, Score: -1);
                     score += best;
                 }
-                if (row.Title.StartsWith(query, StringComparison.OrdinalIgnoreCase)) score += 4;
+                // Same order as Library search (SkillSearch.Rank): an exact name first, then names that start with the query.
+                var slug = ProviderDiscoveryService.NormalizeSlug(query);
+                if (row.Title.Equals(query, StringComparison.OrdinalIgnoreCase) || row.Slug.Equals(slug, StringComparison.OrdinalIgnoreCase)) score += 20;
+                else if (row.Title.StartsWith(query, StringComparison.OrdinalIgnoreCase) || slug.Length > 0 && row.Slug.StartsWith(slug, StringComparison.OrdinalIgnoreCase)) score += 4;
                 if (row.Group == "docs") score -= 6;
                 else if (row.Group == "skills") score += 3;
                 return (Row: row, Score: score);
@@ -279,7 +282,7 @@ public sealed partial class SkillImporterService
                 catalog.Passthrough.GetValueOrDefault("license")?.ToString() ?? UnknownLicense,
                 catalog.SupportingFiles.Keys.Order(StringComparer.Ordinal).ToArray(), exists, catalogExisting,
                 Scripts: SkillDoctor.InspectScripts(catalog.SupportingFiles.ToDictionary(pair => pair.Key, pair => (string?)pair.Value),
-                    catalog.InstructionsMarkdown));
+                    catalog.InstructionsMarkdown, catalog.Description + "\n" + catalog.WhenToUse));
         }
 
         var (owner, repo, sha, _) = await ResolveSelectionAsync(new SkillImportSelection(Repo: repoInput, GitRef: gitRef), ct).ConfigureAwait(false);

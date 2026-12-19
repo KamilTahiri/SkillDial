@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { COLLECTIONS, PROVIDERS, Latest, deployment, originalLabel, installedProviders, matchesFilters, inCollection, isBuiltInProtocol, skillKey, targetIssues, slugify, tagSlug } from '../state.js';
+import { COLLECTIONS, PROVIDERS, Latest, deployment, originalLabel, installedProviders, matchesFilters, inCollection, isBuiltInProtocol, skillKey, targetIssues, slugify, tagSlug, rankByQuery } from '../state.js';
 import { icon, PROVIDER_NAMES } from '../icons.js';
 import { highlighted } from '../markdown.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
@@ -138,7 +138,7 @@ export function createLibrary(root, app) {
     const none = names.length === 0;
     const allVisible = selectableVisible.length > 0 && selectableVisible.every(name => selected.has(name));
     const after = async message => { notify(message, { tone: 'success' }); await app.refresh(); app.refreshBudget?.(); };
-    const tagInput = h('input', { class: 'input select-tag-input', type: 'text', placeholder: 'tag', 'aria-label': 'Tag for the selected skills',
+    const tagInput = h('input', { spellcheck: 'false', class: 'input select-tag-input', type: 'text', placeholder: 'tag', 'aria-label': 'Tag for the selected skills',
       'data-select-tag': '', list: 'select-bar-tags' });
     const tagList = h('datalist', { id: 'select-bar-tags' }, tagsForCollection().map(tag => h('option', { value: tag })));
     const tagAction = adding => event => busy(event.currentTarget, async () => {
@@ -397,10 +397,13 @@ export function createLibrary(root, app) {
         h('div', { class: 'actions' }, button('Browse Plugin Catalog', () => app.exploreCatalog()))));
     } else {
       const severity = skill => syncFor(skill).issues.length ? 0 : syncFor(skill).key === 'pending' ? 1 : 2;
-      const ordered = sortOrder === 'name' ? visible : [...visible].sort((a, b) =>
-        sortOrder === 'issues' ? severity(a) - severity(b) || (a.title || a.name).localeCompare(b.title || b.name)
-          : sortOrder === 'synced' ? reach(syncFor(b)) - reach(syncFor(a)) || (a.title || a.name).localeCompare(b.title || b.name)
-            : (b.revision ?? 0) - (a.revision ?? 0) || (a.title || a.name).localeCompare(b.title || b.name));
+      const serverOrder = new Map(visible.map((skill, index) => [skill, index]));
+      // A search puts name matches first (searchRank); the chosen sort only orders skills within the same tier.
+      const ordered = rankByQuery(visible, query, (a, b) =>
+        sortOrder === 'name' ? serverOrder.get(a) - serverOrder.get(b)
+          : sortOrder === 'issues' ? severity(a) - severity(b) || (a.title || a.name).localeCompare(b.title || b.name)
+            : sortOrder === 'synced' ? reach(syncFor(b)) - reach(syncFor(a)) || (a.title || a.name).localeCompare(b.title || b.name)
+              : (b.revision ?? 0) - (a.revision ?? 0) || (a.title || a.name).localeCompare(b.title || b.name));
       const libraryRow = skill => {
         const key = skillKey(skill);
         const sync = syncFor(skill);
@@ -524,7 +527,7 @@ export function createLibrary(root, app) {
 
 function showTagManager(app, initialTags, onUsage) {
   const body = h('div', { class: 'stack' });
-  const input = h('input', { class: 'input', 'aria-label': 'New tag' });
+  const input = h('input', { spellcheck: 'false', class: 'input', 'aria-label': 'New tag' });
   const outcome = h('div', { role: 'status' });
   const list = h('div', { class: 'stack' });
   let tags = initialTags;
@@ -551,7 +554,7 @@ function showTagManager(app, initialTags, onUsage) {
       }),
       h('div', { class: 'actions' },
         button('Rename', () => {
-          const editor = h('input', { class: 'input', value: tag, autofocus: true });
+          const editor = h('input', { spellcheck: 'false', class: 'input', value: tag, autofocus: true });
           const feedback = h('div');
           const save = button('Rename tag', () => busy(save, async () => {
             const next = tagSlug(editor.value);

@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { Latest, skillKey, tagSlug } from '../state.js';
+import { Latest, rankByQuery, skillKey, tagSlug } from '../state.js';
 import { icon } from '../icons.js';
 import { h, button, heading, field, modal, busy, notify, errorText, confirmAction, copy, fill, relativeTime } from '../ui.js';
 import { applyScope } from './libraryHealth.js';
@@ -147,8 +147,12 @@ export function createWorkspaces(root, app) {
     };
     const follow = (tag, on) => { if (on) followed.add(tag); else followed.delete(tag); changed(); };
     const label = skill => skill.title || skill.name;
-    const matches = (skill, query) => !query ||
-      (label(skill) + ' ' + skill.name + ' ' + (skill.description ?? '') + ' ' + (skill.tags ?? []).join(' ')).toLowerCase().includes(query);
+    const matches = (skill, query) => {
+      if (!query) return true;
+      const text = (label(skill) + ' ' + skill.name + ' ' + (skill.description ?? '') + ' ' + (skill.when_to_use ?? '') + ' ' +
+        (skill.tags ?? []).join(' ')).toLowerCase();
+      return text.includes(query) || query.split(/\s+/).every(term => text.includes(term));
+    };
 
     // Remove on a skill a followed tag delivers: stop following the tag, or exclude just this skill.
     function removeTagged(skill, tags) {
@@ -235,7 +239,7 @@ export function createWorkspaces(root, app) {
         button([icon('close')], () => follow(tag, false), 'small icon-only quiet',
           { 'aria-label': 'Stop syncing #' + tag + ' to ' + workspace.name, title: 'Stop syncing #' + tag, 'data-unfollow': tag })));
       const listId = 'autosync-tags-' + workspace.id;
-      const input = h('input', { class: 'input autosync-input', type: 'text', list: listId, placeholder: 'Tag name', 'aria-label': 'Tag to sync automatically',
+      const input = h('input', { spellcheck: 'false', class: 'input autosync-input', type: 'text', list: listId, placeholder: 'Tag name', 'aria-label': 'Tag to sync automatically',
         'data-follow-input': '', hidden: true });
       const options = h('datalist', { id: listId }, known.filter(tag => !followed.has(tag)).map(tag => h('option', { value: tag }, '#' + tag + ' · ' + plural(counts(tag), 'skill', 'skills'))));
       const commit = () => {
@@ -275,7 +279,7 @@ export function createWorkspaces(root, app) {
       renderTagOptions(active);
       const query = activeSearch.value.trim().toLowerCase();
       const tag = tagFilter.value;
-      const visible = active.filter(skill => matches(skill, query) && (!tag || tagsOf(skill).includes(tag)));
+      const visible = rankByQuery(active.filter(skill => matches(skill, query) && (!tag || tagsOf(skill).includes(tag))), query);
       const inherited = fromUmbrella.flatMap(parent => parent.skills.filter(key => !isActive(key)).map(key => ({ key, parent, skill: byKey.get(key) })))
         .filter(({ skill, key }) => (!query || (skill ? matches(skill, query) : key.includes(query))) && (!tag || (skill && tagsOf(skill).includes(tag))));
       activeList.replaceChildren(
@@ -323,8 +327,8 @@ export function createWorkspaces(root, app) {
         const wanted = scopeFilter.value;
         const order = { project: 0, off: 1, template: 2, global: 3 };
         const rest = library.filter(skill => !activeKeys.has(skillKey(skill)));
-        const visible = rest.filter(skill => (!wanted || scopeOf(skill) === wanted) && matches(skill, query))
-          .sort((a, b) => order[scopeOf(a)] - order[scopeOf(b)] || label(a).localeCompare(label(b)));
+        const visible = rankByQuery(rest.filter(skill => (!wanted || scopeOf(skill) === wanted) && matches(skill, query)), query,
+          (a, b) => order[scopeOf(a)] - order[scopeOf(b)] || label(a).localeCompare(label(b)));
         list.replaceChildren(...visible.map(row));
         if (!visible.length) list.append(h('li', { class: 'workspace-empty-note muted' }, rest.length ? 'No skills match this search.' : 'Every library skill is already in this project.'));
         const added = [...current()].filter(key => !saved.has(key)).length;

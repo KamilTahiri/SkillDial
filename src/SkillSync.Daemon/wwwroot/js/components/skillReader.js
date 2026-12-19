@@ -242,7 +242,7 @@ function destinations(skill, snapshot, change, readOnly) {
 }
 
 function addTag(skill, snapshot, change) {
-  const input = h('input', { class: 'input', list: 'reader-tag-suggestions', autofocus: true });
+  const input = h('input', { spellcheck: 'false', class: 'input', list: 'reader-tag-suggestions', autofocus: true });
   const suggestions = h('datalist', { id: 'reader-tag-suggestions' }, (snapshot.tags ?? []).map(tag => h('option', { value: tag.tag })));
   const outcome = h('div', { role: 'status' });
   const add = button('Add tag', () => busy(add, async () => {

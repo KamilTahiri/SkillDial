@@ -3,7 +3,7 @@ import { Latest, PROVIDER_LABELS as LABELS, READERS, deployment, installedProvid
 import { icon } from '../icons.js';
 import { h, button, heading, panel, field, select, disclosure, confirmAction, errorText, busy, notify, copy, fill, modal, download, relativeTime as when } from '../ui.js';
 import { renderDiff } from '../diff.js';
-import { exportPack, exportPicker } from './skillPacks.js';
+import { exportPack, exportPicker, reviewPack } from './skillPacks.js';
 
 const REAPPLY_HINT = 'Re-applies SkillDial’s MCP connection in this tool’s config file if an update overwrote it.';
 // Tools whose MCP settings SkillDial does not write, and how to add SkillDial by hand.
@@ -300,8 +300,15 @@ export function createSettings(root, app) {
       }
     });
     themeInput = theme;
-    const backup = button([icon('download'), 'Backup All My Skills'], () => busy(backup, () => exportPack([]),
+    const backup = button([icon('download'), 'Back up library'], () => busy(backup, () => exportPack([]),
       error => notify(error.message, { tone: 'error' })), 'primary');
+    const restoreFile = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, 'data-restore-file': '',
+      onchange: () => {
+        const file = restoreFile.files?.[0];
+        restoreFile.value = '';
+        if (file) busy(restore, () => reviewPack(file, app), error => notify(error.message, { tone: 'error' }));
+      } });
+    const restore = button([icon('upload'), 'Restore from backup…'], () => restoreFile.click());
     function toggle(label, name, value) {
       const status = h('span', { class: 'muted', role: 'status' });
       const control = h('input', { type: 'checkbox', checked: value, onchange: () => busy(control, async () => {
@@ -322,9 +329,10 @@ export function createSettings(root, app) {
         toggle('Keep SkillDial running in the tray', 'tray', data.close_to_tray)),
       updatesSection(),
       h('section', { class: 'settings-group' }, h('h2', {}, 'Backup & skill packs'),
-        h('p', { class: 'muted' }, 'A .skillpack.zip holds each SKILL.md, every companion file and a manifest. Import one from Explore › Import from URL / File.'),
+        h('p', { class: 'muted' }, 'Back up library saves every skill in My Skills with its tags, scope, sync choices and badge in one .skillpack.zip. ' +
+          'Project folders, history and caches stay on this PC. Restore it here on any PC with SkillDial.'),
         h('div', { class: 'actions wrap' },
-          backup,
+          backup, restore, restoreFile,
           button('Export selected skills…', () => exportPicker(app)),
           button('Import a skill pack…', () => app.navigate('explore').then(done => done && app.directImport?.())))),
       h('section', { class: 'settings-group' }, h('h2', {}, 'Welcome guide'),

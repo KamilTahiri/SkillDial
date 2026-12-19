@@ -116,3 +116,31 @@ export function matchesFilters(skill, filters, sync) {
     (!filters.provider || sync.synced.includes(filters.provider) || sync.issues.includes(filters.provider) || sync.originals?.includes(filters.provider)) &&
     (!filters.status || sync.key === filters.status);
 }
+
+/**
+ * Search relevance tier for a skill (lower is better): 0 exact name, slug or title; 1 name or title starts with the
+ * query; 2 name or title contains it; 3 a tag matches; 4 description or "when to use"; 5 anything else the server
+ * matched (instructions, files). SyncEngine.SearchRank uses the same tiers so MCP list_skills agrees.
+ */
+export function searchRank(skill, query) {
+  const text = String(query ?? '').trim().toLowerCase();
+  if (!text) return 0;
+  const slug = slugify(text);
+  const names = [skill.name, skill.title].filter(Boolean).map(value => String(value).toLowerCase());
+  if (names.some(name => name === text || name === slug)) return 0;
+  if (names.some(name => name.startsWith(text) || (slug && name.startsWith(slug)))) return 1;
+  if (names.some(name => name.includes(text) || (slug && name.includes(slug)))) return 2;
+  const terms = text.split(/\s+/).filter(Boolean);
+  const tags = (skill.tags ?? []).map(tag => String(tag).toLowerCase());
+  if (tags.some(tag => tag.includes(text) || terms.every(term => tag.includes(term)))) return 3;
+  const prose = [skill.description, skill.when_to_use].filter(Boolean).join(' ').toLowerCase();
+  if (prose.includes(text) || (terms.length && terms.every(term => prose.includes(term)))) return 4;
+  return 5;
+}
+
+/** Orders search results by searchRank, then by the caller's own order (stable). An empty query keeps that order. */
+export function rankByQuery(items, query, compare = () => 0, skillOf = item => item) {
+  if (!String(query ?? '').trim()) return [...items].sort(compare);
+  const ranks = new Map(items.map(item => [item, searchRank(skillOf(item), query)]));
+  return [...items].sort((a, b) => ranks.get(a) - ranks.get(b) || compare(a, b));
+}

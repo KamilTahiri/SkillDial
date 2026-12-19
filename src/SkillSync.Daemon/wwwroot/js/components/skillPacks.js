@@ -53,7 +53,7 @@ export async function reviewPack(file, app) {
       h('option', { value: 'import' }, skill.name_exists ? 'Import as a new skill' : 'Import'),
       skill.name_exists && h('option', { value: 'replace' }, 'Replace my current skill'),
       h('option', { value: 'skip' }, 'Skip'));
-    choice.value = skill.same_as_existing ? 'skip' : 'import';
+    choice.value = skill.same_as_existing ? 'skip' : preview.backup && skill.name_exists ? 'replace' : 'import';
     const rename = h('input', { class: 'input', type: 'text', value: skill.name_exists ? skill.suggested_name : skill.name,
       'aria-label': 'Save ' + skill.title + ' as' });
     const renameField = h('label', { class: 'field pack-rename' }, h('span', {}, 'Save as'), rename);
@@ -68,35 +68,43 @@ export async function reviewPack(file, app) {
           : skill.name_exists && h('span', { class: 'status-badge small warn' }, 'Name in use: ' + skill.name)),
       skill.description && h('p', { class: 'muted' }, skill.description),
       skill.scripts.length > 0 && h('p', { class: risky.length ? 'warning' : 'muted' }, icon('info'),
-        ' ' + skill.scripts.length + (skill.scripts.length === 1 ? ' item' : ' items') + ' an agent may run (' +
-        skill.scripts.map(script => script.path).slice(0, 4).join(', ') + ')' + (risky.length ? ' · ' + risky.length + ' with risky patterns' : '')),
+        ' ' + skill.scripts.length + (skill.scripts.length === 1 ? ' item' : ' items') + ' to review (' +
+        skill.scripts.map(script => script.path).slice(0, 4).join(', ') + ')' + (risky.length ? ' · ' + risky.length + ' with warnings' : '')),
       h('details', { class: 'disclosure' }, h('summary', {}, 'Read SKILL.md' + (skill.files.length ? ' and file list' : '')),
         skill.files.length > 0 && h('p', { class: 'muted' }, 'SKILL.md + ' + describeCompanions(skill.files) + ': ' + skill.files.join(', ')),
         h('pre', { class: 'file-code' }, skill.instructions_markdown)),
       h('div', { class: 'pack-skill-actions' }, choice, renameField));
     row.choice = () => ({ name: skill.name, action: choice.value, new_name: choice.value === 'import' ? rename.value.trim() : null });
+    row.replaceIfPossible = () => { if (skill.name_exists && !skill.same_as_existing) { choice.value = 'replace'; sync(); } };
+    row.keepMine = () => { if (skill.name_exists) { choice.value = 'skip'; sync(); } };
     return row;
   });
   const keep = h('input', { type: 'checkbox' });
-  const apply = button('Import selected skills', () => busy(apply, async () => {
+  const apply = button(preview.backup ? 'Restore selected skills' : 'Import selected skills', () => busy(apply, async () => {
     const choices = rows.map(row => row.choice());
     if (choices.every(choice => choice.action === 'skip')) throw new Error('Every skill is set to Skip.');
-    const result = await api.applyPack(preview.pack_id, choices, keep.checked);
+    const result = await api.applyPack(preview.pack_id, choices, preview.backup || keep.checked);
     dialog.close();
     await app.refresh();
-    notify([result.imported.length && result.imported.length + ' imported', result.replaced.length && result.replaced.length + ' replaced',
+    notify([result.imported.length && result.imported.length + (preview.backup ? ' restored' : ' imported'), result.replaced.length && result.replaced.length + ' replaced',
       result.skipped.length && result.skipped.length + ' skipped'].filter(Boolean).join(' · ') + '.', { tone: 'success' });
     const first = result.imported[0] ?? result.replaced[0];
     if (first) app.read(first);
   }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
-  const dialog = modal('Review skill pack', h('div', { class: 'stack pack-review' },
+  const conflicts = preview.skills.filter(skill => skill.name_exists && !skill.same_as_existing).length;
+  const dialog = modal(preview.backup ? 'Restore library backup' : 'Review skill pack', h('div', { class: 'stack pack-review', 'data-backup': String(Boolean(preview.backup)) },
+    preview.backup && h('p', {}, 'Skills come back exactly as they were backed up: your own skills stay yours, with their tags, scope, ' +
+      'sync choices and badge. Project-only skills return unassigned; add them to projects in the Projects tab.'),
+    preview.backup && conflicts > 0 && h('div', { class: 'actions' }, h('span', { class: 'muted' }, conflicts + (conflicts === 1 ? ' skill differs' : ' skills differ') + ' from your library:'),
+      button('Replace all with the backup', () => rows.forEach(row => row.replaceIfPossible()), 'quiet small'),
+      button('Keep all of mine', () => rows.forEach(row => row.keepMine()), 'quiet small')),
     h('p', { class: 'muted' }, preview.file_name + ' · ' + preview.skills.length + (preview.skills.length === 1 ? ' skill' : ' skills') +
       (preview.created_by ? ' · made with ' + preview.created_by : '') +
       (preview.created_at ? ' · ' + new Date(preview.created_at).toLocaleDateString('en-US') : '')),
     h('ul', { class: 'pack-skills' }, rows),
     preview.skipped.length > 0 && h('details', { class: 'disclosure' }, h('summary', {}, preview.skipped.length + ' entries will not be imported'),
       h('ul', {}, preview.skipped.map(item => h('li', { class: 'path' }, item)))),
-    h('label', { class: 'actions' }, keep, 'Keep the pack’s sync settings (otherwise imported skills stay in SkillDial until you turn sync on)'),
+    !preview.backup && h('label', { class: 'actions' }, keep, 'Keep the pack’s sync settings (otherwise imported skills stay in SkillDial until you turn sync on)'),
     feedback), apply);
   return dialog;
 }

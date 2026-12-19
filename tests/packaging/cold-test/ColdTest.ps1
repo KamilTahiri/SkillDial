@@ -10,7 +10,7 @@
                  that differs) and a Claude Code config with an unrelated MCP server, so Inspect-only has something
                  to show and the uninstall check can prove unrelated settings survive.
         Verify   Checks the downloaded setup against the release's published SHA-256 and shows its Mark of the Web
-                 (the zone that makes SmartScreen appear).  -Setup <path to SkillDial-Setup.exe>  -Version 3.0.0
+                 (the zone that makes SmartScreen appear).  -Setup <path to SkillDial-Setup.exe>  -Version 3.1.0
         Status   Shows what SkillDial has registered: install, Apps & features entry, sign-in entry, MCP entries,
                  running processes and the skill library.
         Check    After uninstalling: fails loudly if anything SkillDial registered is left, and confirms the skill
@@ -21,7 +21,7 @@
 param(
     [Parameter(Mandatory)] [ValidateSet('Seed', 'Verify', 'Status', 'Check')] [string]$Step,
     [string]$Setup = (Join-Path $env:USERPROFILE 'Downloads\SkillDial-Setup.exe'),
-    [string]$Version = '3.0.0'
+    [string]$Version = '3.1.0'
 )
 
 $ErrorActionPreference = 'Stop'

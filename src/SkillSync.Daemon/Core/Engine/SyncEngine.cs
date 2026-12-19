@@ -194,7 +194,9 @@ public sealed partial class SyncEngine : IAsyncDisposable
                 skill.IsCatalogOnly && skill.CatalogId is { } id && _catalog.MatchesInstructions(id, term));
         }
 
-        return source.OrderBy(skill => skill.SourceCategory switch { "user" => 0, "template" => 1, "system" => 2, _ => 3 })
+        // A search lists name matches first (SkillSearch.Rank); without one every skill ranks the same.
+        return source.OrderBy(skill => SkillSearch.Rank(skill, query))
+            .ThenBy(skill => skill.SourceCategory switch { "user" => 0, "template" => 1, "system" => 2, _ => 3 })
             .ThenBy(skill => skill.GetEffectiveTitle(), StringComparer.OrdinalIgnoreCase)
             .ThenBy(skill => skill.CatalogId, StringComparer.Ordinal);
     }

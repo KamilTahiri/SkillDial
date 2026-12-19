@@ -97,7 +97,7 @@ public sealed partial class SkillImporterService
             new Dictionary<string, string>(model.SupportingFiles), skipped.ToArray(),
             ImportNameExists(model.Name),
             DateTimeOffset.UtcNow.AddMinutes(15), existingName,
-            SkillDoctor.InspectScripts(model.SupportingFiles.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), model.InstructionsMarkdown));
+            SkillDoctor.InspectScripts(model.SupportingFiles.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), model.InstructionsMarkdown, model.Description + "\n" + model.WhenToUse));
         lock (_plansLock)
         {
             foreach (var id in _plans.Where(pair => !pair.Value.Applying && pair.Value.Plan.ExpiresAt < DateTimeOffset.UtcNow).Select(pair => pair.Key).ToArray())

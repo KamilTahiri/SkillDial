@@ -22,7 +22,9 @@ public sealed record SkillPackManifest(
     [property: JsonPropertyName("version")] int Version,
     [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt,
     [property: JsonPropertyName("created_by")] string CreatedBy,
-    [property: JsonPropertyName("skills")] IReadOnlyList<SkillPackEntry> Skills);
+    [property: JsonPropertyName("skills")] IReadOnlyList<SkillPackEntry> Skills,
+    [property: JsonPropertyName("backup")] bool Backup = false,
+    [property: JsonPropertyName("appearance")] IReadOnlyDictionary<string, SkillAppearance>? Appearance = null);
 
 public sealed record SkillPackPreviewSkill(
     [property: JsonPropertyName("name")] string Name,
@@ -42,7 +44,8 @@ public sealed record SkillPackPreview(
     [property: JsonPropertyName("created_at")] DateTimeOffset? CreatedAt,
     [property: JsonPropertyName("created_by")] string? CreatedBy,
     [property: JsonPropertyName("skills")] IReadOnlyList<SkillPackPreviewSkill> Skills,
-    [property: JsonPropertyName("skipped")] IReadOnlyList<string> Skipped);
+    [property: JsonPropertyName("skipped")] IReadOnlyList<string> Skipped,
+    [property: JsonPropertyName("backup")] bool Backup = false);
 
 /// <summary>What to do with one skill from a pack: import (new name allowed), replace the existing skill, or skip.</summary>
 public sealed record SkillPackChoice(
@@ -63,8 +66,11 @@ public sealed record SkillPackApplyResult(
 /// <c>.skillpack.zip</c>: a portable archive of canonical skills. Layout: <c>skillpack.json</c> (manifest) and
 /// <c>skills/&lt;name&gt;/SKILL.md</c> with every companion file beside it. Imports are reviewed first: names that
 /// collide, executable content and unreadable entries are reported before anything is written.
+/// A library backup (no names given) is the same archive with <c>backup: true</c> and each skill's badge
+/// (<c>appearance/</c>). Restoring it keeps every skill exactly as it was: authorship, scope, tags, delivery,
+/// import fingerprints and badge. Nothing machine-specific is included (no project paths, ledger, history or caches).
 /// </summary>
-public sealed class SkillPackService(SyncEngine engine)
+public sealed class SkillPackService(SyncEngine engine, SkillAppearanceService? appearance = null)
 {
     public const string Format = "skilldial.skillpack";
     /// <summary>Packs exported before the 3.0 rename; read like current ones.</summary>
@@ -73,7 +79,11 @@ public sealed class SkillPackService(SyncEngine engine)
     private const int MaxEntries = 4096;
     private const long MaxExpandedBytes = 64L * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Expires, List<(SkillPackPreviewSkill Preview, CanonicalSkillModel Model)> Skills)> _plans = new();
+    private const int MaxBadgeBytes = SkillAppearanceService.MaxImageBytes;
+    private readonly ConcurrentDictionary<string, PackPlan> _plans = new();
+
+    private sealed record PackPlan(DateTimeOffset Expires, List<(SkillPackPreviewSkill Preview, CanonicalSkillModel Model)> Skills,
+        bool Backup, IReadOnlyDictionary<string, SkillAppearance> Appearance, IReadOnlyDictionary<string, byte[]> Images);
 
     public static string Version => typeof(SkillPackService).Assembly.GetName().Version?.ToString(3) ?? "1";
 
@@ -85,6 +95,9 @@ public sealed class SkillPackService(SyncEngine engine)
                 : engine.ListSkills(category: "user").Select(skill => engine.GetSkill(skill.Name)!).Where(skill => skill is not null))
             .DistinctBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (models.Count == 0) throw new ArgumentException("There are no skills to export.");
+        var backup = names is not { Count: > 0 };
+        var badges = new SortedDictionary<string, SkillAppearance>(StringComparer.Ordinal);
+        var writtenImages = new HashSet<string>(StringComparer.Ordinal);
 
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
@@ -100,8 +113,22 @@ public sealed class SkillPackService(SyncEngine engine)
                 foreach (var (relative, content) in files) Write(zip, $"skills/{copy.Name}/{SkillPaths.NormalizeRelative(relative)}", content);
                 entries.Add(new SkillPackEntry(copy.Name, copy.GetEffectiveTitle(), copy.Description, copy.Revision,
                     files.Select(pair => SkillPaths.NormalizeRelative(pair.Key)).ToArray(), ContentHasher.ComputeSemanticHash(copy)));
+                if (backup && appearance?.Get(copy.Name) is { } badge)
+                {
+                    if (badge.Icon is not null) badges[copy.Name] = badge with { Image = null };
+                    else if (badge.Image is not null && appearance.ReadImageBytes(badge.Image) is { } image)
+                    {
+                        badges[copy.Name] = badge;
+                        if (writtenImages.Add(badge.Image))
+                        {
+                            using var stream = zip.CreateEntry("appearance/" + badge.Image, CompressionLevel.NoCompression).Open();
+                            stream.Write(image);
+                        }
+                    }
+                }
             }
-            Write(zip, "skillpack.json", JsonSerializer.Serialize(new SkillPackManifest(Format, 1, DateTimeOffset.UtcNow, "SkillDial " + Version, entries), Json));
+            Write(zip, "skillpack.json", JsonSerializer.Serialize(new SkillPackManifest(Format, 1, DateTimeOffset.UtcNow, "SkillDial " + Version, entries,
+                backup, backup ? badges : null), Json));
         }
         return buffer.ToArray();
     }
@@ -143,11 +170,27 @@ public sealed class SkillPackService(SyncEngine engine)
 
         var skipped = new List<string>();
         var groups = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        var images = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var isBackup = manifest?.Backup == true;
         long expanded = 0;
         foreach (var entry in archive.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name)))
         {
             var path = entry.FullName.Replace('\\', '/');
             if (path == "skillpack.json") continue;
+            if (isBackup && path.StartsWith("appearance/", StringComparison.Ordinal) && path.Count(character => character == '/') == 1)
+            {
+                // Badge images: checked like an upload (PNG, JPEG or WebP, at most 256 KB) before anything uses them.
+                if (entry.Length <= MaxBadgeBytes)
+                {
+                    using var stream = entry.Open();
+                    using var copy = new MemoryStream();
+                    stream.CopyTo(copy);
+                    try { SkillAppearanceService.DecodeImage(Convert.ToBase64String(copy.ToArray()), out _); images[entry.Name] = copy.ToArray(); }
+                    catch (ArgumentException) { skipped.Add(path + " (not a badge image)"); }
+                }
+                else skipped.Add(path + " (badge image too large)");
+                continue;
+            }
             var segments = path.Split('/');
             if (segments.Length < 3 || segments[0] != "skills") { skipped.Add(path + " (outside skills/)"); continue; }
             expanded += entry.Length;
@@ -189,14 +232,18 @@ public sealed class SkillPackService(SyncEngine engine)
             var providers = Enum.GetValues<ProviderType>().Where(provider => provider != ProviderType.Canonical && model.IsEnabledFor(provider))
                 .Select(provider => provider.ToString().ToLowerInvariant()).ToArray();
             plan.Add((new SkillPackPreviewSkill(slug, model.GetEffectiveTitle(), model.Description, files.Keys.Order(StringComparer.Ordinal).ToArray(),
-                exists, same, suggested, SkillDoctor.InspectScripts(files.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), model.InstructionsMarkdown),
+                exists, same, suggested, SkillDoctor.InspectScripts(files.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), model.InstructionsMarkdown, model.Description + "\n" + model.WhenToUse),
                 model.InstructionsMarkdown, providers), model));
         }
         if (plan.Count == 0) throw new ArgumentException("No skills were found in this pack." + (skipped.Count > 0 ? " Skipped: " + string.Join("; ", skipped.Take(5)) : string.Empty));
 
         var id = Guid.NewGuid().ToString("N");
-        _plans[id] = (DateTimeOffset.UtcNow.AddMinutes(30), plan);
-        return new SkillPackPreview(id, fileName ?? "skillpack.zip", manifest?.CreatedAt, manifest?.CreatedBy, plan.Select(item => item.Item1).ToArray(), skipped);
+        var badges = isBackup && manifest?.Appearance is { } listed
+            ? listed.Where(pair => pair.Value.Icon is not null || pair.Value.Image is not null && images.ContainsKey(pair.Value.Image))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, SkillAppearance>(StringComparer.OrdinalIgnoreCase);
+        _plans[id] = new PackPlan(DateTimeOffset.UtcNow.AddMinutes(30), plan, isBackup, badges, images);
+        return new SkillPackPreview(id, fileName ?? "skillpack.zip", manifest?.CreatedAt, manifest?.CreatedBy, plan.Select(item => item.Item1).ToArray(), skipped, isBackup);
     }
 
     public async Task<SkillPackApplyResult> ApplyAsync(string packId, SkillPackApplyRequest request, CancellationToken ct = default)
@@ -207,6 +254,17 @@ public sealed class SkillPackService(SyncEngine engine)
         var replaced = new List<string>();
         var skipped = new List<string>();
         var choices = request.Choices.ToDictionary(choice => choice.Name, StringComparer.OrdinalIgnoreCase);
+        // Badges of a restored backup follow the skill, also when it was restored under a new name.
+        void RestoreBadge(string original, string name)
+        {
+            if (!plan.Backup || appearance is null || !plan.Appearance.TryGetValue(original, out var badge)) return;
+            try
+            {
+                if (badge.Icon is not null) appearance.SetIcon(name, badge.Icon);
+                else if (badge.Image is not null && plan.Images.TryGetValue(badge.Image, out var image)) appearance.SetImage(name, Convert.ToBase64String(image));
+            }
+            catch (ArgumentException) { }
+        }
         foreach (var (preview, source) in plan.Skills)
         {
             var choice = choices.GetValueOrDefault(preview.Name) ?? new SkillPackChoice(preview.Name, preview.NameExists ? "skip" : "import");
@@ -215,8 +273,9 @@ public sealed class SkillPackService(SyncEngine engine)
             model.SourceCategory = "user";
             model.IsCatalogOnly = false;
             model.CatalogId = null;
-            model.Passthrough["import_source"] = "skillpack";
-            if (!request.KeepSyncSettings)
+            // A restored backup is the user's own library: keep authorship, import fingerprints and delivery as saved.
+            if (!plan.Backup) model.Passthrough["import_source"] = "skillpack";
+            if (!plan.Backup && !request.KeepSyncSettings)
                 foreach (var provider in Enum.GetValues<ProviderType>().Where(provider => provider != ProviderType.Canonical))
                     model.SetEnabledFor(provider, false);
             if (choice.Action == "replace")
@@ -224,6 +283,7 @@ public sealed class SkillPackService(SyncEngine engine)
                 if (!preview.NameExists) throw new ArgumentException($"'{preview.Name}' does not exist yet; import it instead.");
                 await engine.UpsertSkillDirectAsync(model, "skillpack", ct).ConfigureAwait(false);
                 replaced.Add(preview.Name);
+                RestoreBadge(preview.Name, preview.Name);
             }
             else if (choice.Action == "import")
             {
@@ -234,6 +294,7 @@ public sealed class SkillPackService(SyncEngine engine)
                 if (name != preview.Name) model.Title = model.GetEffectiveTitle();
                 await engine.CreateSkillAsync(model, "skillpack", ct).ConfigureAwait(false);
                 imported.Add(name);
+                RestoreBadge(preview.Name, name);
             }
             else throw new ArgumentException("Choose import, replace or skip for " + preview.Name + ".");
         }

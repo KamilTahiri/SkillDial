@@ -64,9 +64,9 @@ public static class SkillDoctor
 
     private static readonly (string Concern, Regex Pattern)[] RiskyPatterns =
     [
-        ("Downloads and runs remote code", new Regex(@"(curl|wget|iwr|Invoke-WebRequest)[^\n|]{0,200}\|\s*(sh|bash|zsh|python\d?|iex|Invoke-Expression|pwsh|powershell)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
-        ("Evaluates dynamic code", new Regex(@"\b(Invoke-Expression|iex\s*\(|eval\s*\(|exec\s*\(|new Function\s*\()", RegexOptions.Compiled)),
-        ("Encoded command", new Regex(@"-(enc|EncodedCommand)\s+[A-Za-z0-9+/=]{20,}|base64\s+(-d|--decode)", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
+        (DownloadsAndRuns, new Regex(@"(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,200}\|\s*(sh|bash|zsh|python\d?|iex|Invoke-Expression|pwsh|powershell)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
+        ("Evaluates dynamic code", new Regex(@"\b(eval\s*\(|exec\s*\(|new Function\s*\()|(?i:\bInvoke-Expression\b|\biex\s*[\(\$'""]|\|\s*iex\b)", RegexOptions.Compiled)),
+        (EncodedCommand, new Regex(@"-(enc|EncodedCommand)\s+[A-Za-z0-9+/=]{20,}|base64\s+(-d|--decode)", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
         ("Deletes files recursively", new Regex(@"\brm\s+-[a-z]*r[a-z]*f|\bRemove-Item\b[^\n]*-Recurse|\brmdir\s+/s\b|shutil\.rmtree", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
         ("Elevates privileges", new Regex(@"\bsudo\b|\bRunAs\b|-Verb\s+RunAs|\bchmod\s+\+s\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
         ("Reads credential stores", new Regex(@"\.ssh[\\/]|\.aws[\\/]credentials|\.netrc|\bKeychain\b|Credential Manager|id_rsa", RegexOptions.IgnoreCase | RegexOptions.Compiled)),
@@ -78,20 +78,67 @@ public static class SkillDoctor
     private static readonly Regex ShellFence = new(@"^\s*(```|~~~)\s*(bash|sh|shell|zsh|powershell|pwsh|ps1|cmd|bat|console)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Multiline);
     public static int EstimateTokens(string? text) => string.IsNullOrEmpty(text) ? 0 : (int)Math.Ceiling(text.Length / 4.0);
 
-    /// <summary>Lists executable files in a bundle and the risky patterns found in each.</summary>
-    public static IReadOnlyList<ScriptFinding> InspectScripts(IReadOnlyDictionary<string, string?> files, string? instructions = null)
+    private const string DownloadsAndRuns = "Downloads and runs remote code";
+    private const string EncodedCommand = "Encoded command";
+    public const string HiddenCharactersConcern = "Hidden or direction-changing characters";
+
+    /// <summary>
+    /// Characters a reader cannot see but an agent reads: zero-width characters, bidi embeddings, overrides and isolates
+    /// ("Trojan Source"), invisible Unicode tag characters (U+E0000–E007F, used to smuggle text) and a byte order mark
+    /// inside the text. A zero-width (non-)joiner between two non-ASCII characters is normal script or emoji use and is allowed.
+    /// </summary>
+    private static readonly Regex HiddenCharacter = new(@"[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]", RegexOptions.Compiled);
+
+    /// <summary>Hidden characters in <paramref name="text"/>: the line, the code points and whether any can reorder or smuggle text.</summary>
+    public static IReadOnlyList<(int Line, string CodePoints, bool Dangerous)> FindHiddenCharacters(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return [];
+        var byLine = new SortedDictionary<int, (SortedSet<string> Points, bool Dangerous)>();
+        foreach (Match match in HiddenCharacter.Matches(text))
+        {
+            var value = char.ConvertToUtf32(match.Value, 0);
+            if (value == 0xFEFF && match.Index == 0) continue;
+            if (value is 0x200C or 0x200D && match.Index > 0 && match.Index + 1 < text.Length && text[match.Index - 1] > 0x7F && text[match.Index + 1] > 0x7F) continue;
+            var line = 1;
+            for (var i = 0; i < match.Index; i++) if (text[i] == '\n') line++;
+            var dangerous = value is >= 0x202A and <= 0x202E or >= 0x2066 and <= 0x2069 or >= 0xE0000;
+            if (!byLine.TryGetValue(line, out var entry)) byLine[line] = entry = (new SortedSet<string>(StringComparer.Ordinal), false);
+            entry.Points.Add($"U+{value:X4}");
+            byLine[line] = (entry.Points, entry.Dangerous || dangerous);
+        }
+        return byLine.Select(pair => (pair.Key, string.Join(" ", pair.Value.Points), pair.Value.Dangerous)).ToList();
+    }
+
+    private static List<string> ConcernsIn(string text, bool allPatterns)
+    {
+        var concerns = RiskyPatterns.Where(item => (allPatterns || item.Concern is DownloadsAndRuns or EncodedCommand) && item.Pattern.IsMatch(text))
+            .Select(item => item.Concern).ToList();
+        if (FindHiddenCharacters(text).Count > 0) concerns.Add(HiddenCharactersConcern);
+        return concerns;
+    }
+
+    /// <summary>
+    /// Lists what to review before an agent uses a bundle: every executable file with the risky patterns found in it, any
+    /// other text file that hides characters, and SKILL.md (with its description) when it shows shell commands or holds
+    /// the strongest warning signs (remote code piped into a shell, encoded commands, hidden characters).
+    /// </summary>
+    public static IReadOnlyList<ScriptFinding> InspectScripts(IReadOnlyDictionary<string, string?> files, string? instructions = null, string? description = null)
     {
         var results = new List<ScriptFinding>();
         foreach (var (path, content) in files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            if (!ScriptLanguages.TryGetValue(Path.GetExtension(path), out var language)) continue;
-            var concerns = content is null ? [] : RiskyPatterns.Where(item => item.Pattern.IsMatch(content)).Select(item => item.Concern).ToList();
-            results.Add(new ScriptFinding(path, language, concerns));
+            if (ScriptLanguages.TryGetValue(Path.GetExtension(path), out var language))
+                results.Add(new ScriptFinding(path, language, content is null ? [] : ConcernsIn(content, allPatterns: true)));
+            else if (content is not null && FindHiddenCharacters(content).Count > 0)
+                results.Add(new ScriptFinding(path, "Text file", [HiddenCharactersConcern]));
         }
-        if (!string.IsNullOrEmpty(instructions) && ShellFence.IsMatch(instructions))
+        var skillText = (description ?? "") + "\n" + (instructions ?? "");
+        if (!string.IsNullOrWhiteSpace(skillText))
         {
-            var concerns = RiskyPatterns.Where(item => item.Pattern.IsMatch(instructions)).Select(item => item.Concern).ToList();
-            results.Insert(0, new ScriptFinding("SKILL.md", "Shell commands in instructions", concerns));
+            var shell = !string.IsNullOrEmpty(instructions) && ShellFence.IsMatch(instructions);
+            var concerns = ConcernsIn(skillText, allPatterns: shell);
+            if (shell || concerns.Count > 0)
+                results.Insert(0, new ScriptFinding("SKILL.md", shell ? "Shell commands in instructions" : "Instructions", concerns));
         }
         return results;
     }
@@ -217,10 +264,25 @@ public static class SkillDoctor
         CheckSecrets("SKILL.md", skill.InstructionsMarkdown + "\n" + skill.Description + "\n" + skill.WhenToUse);
         foreach (var (path, content) in skill.SupportingFiles) CheckSecrets(path, content);
 
-        // 5. Executable content.
-        var scripts = InspectScripts(skill.SupportingFiles.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), skill.InstructionsMarkdown);
-        foreach (var script in scripts.Where(script => script.Concerns.Count > 0))
-            findings.Add(new("script-risk", "warning", $"{script.Path}: {string.Join(", ", script.Concerns)}.", script.Path));
+        // 5. Hidden characters: invisible to the reader, read by the agent. Bidi overrides and tag characters are errors.
+        void CheckHidden(string file, string? text)
+        {
+            foreach (var (line, points, dangerous) in FindHiddenCharacters(text))
+                findings.Add(new("hidden-characters", dangerous ? "error" : "warning",
+                    $"Hidden characters ({points}) {(dangerous ? "can reorder or smuggle text an agent reads" : "are invisible here but read by the agent")}. Remove them unless you put them there on purpose.",
+                    file, line));
+        }
+        CheckHidden("description", skill.Description + "\n" + skill.WhenToUse);
+        CheckHidden("SKILL.md", skill.InstructionsMarkdown);
+        foreach (var (path, content) in skill.SupportingFiles) CheckHidden(path, content);
+
+        // 6. Executable content (hidden characters are reported above).
+        var scripts = InspectScripts(skill.SupportingFiles.ToDictionary(pair => pair.Key, pair => (string?)pair.Value), skill.InstructionsMarkdown, skill.Description + "\n" + skill.WhenToUse);
+        foreach (var script in scripts)
+        {
+            var concerns = script.Concerns.Where(concern => concern != HiddenCharactersConcern).ToList();
+            if (concerns.Count > 0) findings.Add(new("script-risk", "warning", $"{script.Path}: {string.Join(", ", concerns)}.", script.Path));
+        }
 
         var tokens = new Dictionary<string, TokenBudget>
         {

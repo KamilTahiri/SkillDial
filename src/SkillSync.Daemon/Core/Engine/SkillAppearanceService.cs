@@ -130,6 +130,15 @@ public sealed partial class SkillAppearanceService(ProviderDiscoveryService disc
         File.Move(temp, IndexPath, overwrite: true);
     }
 
+    /// <summary>The raw bytes of an uploaded badge image (for backups), or null when the file is missing or the name is unsafe.</summary>
+    public byte[]? ReadImageBytes(string file)
+    {
+        if (file.IndexOfAny(['/', '\\']) >= 0 || file.Contains("..", StringComparison.Ordinal)) return null;
+        try { return File.ReadAllBytes(Path.Combine(ImageRoot, file)); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
     private string? ReadImage(string file)
     {
         if (file.IndexOfAny(['/', '\\']) >= 0 || file.Contains("..", StringComparison.Ordinal)) return null;

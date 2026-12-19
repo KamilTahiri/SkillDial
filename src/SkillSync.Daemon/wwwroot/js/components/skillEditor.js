@@ -63,7 +63,7 @@ export function createEditor(root, app) {
     const summary = h('textarea', { rows: '2', maxlength: '1024' }, baseline.description ?? '');
     const trigger = h('textarea', { rows: '2', maxlength: '1024' }, baseline.when_to_use ?? '');
     const instructions = h('textarea', { class: 'instructions', rows: '10' }, baseline.instructions_markdown ?? '');
-    const tags = h('input', { class: 'input', value: (baseline.tags ?? []).join(', '), list: 'editor-tag-suggestions' });
+    const tags = h('input', { spellcheck: 'false', class: 'input', value: (baseline.tags ?? []).join(', '), list: 'editor-tag-suggestions' });
     const suggestionList = h('datalist', { id: 'editor-tag-suggestions' },
       snapshot.tags.map(tag => h('option', { value: tag.tag })));
     const deploy = Object.fromEntries(Object.entries(PROVIDERS).map(([key, label]) => [key, {

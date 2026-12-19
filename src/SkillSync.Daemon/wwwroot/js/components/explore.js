@@ -607,9 +607,9 @@ export function createExplore(root, app) {
           }
           const planScripts = importPlan.scripts ?? scripts;
           const targets = deploy.selected();
-          if (planScripts.length && !await confirmAction('Import a skill that contains scripts?',
+          if (planScripts.length && !await confirmAction(planScripts.some(script => script.concerns.length) ? 'Import a skill with warnings?' : 'Import a skill that contains scripts?',
             (review.repo ?? 'This source') + (trust ? ' (' + trust + ')' : '') + ' ships ' + planScripts.length +
-              (planScripts.length === 1 ? ' item' : ' items') + ' an agent may run: ' + planScripts.map(script => script.path +
+              (planScripts.length === 1 ? ' item' : ' items') + ' to review: ' + planScripts.map(script => script.path +
               (script.concerns.length ? ' (' + script.concerns.join(', ') + ')' : '')).join(' · ') + '. ' +
               (targets.length ? 'SkillDial imports it and syncs it to ' + targets.map(id => PROVIDER_NAMES[id] ?? id).join(', ') + ' right away.'
                 : 'SkillDial imports it into your library only.'),
@@ -658,9 +658,9 @@ export function createExplore(root, app) {
     const risky = scripts.filter(script => script.concerns.length);
     const scriptReview = scripts.length > 0 && h('div', { class: 'script-review', 'data-risk': String(risky.length > 0) },
       icon('info'),
-      h('div', {}, h('strong', {}, risky.length ? 'Review scripts before importing' : 'Contains executable content'),
-        h('p', {}, scripts.length + (scripts.length === 1 ? ' item' : ' items') + ' an agent may run' +
-          (risky.length ? ' · ' + risky.length + ' with risky patterns' : '') + '. Open each one below.'),
+      h('div', {}, h('strong', {}, risky.length ? 'Review warnings before importing' : 'Contains executable content'),
+        h('p', {}, scripts.length + (scripts.length === 1 ? ' item' : ' items') + ' to review (scripts, shell commands or hidden characters)' +
+          (risky.length ? ' · ' + risky.length + ' with warnings' : '') + '. Open each one below.'),
         h('p', { class: 'script-trust' }, 'Source: ' + (review.repo ?? review.source ?? 'unknown') + ' · ' + (trust || 'no GitHub stars data')),
         h('ul', {}, scripts.map(script => h('li', {},
           button(script.path, () => script.path === 'SKILL.md' ? selectTab('') : openFile(script.path), 'quiet small script-link'),

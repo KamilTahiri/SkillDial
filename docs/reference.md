@@ -51,7 +51,7 @@ From chat: `inspect_projects` shows what each project receives and its `director
 An agent only loads a skill when your prompt matches its description. Two skills with similar descriptions compete, and the wrong one may win.
 
 - **Test triggers** (Library header, or Ctrl+K): type a prompt you would really write. SkillDial ranks the skills that would load and shows the words that matched. Project-only skills can be included.
-- **Run Library Audit**: Skill Doctor on every skill. It groups **trigger collisions** (descriptions that overlap), lists **missing companions** (a skill that refers to one you do not have) and flags over-long or vague descriptions.
+- **Run Library Audit**: Skill Doctor on every skill. It groups **trigger collisions** (descriptions that overlap), lists **missing companions** (a skill that refers to one you do not have) and flags over-long or vague descriptions. It also flags risky commands and **hidden characters** (zero-width or direction-changing Unicode an agent reads but you cannot see).
 - **Fix**: make each colliding description name what is specific to it, or move one of them to Project-only. Run the tester again to confirm the right skill comes first.
 - **Conflicting copies**: when a tool's copy differs from your library, the card shows *needs review*. The review compares both side by side; keep either version. A safety backup is kept, and *Diagnostics* can restore it.
 
@@ -68,10 +68,11 @@ Skills you installed with `npx skills add` are linked to their upstream the firs
 
 ## Read the Library
 
-- **My Skills** (yours), **Active & Synced** (everything that reaches a tool), **Built-in & Templates** (OpenAI, Anthropic and Google built-ins found on disk, read-only; copy one to make it yours) and **System**. Tags, filters, instruction search and a Ctrl+K command palette.
+- **My Skills** (yours), **Active & Synced** (everything that reaches a tool), **Built-in & Templates** (OpenAI, Anthropic and Google built-ins found on disk, read-only; copy one to make it yours) and **System**. Tags, filters, instruction search (name matches first, then tags, descriptions and instructions) and a Ctrl+K command palette.
 - **Tool icons on a card** show where the skill is present. An icon with a dot is the tool the skill was adopted from: its *original copy*, which SkillDial keeps in step but never overwrites. Hover an icon for details.
 - **History**: 30 revisions per skill with diff and restore. Deleted skills go to a restorable trash.
-- **Skill packs**: export one skill, a selection or a backup as `.skillpack.zip`; importing one reviews name conflicts and scripts first.
+- **Library backup**: Settings › *Back up library* saves every personal skill with its tags, scope, sync choices and badge in one `.skillpack.zip`; *Restore from backup…* brings them back unchanged on any PC. Project folders, history and caches are not included.
+- **Skill packs**: export one skill or a selection as `.skillpack.zip`; importing one reviews name conflicts, scripts and hidden characters first.
 - **Diagnostics**: watched folders, *Verify & Sync All Folders*, conflict backups with compare and restore, and an activity log.
 
 ## Use SkillDial from chat: MCP tools

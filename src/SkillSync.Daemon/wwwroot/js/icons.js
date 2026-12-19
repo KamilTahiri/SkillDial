@@ -23,6 +23,7 @@ const outlines = {
   pin: line('M9 4h6l-1 6 3 3H7l3-3-1-6Zm3 9v7'),
   unpin: line('m4 4 16 16M9 4h6l-1 6 3 3h-4M7 13l3-3M12 13v7'),
   download: line('M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14'),
+  upload: line('M12 20V9m-4.5 4.5L12 9l4.5 4.5M5 4h14'),
   info: [['circle', { cx: 12, cy: 12, r: 9 }], ...line('M12 11v5m0-8.5v.5')],
   search: [['circle', { cx: 11, cy: 11, r: 7 }], ...line('m20 20-4-4')],
   edit: line('M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4'),
