@@ -20,7 +20,8 @@ public sealed record UpdateStatus(
     [property: JsonPropertyName("release_url")] string? ReleaseUrl,
     [property: JsonPropertyName("summary")] string Summary,
     [property: JsonPropertyName("checked_at")] DateTimeOffset CheckedAt,
-    [property: JsonPropertyName("error")] string? Error = null);
+    [property: JsonPropertyName("error")] string? Error = null,
+    [property: JsonPropertyName("current_dirty")] bool CurrentDirty = false);
 
 public sealed record UpdateApplyResult(
     [property: JsonPropertyName("started")] bool Started,
@@ -78,6 +79,7 @@ public sealed class UpdateService
     private readonly string _cacheDirectory;
     private readonly string _currentVersion;
     private readonly string? _currentCommit;
+    private readonly bool _currentDirty;
     private readonly Action<string> _launch;
     private UpdateStatus? _last;
     private ReleaseInfo? _release;
@@ -93,18 +95,37 @@ public sealed class UpdateService
         _runner = runner;
         _installDirectory = installDirectory;
         _cacheDirectory = cacheDirectory;
-        (_currentVersion, _currentCommit) = ParseInformationalVersion(informationalVersion ??
-            typeof(UpdateService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0");
+        var informational = informationalVersion ??
+            typeof(UpdateService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        (_currentVersion, _currentCommit) = ParseInformationalVersion(informational);
+        _currentDirty = IsDirtyBuild(informational);
     }
 
     public UpdateStatus? LastStatus => _last;
 
-    /// <summary>"1.4.0+abc123" → ("1.4.0", "abc123").</summary>
+    /// <summary>Marker Directory.Build.targets appends to the commit when the build had uncommitted changes.</summary>
+    public const string DirtySuffix = ".dirty";
+
+    /// <summary>"1.4.0+abc123" → ("1.4.0", "abc123"); "1.4.0+abc123.dirty" → ("1.4.0", "abc123").</summary>
     public static (string Version, string? Commit) ParseInformationalVersion(string value)
     {
         var plus = value.IndexOf('+');
-        return plus < 0 ? (value.Trim(), null) : (value[..plus].Trim(), value[(plus + 1)..].Trim() is { Length: > 0 } sha ? sha : null);
+        if (plus < 0) return (value.Trim(), null);
+        var sha = value[(plus + 1)..].Trim();
+        if (sha.EndsWith(DirtySuffix, StringComparison.OrdinalIgnoreCase)) sha = sha[..^DirtySuffix.Length];
+        return (value[..plus].Trim(), sha.Length > 0 ? sha : null);
     }
+
+    /// <summary>True when the build was made from a working tree with uncommitted changes, so its commit is only its base.</summary>
+    public static bool IsDirtyBuild(string informationalVersion) =>
+        informationalVersion.Trim().EndsWith(DirtySuffix, StringComparison.OrdinalIgnoreCase) && informationalVersion.Contains('+');
+
+    /// <summary>
+    /// The one update rule for both channels: only a strictly higher version is an update. A different commit under the
+    /// same version (a build stamped before its own commit, a rebuilt release) never is, nor is an older or unreadable one.
+    /// </summary>
+    public static bool IsNewer(string? latest, string? current) =>
+        ParseVersion(latest) is { } l && (ParseVersion(current) is not { } c || l > c);
 
     public static Version? ParseVersion(string? value)
     {
@@ -149,18 +170,20 @@ public sealed class UpdateService
         var latestCommit = head.Output.Split('\n')[0].Trim();
         var props = await _runner.RunAsync("git", ["-C", checkout, "show", "origin/main:Directory.Build.props"], checkout, ct).ConfigureAwait(false);
         var latestVersion = Regex.Match(props.Output, @"<Version>([^<]+)</Version>") is { Success: true } m ? m.Groups[1].Value.Trim() : null;
-        var newer = false;
-        if (!SameCommit(_currentCommit, latestCommit))
-        {
-            // Only offer origin/main when it contains this build, so a local build ahead of the remote is never "updated" backwards.
-            (int ExitCode, string Output) ancestor = _currentCommit is null ? (1, "") : await _runner.RunAsync("git", ["-C", checkout, "merge-base", "--is-ancestor", _currentCommit, latestCommit], checkout, ct).ConfigureAwait(false);
-            newer = ancestor.ExitCode == 0 || ParseVersion(latestVersion) > ParseVersion(_currentVersion);
-        }
+        // Only a higher version in origin/main is an update; newer commits under the same version are only reported.
+        var newer = IsNewer(latestVersion, _currentVersion);
+        var sameCommit = SameCommit(_currentCommit, latestCommit);
+        var behind = false;
+        if (!newer && !sameCommit && _currentCommit is not null)
+            behind = (await _runner.RunAsync("git", ["-C", checkout, "merge-base", "--is-ancestor", _currentCommit, latestCommit], checkout, ct).ConfigureAwait(false)).ExitCode == 0;
+        var dirty = _currentDirty ? $" This build also had uncommitted changes on top of {Short(_currentCommit)}." : "";
         var summary = newer
-            ? $"origin/main ({Short(latestCommit)}{(latestVersion is null ? "" : ", v" + latestVersion)}) is newer than this build ({Short(_currentCommit)})."
-            : SameCommit(_currentCommit, latestCommit)
-                ? "This build matches origin/main."
-                : $"This build ({Short(_currentCommit)}) is ahead of origin/main ({Short(latestCommit)}). Push it to publish the change.";
+            ? $"origin/main ({Short(latestCommit)}, v{latestVersion}) is newer than this build (v{_currentVersion}, {Short(_currentCommit)})."
+            : sameCommit
+                ? "This build matches origin/main." + dirty
+                : behind
+                    ? $"origin/main has newer commits under the same version ({_currentVersion}). Bump the version to publish them as an update." + dirty
+                    : $"This build ({Short(_currentCommit)}) is ahead of origin/main ({Short(latestCommit)}). Push it to publish the change." + dirty;
         return Status(latestVersion, latestCommit, newer, "source", "source-checkout", $"https://github.com/{Repository}/commits/main", summary);
     }
 
@@ -181,17 +204,17 @@ public sealed class UpdateService
             return Status(null, null, false, "none", "none", null, "No release information was available.",
                 error ?? "GitHub did not return a release. If the repository is private, install and sign in to the GitHub CLI (gh).");
         _release = release;
-        var latest = ParseVersion(release.Version);
-        var current = ParseVersion(_currentVersion);
-        var newer = latest > current || (latest == current && release.Commit is not null && _currentCommit is not null && !SameCommit(release.Commit, _currentCommit));
+        var newer = IsNewer(release.Version, _currentVersion);
         var summary = newer
             ? $"SkillDial {release.Version} is available (you have {_currentVersion})."
-            : $"You have the latest release ({_currentVersion}).";
+            : ParseVersion(release.Version) < ParseVersion(_currentVersion)
+                ? $"This build ({_currentVersion}) is newer than the latest release ({release.Version})."
+                : $"You have the latest release ({_currentVersion}).";
         return Status(release.Version, release.Commit, newer, newer && release.SetupUrl is not null ? "installer" : "none", source, release.Url, summary);
     }
 
     private UpdateStatus Status(string? latestVersion, string? latestCommit, bool available, string method, string source, string? url, string summary, string? error = null) =>
-        new(_currentVersion, _currentCommit, latestVersion, latestCommit, available, available ? method : "none", source, url, summary, DateTimeOffset.UtcNow, error);
+        new(_currentVersion, _currentCommit, latestVersion, latestCommit, available, available ? method : "none", source, url, summary, DateTimeOffset.UtcNow, error, _currentDirty);
 
     private static string Short(string? sha) => sha is null ? "unknown" : sha[..Math.Min(7, sha.Length)];
 

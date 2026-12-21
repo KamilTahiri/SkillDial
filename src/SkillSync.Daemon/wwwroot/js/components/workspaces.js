@@ -73,7 +73,7 @@ export function createWorkspaces(root, app) {
         h('small', { class: 'muted' }, plural((item.delivered ?? item.skills).length, 'skill', 'skills') +
           (item.tags?.length ? ' · ' + item.tags.map(tag => '#' + tag).join(' ') : '') +
           (directories.length > 1 ? ' · ' + plural(directories.length, 'directory', 'directories')
-            : item.umbrella ? ' · umbrella, ' + (item.children?.length ?? 0) + (item.children?.length === 1 ? ' folder' : ' folders') : '') +
+            : item.umbrella ? ' · umbrella, ' + plural(item.children?.length ?? 0, 'subfolder', 'subfolders') : '') +
           (directories.some(isMissing) ? ' · folder missing' : directories.some(dir => dir.issues.length) ? ' · needs attention' : '')));
     }));
     const current = projects().find(item => item.id === selectedId);
@@ -419,11 +419,12 @@ export function createWorkspaces(root, app) {
     const view = h('section', { class: 'workspace-detail', 'aria-label': workspace.name },
       h('header', { class: 'workspace-head' },
         h('div', { class: 'workspace-head-main' }, h('h2', {}, workspace.name),
+          // The Directories bar below already names and counts the folders, so the header only adds what it cannot show.
           multi
-            ? h('p', { class: 'muted', 'data-directory-count': '' }, plural(directories.length, 'directory', 'directories') + ' · ' +
+            ? h('p', { class: 'muted', 'data-project-summary': '' },
               filesWritten + ' files written · ' + (synced ? 'synced ' + relativeTime(synced) : 'not synced yet'))
             : [h('p', { class: 'path muted' }, workspace.path, ' ', button([icon('copy')], () => copy(workspace.path), 'small icon-only quiet', { 'aria-label': 'Copy project path', title: 'Copy path' })),
-              h('p', { class: 'muted' }, workspace.exists ? workspace.file_count + ' files written · ' +
+              h('p', { class: 'muted', 'data-project-summary': '' }, workspace.exists ? workspace.file_count + ' files written' + (workspace.git_repo ? ' · Git' : '') + ' · ' +
                 (workspace.last_synced_at ? 'synced ' + relativeTime(workspace.last_synced_at) : 'not synced yet') : 'The folder was not found.')]),
         h('div', { class: 'actions' }, addSkills, !missing && sync, remove),
         autoSync,
@@ -449,7 +450,7 @@ export function createWorkspaces(root, app) {
       h('div', { class: 'settings-group' }, h('h3', {}, 'Git'),
         h('label', { class: 'checkbox-row' }, keepLocalBox, ' Keep local (add generated skill folders to .git/info/exclude)'),
         h('small', { class: 'field-help' }, gitRepo
-          ? (multi ? 'Applies to every directory. ' : '') + (workspace.umbrella || multi ? 'On: each subfolder that is a Git repository lists the generated folders in its own .git/info/exclude. ' : 'On: the generated folders stay out of git status and commits, which suits solo work. ') +
+          ? (multi ? 'Applies to every directory. ' : '') + 'On: the skill folders stay out of commits, which suits solo work. ' +
             'Off: commit them so everyone who clones the repository gets the skills.'
           : 'This folder is not a Git repository, so there is nothing to exclude.')),
       foot);
@@ -604,8 +605,9 @@ export function createWorkspaces(root, app) {
 
   /**
    * The project's folders, right under Auto-sync tags: a one-line bar (toggle, summary, alerts, + Add directory) that is
-   * always visible, and rows that unfold on demand. Each row has its path, state, umbrella switch, its umbrella subfolders
-   * folded behind one line, and (with several folders) Remove directory plus a small menu holding Detach.
+   * always visible, and rows that unfold on demand. With several folders each row has its path, state, Remove directory and a
+   * small menu holding Detach; every row has the umbrella switch and its subfolders, listed at once in a capped scroll area.
+   * Nothing the header or the bar already shows (path, file count, subfolder count of a single folder) is repeated here.
    */
   function directoriesPanel(workspace, directories, umbrellas, onChange) {
     const multi = directories.length > 1;
@@ -626,30 +628,33 @@ export function createWorkspaces(root, app) {
         if (event.key === 'Escape' && menu.open) { event.stopPropagation(); menu.open = false; menu.firstElementChild.focus(); }
       });
       const state = missing ? 'Folder not found' : dir.file_count + ' files written' + (dir.git_repo ? ' · Git' : '');
-      return h('li', { class: 'directory-row', 'data-directory': dir.id },
-        h('div', { class: 'directory-head' },
+      // A single folder's path, file count and notices are already in the project header, so its row holds only options.
+      return h('li', { class: 'directory-row' + (multi ? '' : ' single'), 'data-directory': dir.id },
+        multi && h('div', { class: 'directory-head' },
           h('span', { class: 'directory-icon' }, icon('projects')),
           h('div', { class: 'directory-main' },
             h('span', { class: 'directory-path' }, h('code', { class: 'path' }, dir.path), ' ',
               button([icon('copy')], () => copy(dir.path), 'small icon-only quiet', { 'aria-label': 'Copy path of ' + folderName(dir.path), title: 'Copy path' })),
             h('small', { class: 'muted' }, state)),
-          multi && h('div', { class: 'directory-actions' },
+          h('div', { class: 'directory-actions' },
             button('Remove directory', () => removeDirectory(workspace, directories, dir), 'small quiet danger',
               { 'data-remove-directory': dir.id, 'aria-label': 'Remove directory ' + dir.path + ' from ' + workspace.name }),
             menu)),
-        // A single folder shows these notices at the top of the project already.
         multi && missing && folderMissing(dir),
         multi && dir.moved_from && !missing && moveNote(dir),
         h('div', { class: 'directory-options' },
           h('label', { class: 'checkbox-row' }, box, ' Umbrella folder (sync into each direct subfolder)'),
-          // Subfolders fold behind one line, so an umbrella with dozens of them stays one row tall.
+          // Subfolders show as soon as the panel opens, in their own capped scroll area so dozens never push the skills down.
+          // A single folder's bar already counts them; with several folders each row counts its own.
           dir.umbrella && (children.length
-            ? h('details', { class: 'umbrella-children', 'data-umbrella-children': '' },
-              h('summary', {}, children.length + (children.length === 1 ? ' subfolder receives the skills' : ' subfolders receive the skills')),
-              h('ul', { class: 'chips' }, children.map(child => h('li', { class: 'chip' }, icon('projects'), child))))
+            ? h('div', { class: 'umbrella-children', 'data-umbrella-children': '' },
+              multi && h('small', { class: 'muted' }, plural(children.length, 'subfolder gets', 'subfolders get') + ' the skills'),
+              h('ul', { class: 'chips', 'aria-label': 'Subfolders of ' + folderName(dir.path) + ' that get the skills', tabindex: '0' },
+                children.map(child => h('li', { class: 'chip' }, icon('projects'), child))))
             : h('small', { class: 'muted', 'data-umbrella-children': '' }, 'No subfolders yet: new ones get the skills automatically.'))),
-        served.length > 0 && h('small', { class: 'field-help', 'data-served-in': dir.id }, plural(served.length, 'skill is', 'skills are') +
-          ' already written into this folder by the umbrella project above it, so they are synced once, from there.'));
+        served.length > 0 && h('small', { class: 'field-help', 'data-served-in': dir.id,
+          title: 'The umbrella project above this folder already writes them here, so they are synced once, from there.' },
+          plural(served.length, 'skill comes', 'skills come') + ' from the umbrella above.'));
     };
     // Alerts stay on the bar, so a folded panel never hides a missing or moved folder.
     const missingCount = directories.filter(isMissing).length;
@@ -667,8 +672,7 @@ export function createWorkspaces(root, app) {
       h('small', { class: 'field-help' }, (multi
         ? 'Every directory gets the same skills, followed tags and exclusions. Umbrella mode is set per folder. '
         : 'Add a directory to give another folder exactly the same skills, followed tags and exclusions, managed here. ') +
-        'An umbrella folder, such as client-projects, gets the skills in every direct subfolder (not in the folder itself) and in new subfolders as they appear. ' +
-        'Hidden and tooling folders such as .git, node_modules and .vs are skipped.'));
+        'An umbrella folder, such as client-projects, also covers new subfolders as they appear; the folder itself and hidden or tooling folders such as .git and node_modules get nothing.'));
     const toggle = h('button', { type: 'button', class: 'directories-toggle', 'aria-expanded': String(directoriesOpen), 'aria-controls': bodyId,
       'data-directories-toggle': '', onclick: () => {
         directoriesOpen = !directoriesOpen;

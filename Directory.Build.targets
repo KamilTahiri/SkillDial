@@ -1,0 +1,19 @@
+<Project>
+  <!--
+    The SDK stamps the app as <Version>+<HEAD commit>. A build made from uncommitted changes would then claim to be HEAD
+    (install.ps1 runs before the release commit exists), so append ".dirty": UpdateService reads it as "based on HEAD,
+    plus local changes" and the Settings › Updates text says so. Only the app is stamped; a missing git changes nothing.
+  -->
+  <Target Name="SkillDialMarkDirtyBuild"
+          AfterTargets="AddSourceRevisionToInformationalVersion"
+          Condition="'$(MSBuildProjectName)' == 'SkillSync.Daemon' and '$(SourceRevisionId)' != '' and $(InformationalVersion.Contains('+'))">
+    <Exec Command="git status --porcelain" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true"
+          StandardOutputImportance="low" IgnoreExitCode="true" ContinueOnError="true" EchoOff="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_SkillDialGitStatus" />
+      <Output TaskParameter="ExitCode" PropertyName="_SkillDialGitExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(_SkillDialGitExit)' == '0' and '$(_SkillDialGitStatus)' != '' and !$(InformationalVersion.EndsWith('.dirty'))">
+      <InformationalVersion>$(InformationalVersion).dirty</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+</Project>

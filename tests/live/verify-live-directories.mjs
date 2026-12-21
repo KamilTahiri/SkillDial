@@ -98,6 +98,10 @@ try {
   check(await evaluate('document.querySelector("#projects-screen [data-directories] .directories-alerts").textContent') === '', 'a healthy bar shows no alert text');
   await evaluate('document.querySelector("#projects-screen [data-directories-toggle]").click()');
   await until('!document.querySelector("#projects-screen [data-directories] .directories-body").hidden', 'the Directories panel to open');
+  // Say it once: the header shows the single folder's path and file count, so the opened panel repeats neither.
+  const singleBody = await evaluate('document.querySelector("#projects-screen [data-directories] .directories-body").textContent');
+  check(!singleBody.includes(primary) && !/files written/.test(singleBody), 'the opened Folder panel repeats neither the path nor the file count');
+  check(/files written/.test(await evaluate('document.querySelector("#projects-screen .workspace-head [data-project-summary]")?.textContent ?? ""')), 'the header shows the file count');
 
   // + Add directory: an umbrella folder elsewhere gets the same skills in each subfolder.
   await evaluate('document.querySelector("#projects-screen [data-add-directory]").click()');
@@ -112,9 +116,15 @@ try {
   check(await evaluate('document.querySelectorAll("#projects-screen .workspace-tab").length') === 1, 'the linked folder is not listed as a project of its own');
   check(/2 directories/.test(await evaluate('document.querySelector("#projects-screen .workspace-tab small").textContent')), 'the project tab says 2 directories');
   check(/Directories \(2\)/.test(await evaluate('document.querySelector("#projects-screen [data-directories-toggle]").textContent')), 'the bar says Directories (2)');
-  check(await evaluate('!document.querySelector("#projects-screen details[data-umbrella-children]").open'), 'umbrella subfolders stay folded');
-  check(/1 subfolder receives the skills/.test(await evaluate('document.querySelector("#projects-screen [data-directories] [data-directory]:last-child [data-umbrella-children]")?.textContent ?? ""')),
+  check(!/directories/.test(await evaluate('document.querySelector("#projects-screen .workspace-head [data-project-summary]")?.textContent ?? ""')),
+    'the header leaves the directory count to the bar');
+  check(await evaluate('!document.querySelector("#projects-screen [data-directories] .directories-body details:not(.directory-menu)")'), 'subfolders are not behind a second toggle');
+  check(/1 subfolder gets the skills.*billing/.test(await evaluate('document.querySelector("#projects-screen [data-directories] [data-directory]:last-child [data-umbrella-children]")?.textContent ?? ""')),
     'the linked directory lists its umbrella subfolder');
+  check(await evaluate('[...document.querySelectorAll("#projects-screen [data-umbrella-children] .chip")].every(chip => chip.checkVisibility())'),
+    'umbrella subfolders show as soon as the panel is open');
+  check(await evaluate('getComputedStyle(document.querySelector("#projects-screen [data-umbrella-children] .chips")).maxHeight') === '220px',
+    'the subfolder list scrolls inside a capped area');
   check(await evaluate('[...document.querySelectorAll("#projects-screen [data-detach-directory]")].every(b => !b.checkVisibility())'), 'Detach stays inside the ⋯ menu');
   check(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Projects has no horizontal overflow');
   await evaluate('window.scrollTo(0, 0)');

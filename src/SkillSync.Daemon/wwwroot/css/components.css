@@ -1985,10 +1985,12 @@ dialog.wide-dialog { width: min(980px, calc(100% - 24px)); }
 .directories-body[hidden] { display: none; }
 .directory-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .directory-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
-.directory-options .umbrella-children { display: block; margin: 0; padding: 0; border: 0; background: none; }
-.directory-options .umbrella-children > summary { cursor: pointer; font-size: .88rem; color: var(--secondary); }
-.directory-options .umbrella-children .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.directory-options .umbrella-children { display: grid; gap: 6px; flex: 1 1 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: none; }
+/* Shown at once when the panel opens; a long list scrolls inside its own capped area instead of pushing the skills down. */
+.directory-options .umbrella-children .chips { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.directory-options .umbrella-children .chips:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
 .directory-row { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s, 8px); background: var(--raised); }
+.directory-row.single { padding: 2px 0; border: 0; background: none; }
 .directory-row .checkbox-row { margin: 0; }
 .directory-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; }
 .directory-icon .ui-icon { width: 18px; height: 18px; margin-top: 2px; color: var(--accent); }

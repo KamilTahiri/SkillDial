@@ -43,6 +43,8 @@ const demo = {
   '.codex/skills/sql-review/SKILL.md': skill('sql-review', 'Review SQL migrations. Use when a migration or schema change is in a diff.', 'Check locks, defaults on large tables and rollback steps.'),
   '.gemini/skills/playwright-e2e/SKILL.md': skill('playwright-e2e', 'Write Playwright end-to-end tests. Use for browser flows such as sign-in or checkout.', 'Prefer role locators and web-first assertions.'),
   '.claude/projects/.keep': '',
+  // README captures are always light, whatever theme Windows uses on the machine that takes them.
+  '.skilldial/desktop.json': JSON.stringify({ Theme: 'light' }),
   'Projects/acme-web/README.md': '# acme-web\n',
   'Projects/acme-api/README.md': '# acme-api\n',
   'Projects/agency-work/billing-api/README.md': '# billing-api\n',

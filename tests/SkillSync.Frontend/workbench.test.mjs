@@ -1033,8 +1033,10 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await click('.workspace-foot .primary');
       await until(() => fixture.workspaceUpdate?.umbrella === true, 'Umbrella mode was not sent');
       await wait('document.querySelectorAll("[data-umbrella-children] .chip").length === 2', 'umbrella children were not listed');
-      assert.match(await evaluate('document.querySelector("[data-umbrella-children]").textContent'), /2 subfolders receive the skills.*billing.*inventory/);
-      // Directories sit at the top, beside Auto-sync tags, folded to one bar; umbrella subfolders stay folded behind one line.
+      // A single folder's bar already counts the subfolders, so the list itself carries only their names.
+      assert.match(await evaluate('document.querySelector("[data-umbrella-children]").textContent'), /billing.*inventory/);
+      assert.doesNotMatch(await evaluate('document.querySelector("[data-umbrella-children]").textContent'), /\d+ subfolders?/);
+      // Directories sit at the top, beside Auto-sync tags, folded to one bar; opening it shows the subfolders at once.
       assert.equal(await evaluate('!!(document.querySelector("[data-directories]").compareDocumentPosition(document.querySelector("[data-active-group]")) & Node.DOCUMENT_POSITION_FOLLOWING)'), true,
         'Directories come before the skills list');
       assert.equal(await evaluate('!!document.querySelector(".workspace-head [data-directories] [data-add-directory]")'), true, '+ Add directory is on the bar');
@@ -1044,9 +1046,18 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.match(await evaluate('document.querySelector("[data-directories-toggle]").textContent'), /Folder\s*Umbrella · 2 subfolders/);
       await click('[data-directories-toggle]');
       await wait('!document.querySelector("[data-directories] .directories-body").hidden && document.querySelector("[data-directories-toggle]").getAttribute("aria-expanded") === "true"');
-      assert.equal(await evaluate('document.querySelector("details[data-umbrella-children]").open'), false, 'umbrella subfolders stay folded');
-      assert.equal(await evaluate('document.querySelector("[data-umbrella-children] .chip").checkVisibility()'), false);
-      assert.match(await evaluate('document.querySelector(".workspace-tab small").textContent'), /umbrella, 2 folders/);
+      assert.equal(await evaluate('document.querySelector("[data-directories] .directories-body details")'), null, 'no second disclosure inside the panel');
+      assert.equal(await evaluate('[...document.querySelectorAll("[data-umbrella-children] .chip")].every(chip => chip.checkVisibility())'), true,
+        'subfolders show as soon as the panel opens');
+      assert.deepEqual(await evaluate('(() => { const s = getComputedStyle(document.querySelector("[data-umbrella-children] .chips")); return [s.maxHeight, s.overflowY]; })()'),
+        ['220px', 'auto'], 'a long subfolder list scrolls in its own capped area');
+      // Say it once: the header holds the path, file count and Git state; the opened panel repeats none of them.
+      const singleBody = await evaluate('document.querySelector("[data-directories] .directories-body").textContent');
+      const singlePath = await evaluate('document.querySelector(".workspace-head .path").firstChild.textContent');
+      assert.ok(!singleBody.includes(singlePath), 'the panel does not repeat the project path');
+      assert.doesNotMatch(singleBody, /files written/);
+      assert.match(await evaluate('document.querySelector(".workspace-head [data-project-summary]").textContent'), /files written/);
+      assert.match(await evaluate('document.querySelector(".workspace-tab small").textContent'), /umbrella, 2 subfolders/);
       // Add by tag / source lives in the + Add skills dialog: one click selects every managed skill with a tag (or from a source).
       await click('[data-open-add-skills]');
       await wait('document.querySelector("dialog[open] [data-bulk-picker] [data-bulk-select]")', 'Add by tag / source picker missing');
@@ -1167,10 +1178,14 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.deepEqual(fixture.directoryAdded, { path: 'D:/Projects/Portals', follows: 'ws1', umbrella: true });
       assert.equal(await evaluate('document.querySelectorAll(".workspace-tab").length'), 1, 'a linked directory is not a project of its own');
       assert.match(await evaluate('document.querySelector(".workspace-tab small").textContent'), /2 directories/);
-      assert.match(await evaluate('document.querySelector("[data-directory-count]").textContent'), /2 directories/);
+      // The bar names and counts the directories, so the header shows only files and sync time.
+      const multiSummary = await evaluate('document.querySelector(".workspace-head [data-project-summary]").textContent');
+      assert.match(multiSummary, /files written/);
+      assert.doesNotMatch(multiSummary, /directories/);
       assert.match(await evaluate('document.querySelector("[data-directories-toggle]").textContent'), /Directories \(2\)\s*demo-app, Portals/);
       assert.equal(await evaluate('document.querySelector("[data-directory=ws2] [data-umbrella-for=ws2]").checked'), true);
-      assert.match(await evaluate('document.querySelector("[data-directory=ws2] [data-umbrella-children]").textContent'), /1 subfolder receives the skills/);
+      assert.match(await evaluate('document.querySelector("[data-directory=ws2] [data-umbrella-children]").textContent'), /1 subfolder gets the skills.*inventory/);
+      assert.equal(await evaluate('document.querySelector("[data-directories] .directories-body details:not(.directory-menu)")'), null, 'subfolders are never behind a second toggle');
       // Remove project names every directory; Cancel keeps everything.
       await click('[data-remove-project]');
       await wait('document.querySelector("dialog[open]")?.textContent.includes("all 2 of its directories")', 'Remove project did not warn about every directory');

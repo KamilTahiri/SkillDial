@@ -63,6 +63,80 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         Assert.Equal(new Version(1, 4, 0), UpdateService.ParseVersion("v1.4.0"));
         Assert.True(UpdateService.ParseVersion("v1.10.0") > UpdateService.ParseVersion("1.9.3"));
         Assert.Null(UpdateService.ParseVersion("main"));
+        Assert.Equal(("3.1.0", "abc1234"), UpdateService.ParseInformationalVersion("3.1.0+abc1234.dirty"));
+        Assert.True(UpdateService.IsDirtyBuild("3.1.0+abc1234.dirty"));
+        Assert.False(UpdateService.IsDirtyBuild("3.1.0+abc1234"));
+    }
+
+    [Theory]
+    [InlineData("3.1.0", "3.1.0", false)]
+    [InlineData("v3.1.0", "3.1.0", false)]
+    [InlineData("3.0.9", "3.1.0", false)]
+    [InlineData("2.9.0", "3.1.0", false)]
+    [InlineData("main", "3.1.0", false)]
+    [InlineData(null, "3.1.0", false)]
+    [InlineData("3.1.1", "3.1.0", true)]
+    [InlineData("v3.10.0", "3.9.0", true)]
+    [InlineData("4.0.0", "3.1.0", true)]
+    public void OnlyAStrictlyHigherVersionIsAnUpdate(string? latest, string current, bool expected) =>
+        Assert.Equal(expected, UpdateService.IsNewer(latest, current));
+
+    /// <summary>
+    /// Regression for "Update available: v3.1.0 · You have v3.1.0": install.ps1 built 3.1.0 before its commit existed, so the
+    /// build was stamped with the previous commit, and origin/main (the 3.1.0 commit, a descendant) looked like an update.
+    /// </summary>
+    [Theory]
+    [InlineData("3.1.0", "3.1.0+" + Built, true)]
+    [InlineData("3.1.0", "3.1.0+" + Built + ".dirty", true)]
+    [InlineData("3.1.0", "3.1.0+" + Built, false)]
+    [InlineData("3.0.9", "3.1.0+" + Built, true)]
+    [InlineData("3.0.9", "3.1.0+" + Built, false)]
+    public async Task SourceCheckoutNeverOffersTheSameOrAnOlderVersion(string remoteVersion, string informational, bool remoteContainsBuild)
+    {
+        var (service, runner, _) = SourceCheckoutUpdater(informational);
+        runner.Answers["git fetch"] = (0, "");
+        runner.Answers["git rev-parse origin/main"] = (0, Newer);
+        runner.Answers["git show origin/main:Directory.Build.props"] = (0, $"<Version>{remoteVersion}</Version>");
+        runner.Answers["git merge-base --is-ancestor"] = (remoteContainsBuild ? 0 : 1, "");
+        var status = await service.CheckAsync();
+        Assert.False(status.UpdateAvailable);
+        Assert.Equal("none", status.Method);
+        Assert.Equal(informational.EndsWith(".dirty"), status.CurrentDirty);
+        if (remoteVersion == "3.1.0" && remoteContainsBuild)
+            Assert.Contains("newer commits under the same version (3.1.0)", status.Summary);
+        var apply = await service.PrepareAsync();
+        Assert.False(apply.Started);
+    }
+
+    [Theory]
+    [InlineData("v3.1.0", "3.1.0+" + Built)]
+    [InlineData("v3.1.0", "3.1.0+" + Built + ".dirty")]
+    [InlineData("v3.0.9", "3.1.0+" + Built)]
+    public async Task ReleaseChannelNeverOffersTheSameOrAnOlderVersion(string tag, string informational)
+    {
+        var install = Path.Combine(_root, "release-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(install);
+        var release = JsonSerializer.Serialize(new
+        {
+            tag_name = tag, html_url = "https://github.com/KamilTahiri/SkillDial/releases/tag/" + tag,
+            assets = new[]
+            {
+                new { name = "SkillDial-Setup.exe", browser_download_url = "https://github.com/KamilTahiri/SkillDial/releases/download/" + tag + "/SkillDial-Setup.exe" },
+                new { name = "SkillDial-Setup.exe.sha256", browser_download_url = "https://github.com/KamilTahiri/SkillDial/releases/download/" + tag + "/SkillDial-Setup.exe.sha256" }
+            }
+        });
+        // The tag points to a different commit than the one this build was stamped with.
+        var http = new HttpClient(new StaticHttp(request => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("/releases/latest", StringComparison.Ordinal) ? release : Newer)
+        }));
+        var service = new UpdateService(http, new FakeRunner(), install, Path.Combine(install, "cache"), informational, _ => { });
+        var status = await service.CheckAsync();
+        Assert.Equal("github-api", status.Source);
+        Assert.Equal(Newer, status.LatestCommit);
+        Assert.False(status.UpdateAvailable);
+        Assert.Equal("none", status.Method);
+        Assert.False((await service.PrepareAsync()).Started);
     }
 
     [Fact]

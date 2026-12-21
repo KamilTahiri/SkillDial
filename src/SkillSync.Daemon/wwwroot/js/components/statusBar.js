@@ -271,7 +271,8 @@ export function createSettings(root, app) {
     const show = info => {
       const install = info.update_available && button([icon('download'), 'Update & Restart'], () => app.applyUpdate(info), 'primary');
       fill(status,
-        h('p', {}, 'You have SkillDial ', h('strong', {}, info.current_version), info.current_commit ? h('span', { class: 'muted' }, ' (' + info.current_commit.slice(0, 7) + ')') : null, '.'),
+        h('p', {}, 'You have SkillDial ', h('strong', {}, info.current_version), info.current_commit ? h('span', { class: 'muted', 'data-current-commit': '' },
+          ' (' + info.current_commit.slice(0, 7) + (info.current_dirty ? ' + uncommitted changes' : '') + ')') : null, '.'),
         h('p', { class: info.update_available ? '' : 'muted' }, info.summary),
         info.error && h('p', { class: 'warning' }, info.error),
         h('p', { class: 'field-help' }, info.source === 'source-checkout' ? 'This build came from a source checkout, so updates follow origin/main (git pull + install.ps1).'
