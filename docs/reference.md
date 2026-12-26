@@ -35,7 +35,7 @@ Every Global skill puts its name and description into **every** chat of every to
 
 1. Open **Projects** and add a folder (usually a Git repository). Choose its skills, and which tool folders to write (`.claude/skills`, `.agents/skills`, `.gemini/skills`).
 2. **Keep local** (on by default in Git repositories) lists those generated folders in `.git/info/exclude`, so they are never committed.
-3. **Umbrella folders** (such as `client-projects\`) give every direct subfolder the same skill set, skip hidden and tooling folders, and pick up new subfolders automatically.
+3. **Umbrella folders** (such as `client-projects\`) give every direct subfolder the same skill set, skip hidden and tooling folders, and pick up new subfolders automatically: the new folder gets its copies first, `SKILL.md` files before the rest, usually within seconds while SkillDial is running. Folders created while SkillDial was closed are filled when it starts, and a subfolder that runs `git init` later gets its exclude entries right away. A tool that is already open in a new folder may need a restart or its reload command (Claude Code: `/reload-skills`).
 4. **+ Add directory** links another folder to the project, for example `client-projects\` and `work-repos\`: every directory gets the same skills, followed tags and exclusions, managed in one place, while umbrella mode and moved-folder tracking stay per folder. **Remove directory** stops syncing one folder (its unedited copies and `.git/info/exclude` entries go; the others keep their skills), **Remove project** removes every directory, and **Detach** (in the directory's ⋯ menu) turns a folder into its own project. Removing the first directory keeps the project's name.
 
 Rules that keep tools from listing a skill twice:

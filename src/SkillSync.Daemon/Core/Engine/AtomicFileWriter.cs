@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Text;
 using SkillSync.Daemon.Core.Parsing;
 
@@ -46,14 +48,18 @@ public static class AtomicFileWriter
     /// Writes through a temp file and a rename, so readers see the old or the new file and never a partial one. With
     /// <paramref name="durable"/> the bytes are flushed to the disk before the rename; generated copies that SkillDial can
     /// always write again (project folders) skip that flush, which costs tens of milliseconds per file on Windows.
+    /// With <paramref name="within"/>, only folders below it are created: when that folder is gone the write fails with
+    /// <see cref="DirectoryNotFoundException"/> instead of bringing it back.
     /// </summary>
-    public static async Task WriteTextAtomicallyAsync(string targetPath, string content, CancellationToken ct = default, bool durable = true)
+    public static async Task WriteTextAtomicallyAsync(string targetPath, string content, CancellationToken ct = default, bool durable = true,
+        string? within = null)
     {
         var directory = Path.GetDirectoryName(targetPath)
             ?? throw new ArgumentException($"Invalid target path: {targetPath}", nameof(targetPath));
 
         SkillPaths.AssertNoReparsePoints(targetPath);
-        Directory.CreateDirectory(directory);
+        if (within is null) Directory.CreateDirectory(directory);
+        else CreateBelow(within, directory);
 
         var fileName = Path.GetFileName(targetPath);
         var tempPath = Path.Combine(directory, $".{fileName}.{Guid.NewGuid():N}.skillsync-tmp");
@@ -89,7 +95,8 @@ public static class AtomicFileWriter
                         break;
                     }
                     // A reader or antivirus holding the target briefly shows up as either exception on Windows.
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < BackoffDelaysMs.Length)
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < BackoffDelaysMs.Length
+                        && File.Exists(tempPath))
                     {
                         await Task.Delay(BackoffDelaysMs[attempt], ct).ConfigureAwait(false);
                     }
@@ -116,4 +123,45 @@ public static class AtomicFileWriter
         }
     }
 
+    /// <summary>
+    /// Creates the folders from <paramref name="within"/> down to <paramref name="directory"/> one level at a time, never
+    /// <paramref name="within"/> itself or anything above it (<see cref="Directory.CreateDirectory(string)"/> would).
+    /// </summary>
+    private static void CreateBelow(string within, string directory)
+    {
+        var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(within));
+        var relative = Path.GetRelativePath(current, Path.GetFullPath(directory));
+        if (Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal))
+            throw new ArgumentException($"{directory} is not inside {within}.", nameof(directory));
+        if (!Directory.Exists(current)) throw new DirectoryNotFoundException("The folder no longer exists: " + current);
+        if (relative == ".") return;
+        foreach (var segment in relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (!Directory.Exists(current)) CreateOneFolder(current);
+        }
+    }
+
+    private static void CreateOneFolder(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            if (!Directory.Exists(Path.GetDirectoryName(path))) throw new DirectoryNotFoundException("The folder no longer exists: " + path);
+            Directory.CreateDirectory(path);
+            return;
+        }
+        // CreateDirectoryW creates exactly one level and fails when the parent is missing, with no gap to race in.
+        var longPath = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+            : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+        if (CreateDirectoryW(longPath, IntPtr.Zero)) return;
+        var error = Marshal.GetLastWin32Error();
+        if (Directory.Exists(path)) return;
+        var message = $"Could not create the folder {path}: {new Win32Exception(error).Message}";
+        if (error is 2 or 3) throw new DirectoryNotFoundException(message);
+        if (error == 5) throw new UnauthorizedAccessException(message);
+        throw new IOException(message);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateDirectoryW(string path, IntPtr security);
 }

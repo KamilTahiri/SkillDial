@@ -158,6 +158,14 @@ public sealed partial class WorkspaceService : IDisposable
     private readonly Dictionary<string, UmbrellaWatch> _umbrellaWatchers = new(StringComparer.Ordinal);
     private bool _disposed;
 
+    // Umbrella subfolders that were created or renamed and still wait for their copies: record id, then folder name and the
+    // tick count of its last change (a folder settles before SkillDial writes into it).
+    private readonly Dictionary<string, Dictionary<string, long>> _newFolders = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _rescan = new(StringComparer.Ordinal);
+
+    /// <summary>Called with each project-relative file a pass is about to write or compare. For tests.</summary>
+    internal Action<string>? BeforeFile { get; set; }
+
     /// <summary>How long a new umbrella subfolder settles (a clone or an Explorer rename) before SkillDial writes into it.</summary>
     public TimeSpan UmbrellaSettleDelay { get; set; } = TimeSpan.FromMilliseconds(1500);
 
@@ -216,17 +224,34 @@ public sealed partial class WorkspaceService : IDisposable
                 if (_umbrellaWatchers.ContainsKey(id)) continue;
                 try
                 {
-                    var timer = new Timer(_ => _ = ReprojectUmbrellaAsync(id), null, Timeout.Infinite, Timeout.Infinite);
-                    var watcher = new FileSystemWatcher(path) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.DirectoryName };
-                    void Schedule(string fullPath)
+                    var timer = new Timer(_ => _ = SyncNewFoldersAsync(id), null, Timeout.Infinite, Timeout.Infinite);
+                    // Recursive only to see "git init" in a subfolder; everything else deeper than a subfolder is ignored.
+                    var watcher = new FileSystemWatcher(path)
                     {
-                        if (IsIgnoredName(Path.GetFileName(fullPath))) return;
+                        IncludeSubdirectories = true, NotifyFilter = NotifyFilters.DirectoryName, InternalBufferSize = 64 * 1024
+                    };
+                    void Schedule()
+                    {
                         try { timer.Change(UmbrellaSettleDelay, Timeout.InfiniteTimeSpan); }
                         catch (ObjectDisposedException) { }
                     }
-                    watcher.Created += (_, args) => Schedule(args.FullPath);
-                    watcher.Renamed += (_, args) => Schedule(args.FullPath);
-                    watcher.Deleted += (_, args) => Schedule(args.FullPath);
+                    void Changed(string fullPath, bool exists)
+                    {
+                        var parts = System.IO.Path.GetRelativePath(path, fullPath).Split('\\', '/');
+                        if (parts.Length <= 2 && parts[^1].Equals(".git", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (exists) _ = ExcludeInNewRepositoryAsync(id, fullPath);
+                            return;
+                        }
+                        if (parts.Length != 1 || IsIgnoredName(parts[0])) return;
+                        NoteFolder(id, parts[0], exists);
+                        Schedule();
+                    }
+                    watcher.Created += (_, args) => Changed(args.FullPath, true);
+                    watcher.Renamed += (_, args) => { Changed(args.OldFullPath, false); Changed(args.FullPath, true); };
+                    watcher.Deleted += (_, args) => Changed(args.FullPath, false);
+                    // Too many changes at once (a package install) drops events: look for unfilled subfolders instead.
+                    watcher.Error += (_, _) => { lock (_newFolders) _rescan.Add(id); Schedule(); };
                     watcher.EnableRaisingEvents = true;
                     _umbrellaWatchers[id] = new UmbrellaWatch(path, watcher, timer);
                 }
@@ -235,11 +260,131 @@ public sealed partial class WorkspaceService : IDisposable
         }
     }
 
-    private async Task ReprojectUmbrellaAsync(string id)
+    private void NoteFolder(string id, string name, bool exists)
+    {
+        lock (_newFolders)
+        {
+            if (!_newFolders.TryGetValue(id, out var waiting))
+                _newFolders[id] = waiting = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            if (exists) waiting[name] = Environment.TickCount64;
+            else waiting.Remove(name);
+        }
+    }
+
+    /// <summary>The waiting subfolders of an umbrella that have not changed for the settle delay.</summary>
+    private Dictionary<string, long> SettledFolders(string id)
+    {
+        lock (_newFolders)
+        {
+            var before = Environment.TickCount64 - (long)UmbrellaSettleDelay.TotalMilliseconds + 50;
+            return _newFolders.TryGetValue(id, out var waiting)
+                ? waiting.Where(item => item.Value <= before).ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase)
+                : new(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private void ForgetFolder(string id, string name, long seen)
+    {
+        lock (_newFolders)
+        {
+            // A folder that changed again meanwhile keeps waiting.
+            if (_newFolders.TryGetValue(id, out var waiting) && waiting.GetValueOrDefault(name) == seen) waiting.Remove(name);
+        }
+    }
+
+    /// <summary>Subfolders of an umbrella that have none of its copies yet.</summary>
+    private static List<string> UnfilledFolders(WorkspaceRecord record) =>
+        UmbrellaChildren(record.Path).Except(OwnedChildren(record), StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Fills the new or renamed subfolders of an umbrella, and only those.</summary>
+    private async Task SyncNewFoldersAsync(string id)
     {
         if (_engine.IsInspectOnly) return;
-        try { await SyncAsync(id).ConfigureAwait(false); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException or ObjectDisposedException) { }
+        try
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var record = Read(id);
+                if (record.Umbrella != true || !Directory.Exists(record.Path)) return;
+                bool rescan;
+                lock (_newFolders) rescan = _rescan.Remove(id);
+                var waiting = SettledFolders(id);
+                var folders = UmbrellaChildren(record.Path).Where(child => waiting.ContainsKey(child)).ToList();
+                if (rescan) folders = folders.Union(UnfilledFolders(record), StringComparer.OrdinalIgnoreCase).ToList();
+                // With nothing to fill, a pass still forgets the copies of deleted or renamed subfolders.
+                if (folders.Count > 0 || OwnedChildren(record).Any(child => !Directory.Exists(System.IO.Path.Combine(record.Path, child))))
+                    await FillFoldersAsync(record, folders, CancellationToken.None).ConfigureAwait(false);
+                foreach (var (name, seen) in waiting) ForgetFolder(id, name, seen);
+            }
+            finally { _gate.Release(); }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException
+            or InvalidDataException or JsonException or ObjectDisposedException) { }
+    }
+
+    /// <summary>Projects just these subfolders of an umbrella, and the projects registered in them. Caller holds the gate.</summary>
+    private async Task FillFoldersAsync(WorkspaceRecord record, IReadOnlyList<string> folders, CancellationToken ct)
+    {
+        await ProjectAsync(record, ct, only: folders).ConfigureAwait(false);
+        foreach (var childId in ChildProjects(record))
+        {
+            var child = Read(childId);
+            if (Directory.Exists(child.Path) && folders.Contains(System.IO.Path.GetFileName(Full(child.Path)), StringComparer.OrdinalIgnoreCase))
+                await ProjectAsync(child, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// What may have happened while SkillDial was not running: umbrella subfolders created then get their copies, and
+    /// folders where "git init" ran get their exclude block. Returns how many subfolders were filled.
+    /// </summary>
+    public async Task<int> CatchUpAsync(CancellationToken ct = default)
+    {
+        if (_engine.IsInspectOnly) return 0;
+        var filled = 0;
+        foreach (var id in ReadAll().Select(record => record.Id).ToList())
+        {
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var record = Read(id);
+                if (!Directory.Exists(record.Path)) continue;
+                if (record.Umbrella == true && DesiredFiles(record, []).Count > 0 && UnfilledFolders(record) is { Count: > 0 } unfilled)
+                {
+                    await FillFoldersAsync(record, unfilled, ct).ConfigureAwait(false);
+                    filled += unfilled.Count;
+                }
+                WriteExcludeBlocks(record, ExcludeFolders(record, OwnedChildren(record)), []);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException
+                or InvalidDataException or JsonException) { }
+            finally { _gate.Release(); }
+        }
+        return filled;
+    }
+
+    /// <summary>
+    /// "git init" ran in an umbrella or one of its subfolders: write the exclude blocks before the skill copies can be
+    /// committed. Runs outside the gate, so a long pass over the project does not delay it.
+    /// </summary>
+    private async Task ExcludeInNewRepositoryAsync(string id, string dotGit)
+    {
+        if (_engine.IsInspectOnly) return;
+        // git writes HEAD after copying its templates (info/exclude among them), so wait for it before editing that file.
+        for (var waited = 0; waited < 5000 && Directory.Exists(dotGit) && !File.Exists(System.IO.Path.Combine(dotGit, "HEAD")); waited += 20)
+            await Task.Delay(20).ConfigureAwait(false);
+        try
+        {
+            lock (_excludeLock)
+            {
+                if (!Directory.Exists(dotGit)) return;
+                var record = Read(id);
+                WriteExcludeBlocks(record, ExcludeFolders(record, OwnedChildren(record)), []);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException
+            or InvalidDataException or JsonException) { }
     }
 
     public string Root => System.IO.Path.Combine(_discovery.SkillDialRoot, "workspaces");
@@ -728,7 +873,11 @@ public sealed partial class WorkspaceService : IDisposable
     public static bool IsGlobalFor(CanonicalSkillModel model, string target) =>
         ProviderRegistry.TargetType(target) is { } provider && model.IsGlobal && model.IsEnabledFor(provider);
 
-    private async Task ProjectAsync(WorkspaceRecord record, CancellationToken ct, string? focus = null)
+    /// <summary>
+    /// Writes a project's skill copies. <paramref name="only"/> (umbrella projects) limits the pass to these subfolders:
+    /// the others are left as they are, and only ones that are gone are forgotten.
+    /// </summary>
+    private async Task ProjectAsync(WorkspaceRecord record, CancellationToken ct, string? focus = null, IReadOnlyList<string>? only = null)
     {
         _engine.EnsureWritable();
         var issues = new List<WorkspaceIssue>();
@@ -737,7 +886,7 @@ public sealed partial class WorkspaceService : IDisposable
         if (!Directory.Exists(record.Path))
         {
             // Moved or renamed on the same volume: follow it and project into the new folder.
-            if (FindMovedFolder(record) is not { } moved)
+            if (FindMovedFolder(record) is not { } movedTo)
             {
                 var state = FolderStateOf(record, false).State;
                 issues.Add(new(record.Path, state == "recycled"
@@ -747,59 +896,100 @@ public sealed partial class WorkspaceService : IDisposable
                 return;
             }
             movedFrom = record.Path;
-            MoveRecord(record, moved);
+            MoveRecord(record, movedTo);
         }
-        var desired = ExpandUmbrella(record, DesiredFiles(record, missing, issues), focus);
+        var umbrella = record.Umbrella == true;
+        // SKILL.md files first: a tool that opens a folder during the pass lists every skill as early as possible.
+        var files = DesiredFiles(record, missing, issues)
+            .OrderBy(file => file.Key.EndsWith("/SKILL.md", StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
         foreach (var slug in missing) issues.Add(new(slug, "This skill is no longer in your library."));
         AddSameGroupNotes(record, issues);
-        if (record.Umbrella == true && UmbrellaChildren(record.Path).Count == 0)
+        var children = umbrella ? UmbrellaChildren(record.Path) : [];
+        if (umbrella && children.Count == 0)
             issues.Add(new(record.Path, "This umbrella folder has no subfolders yet. New subfolders get the skills automatically."));
         var previousChildren = OwnedChildren(record);
+        // Subfolders that were already gone when the pass started. One renamed or deleted during the pass is not forgotten
+        // yet: its owned hashes let the next pass recognise the copies that moved with it.
+        var gone = previousChildren.Where(child => !Directory.Exists(Path.Combine(record.Path, child))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var moved = record.Owned.Where(item => ChildOf(item.Key) is { } child && gone.Contains(child))
+            .Select(item => MovedKey(item.Key[(ChildOf(item.Key)!.Length + 1)..], item.Value)).ToHashSet(StringComparer.Ordinal);
         // An umbrella and a project registered in one of its subfolders write into the same folder: their skills merge
         // there, and neither overwrites as "foreign" nor deletes a copy the other still wants.
-        var shared = NeighbourFiles(record, desired.Keys.Select(key => SkillPaths.Within(record.Path, key)).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var shared = NeighbourFiles(record, (umbrella ? children : [""])
+            .SelectMany(folder => files.Select(file => SkillPaths.Within(record.Path, InFolder(folder, file.Key))))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase));
         // Thousands of copies live under the same few folders: each folder is checked for reparse points once per pass.
         var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // Highest layer wins: a file the umbrella above already delivers into this folder belongs to the umbrella, so
-        // this project does not claim (or rewrite) it; a copy it owned before is handed over below.
-        foreach (var key in desired.Keys.Where(key => shared.Above.Contains(SkillPaths.Within(record.Path, key))).ToArray())
-            desired.Remove(key);
+        var first = umbrella ? FocusFolder(record.Path, true, focus) : null;
+        var folders = !umbrella ? [""] : (only ?? children)
+            .OrderBy(child => string.Equals(child, first, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var desired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var promoted = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (relative, content) in desired)
+        for (var index = 0; index < folders.Count; index++)
         {
-            ct.ThrowIfCancellationRequested();
-            var path = SkillPaths.Resolve(record.Path, relative, verified);
-            var hash = ContentHasher.ComputeRawFileHash(content);
-            var onDisk = ReadHash(path);
-            if (onDisk == hash)
+            // A subfolder made or renamed while this pass runs goes next instead of waiting for the whole pass.
+            if (umbrella) PromoteNewFolders(record, folders, index, written, promoted);
+            var folder = folders[index];
+            var root = folder.Length == 0 ? record.Path : Path.Combine(record.Path, folder);
+            written.Add(folder);
+            foreach (var (file, content) in files)
             {
-                record.Owned[relative] = hash;
-                continue;
+                ct.ThrowIfCancellationRequested();
+                var relative = InFolder(folder, file);
+                BeforeFile?.Invoke(relative);
+                // Renamed or deleted while we write: never bring it back.
+                if (!Directory.Exists(root)) break;
+                var path = SkillPaths.Resolve(record.Path, relative, verified);
+                // Highest layer wins: a file the umbrella above already delivers into this folder belongs to the umbrella, so
+                // this project does not claim (or rewrite) it; a copy it owned before is handed over below.
+                if (shared.Above.Contains(path)) continue;
+                desired.Add(relative);
+                var hash = ContentHasher.ComputeRawFileHash(content);
+                var onDisk = ReadHash(path);
+                if (onDisk == hash)
+                {
+                    record.Owned[relative] = hash;
+                    continue;
+                }
+                var owned = record.Owned.GetValueOrDefault(relative);
+                if (onDisk is not null && onDisk != owned && !shared.IsTheirs(path, onDisk) && !moved.Contains(MovedKey(file, onDisk)))
+                {
+                    issues.Add(new(relative, owned is null
+                        ? "A file the project already had is in the way. SkillDial left it untouched."
+                        : "This copy was edited in the project. SkillDial kept the edit; edit the skill in SkillDial instead."));
+                    continue;
+                }
+                try
+                {
+                    SkillPaths.AssertNoReparsePoints(Path.GetDirectoryName(path)!, verified);
+                    // A project copy is regenerated from the library on every sync, so it skips the flush to disk.
+                    await AtomicFileWriter.WriteTextAtomicallyAsync(path, content, ct, durable: false, within: root).ConfigureAwait(false);
+                    record.Owned[relative] = hash;
+                }
+                catch (DirectoryNotFoundException) when (!Directory.Exists(root)) { break; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    issues.Add(new(relative, error.Message));
+                }
             }
-            var owned = record.Owned.GetValueOrDefault(relative);
-            if (onDisk is not null && onDisk != owned && !shared.IsTheirs(path, onDisk))
-            {
-                issues.Add(new(relative, owned is null
-                    ? "A file the project already had is in the way. SkillDial left it untouched."
-                    : "This copy was edited in the project. SkillDial kept the edit; edit the skill in SkillDial instead."));
-                continue;
-            }
-            try
-            {
-                SkillPaths.AssertNoReparsePoints(Path.GetDirectoryName(path)!, verified);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                // A project copy is regenerated from the library on every sync, so it skips the flush to disk.
-                await AtomicFileWriter.WriteTextAtomicallyAsync(path, content, ct, durable: false).ConfigureAwait(false);
-                record.Owned[relative] = hash;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                issues.Add(new(relative, error.Message));
-            }
+            if (promoted.Remove(folder, out var seen)) ForgetFolder(record.Id, folder, seen);
         }
 
-        foreach (var relative in record.Owned.Keys.Where(key => !desired.ContainsKey(key)).ToArray())
+        // The project folder itself went away during the pass: leave the record alone, the next pass follows it.
+        if (!Directory.Exists(record.Path)) return;
+        foreach (var relative in record.Owned.Keys.Where(key => !desired.Contains(key)).ToArray())
         {
+            var child = ChildOf(relative);
+            if (child is not null && gone.Contains(child))
+            {
+                record.Owned.Remove(relative);
+                continue;
+            }
+            // A targeted pass leaves other folders alone; a folder that vanished during this pass waits for the next one.
+            if (only is not null && (child is null || !written.Contains(child))) continue;
+            if (child is not null && umbrella && !Directory.Exists(Path.Combine(record.Path, child))) continue;
             var path = SkillPaths.Resolve(record.Path, relative, verified);
             if (shared.Wanted.Contains(Path.GetFullPath(path)))
             {
@@ -814,7 +1004,6 @@ public sealed partial class WorkspaceService : IDisposable
                 {
                     if (onDisk is not null) File.Delete(path);
                     record.Owned.Remove(relative);
-                    var child = ChildOf(relative);
                     PruneEmptyFolders(child is null ? record.Path : Path.Combine(record.Path, child), Path.GetDirectoryName(path)!);
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -828,13 +1017,22 @@ public sealed partial class WorkspaceService : IDisposable
                 issues.Add(new(relative, "Removed from the workspace, but the file was edited in the project, so SkillDial left it in place."));
             }
         }
-        // Each child repository of an umbrella gets its own exclude block, and the umbrella's own block is cleared (and vice versa).
-        WriteExcludeBlocks(record, ExcludeFolders(record, previousChildren.Concat(OwnedChildren(record))), issues);
         record.LastSyncedAt = DateTimeOffset.UtcNow;
         // Recorded on every sync: projects from before 2.1 get their identity, and a folder replaced at the same path takes over.
         record.FolderId = FolderTracker.Capture(record.Path) ?? record.FolderId;
-        _issues[record.Id] = issues;
+        // Saved before the exclude blocks, so a "git init" handled right now reads the same owned files.
         await WriteAsync(record).ConfigureAwait(false);
+        // Each child repository of an umbrella gets its own exclude block, and the umbrella's own block is cleared (and vice versa).
+        WriteExcludeBlocks(record, only is null
+            ? ExcludeFolders(record, previousChildren.Concat(OwnedChildren(record)))
+            : written.Select(folder => Path.Combine(record.Path, folder)).ToList(), issues);
+        // A targeted pass replaces only what it looked at; the notes about other subfolders stay.
+        _issues[record.Id] = only is null ? issues :
+        [
+            .. (_issues.GetValueOrDefault(record.Id) ?? []).Where(issue => ChildOf(issue.Path) is { } child && !written.Contains(child) &&
+                Directory.Exists(Path.Combine(record.Path, child))),
+            .. issues
+        ];
         if (movedFrom is not null)
         {
             RefreshUmbrellaWatchers();
@@ -842,30 +1040,55 @@ public sealed partial class WorkspaceService : IDisposable
         }
     }
 
+    /// <summary>Puts subfolders that appeared while a pass runs at the front of its queue.</summary>
+    private void PromoteNewFolders(WorkspaceRecord record, List<string> folders, int index, IReadOnlySet<string> written,
+        Dictionary<string, long> promoted)
+    {
+        var waiting = SettledFolders(record.Id);
+        if (waiting.Count == 0) return;
+        foreach (var child in UmbrellaChildren(record.Path))
+        {
+            if (written.Contains(child) || !waiting.TryGetValue(child, out var seen)) continue;
+            var queued = folders.FindIndex(index, item => string.Equals(item, child, StringComparison.OrdinalIgnoreCase));
+            if (queued >= 0) folders.RemoveAt(queued);
+            folders.Insert(index, child);
+            promoted[child] = seen;
+        }
+    }
+
+    private static string InFolder(string folder, string file) => folder.Length == 0 ? file : folder + "/" + file;
+
+    private static string MovedKey(string file, string hash) => file.ToUpperInvariant() + "\n" + hash;
+
+    private readonly object _excludeLock = new();
+
     /// <summary>Writes the project's <c>.git/info/exclude</c> block in each folder (the project folder, umbrella children).</summary>
     private void WriteExcludeBlocks(WorkspaceRecord record, IEnumerable<string> folders, List<WorkspaceIssue> issues)
     {
-        var keep = record.KeepLocal != false;
-        var others = ReadAll().Where(other => other.Id != record.Id).Select(other => other.Path).ToArray();
-        foreach (var folder in folders)
+        lock (_excludeLock)
         {
-            var child = string.Equals(folder, record.Path, StringComparison.OrdinalIgnoreCase) ? null : Path.GetFileName(folder);
-            IReadOnlyList<string> entries = !keep ? [] : child is null
-                ? GitExclude.EntriesFor(record.Owned.Keys.Where(key => ChildOf(key) is null))
-                : GitExclude.EntriesFor(record.Owned.Keys.Where(key => string.Equals(ChildOf(key), child, StringComparison.OrdinalIgnoreCase))
-                    .Select(key => key[(child.Length + 1)..]));
-            try
+            var keep = record.KeepLocal != false;
+            var others = ReadAll().Where(other => other.Id != record.Id).Select(other => other.Path).ToArray();
+            foreach (var folder in folders.Where(Directory.Exists))
             {
-                var owner = ExcludeOwner(record, folder);
-                GitExclude.Write(folder, entries, owner);
-                // Before 1.10 an umbrella wrote its subfolder blocks without its own tag. Clear such a block unless it
-                // belongs to a project registered in that subfolder.
-                if (owner is not null && !others.Any(other => SamePath(other, folder)))
-                    GitExclude.Write(folder, [], null);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                issues.Add(new(".git/info/exclude", "Could not keep the skill folders out of Git: " + error.Message));
+                var child = string.Equals(folder, record.Path, StringComparison.OrdinalIgnoreCase) ? null : Path.GetFileName(folder);
+                IReadOnlyList<string> entries = !keep ? [] : child is null
+                    ? GitExclude.EntriesFor(record.Owned.Keys.Where(key => ChildOf(key) is null))
+                    : GitExclude.EntriesFor(record.Owned.Keys.Where(key => string.Equals(ChildOf(key), child, StringComparison.OrdinalIgnoreCase))
+                        .Select(key => key[(child.Length + 1)..]));
+                try
+                {
+                    var owner = ExcludeOwner(record, folder);
+                    GitExclude.Write(folder, entries, owner);
+                    // Before 1.10 an umbrella wrote its subfolder blocks without its own tag. Clear such a block unless it
+                    // belongs to a project registered in that subfolder.
+                    if (owner is not null && !others.Any(other => SamePath(other, folder)))
+                        GitExclude.Write(folder, [], null);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    issues.Add(new(".git/info/exclude", "Could not keep the skill folders out of Git: " + error.Message));
+                }
             }
         }
     }
@@ -1211,7 +1434,8 @@ public static class GitExclude
         }
         var next = kept.Count == 0 ? string.Empty : string.Join('\n', kept) + "\n";
         if (next == existing.Replace("\r\n", "\n") || next.Length == 0 && !File.Exists(repository.ExcludePath)) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(repository.ExcludePath)!);
-        AtomicFileWriter.WriteTextAtomicallyAsync(repository.ExcludePath, next).GetAwaiter().GetResult();
+        // Never recreates a repository that was renamed or deleted meanwhile: only "info" may be missing.
+        var gitDirectory = Path.GetDirectoryName(Path.GetDirectoryName(repository.ExcludePath))!;
+        AtomicFileWriter.WriteTextAtomicallyAsync(repository.ExcludePath, next, within: gitDirectory).GetAwaiter().GetResult();
     }
 }

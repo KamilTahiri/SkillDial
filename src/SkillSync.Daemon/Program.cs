@@ -428,6 +428,9 @@ public static class Program
             // 2.1: follow project folders moved or renamed while SkillDial was closed, and record folder identities.
             try { await workspaces.FollowMovedFoldersAsync().ConfigureAwait(false); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException) { }
+            // 3.1.2: fill umbrella subfolders made while SkillDial was closed and exclude copies in folders that ran "git init".
+            try { await workspaces.CatchUpAsync().ConfigureAwait(false); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException) { }
         });
 
         app.Use(access.InvokeAsync);

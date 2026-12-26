@@ -12,6 +12,6 @@
     <Compile Include="..\SkillSync.Daemon\Watchers\BuiltInCatalogScanner.cs" Link="BuiltInCatalogScanner.cs" />
     <InternalsVisibleTo Include="SkillDial" />
     <InternalsVisibleTo Include="SkillSync.Tests" />
-    <PackageReference Include="YamlDotNet" Version="16.1.3" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>
