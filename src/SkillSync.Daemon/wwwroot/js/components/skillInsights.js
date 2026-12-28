@@ -1,3 +1,4 @@
+import { reviewFiles } from './importReview.js';
 import { api } from '../api.js';
 import { icon } from '../icons.js';
 import { renderDiff } from '../diff.js';
@@ -117,6 +118,7 @@ export async function reviewUpdate(app, skill) {
     apply.disabled = keep.disabled = false;
     fill(body,
       h('p', {}, diff.update.repo, ' · ', h('code', {}, diff.update.path)),
+      diff.clears_summary && h('p', { class: 'warning' }, 'The description changed. Applying clears the old short summary.'),
       diff.update.local_modified && h('p', { class: 'warning' }, 'You changed this skill since importing it. Applying the update replaces those edits; the current version stays in History.'),
       renderDiff(diff.local, diff.upstream, { labels: ['Current local', 'New upstream'] }),
       diff.files.length > 0 && disclosure('Bundle files (' + diff.files.length + ' changed)', h('div', { class: 'stack' },
@@ -124,7 +126,9 @@ export async function reviewUpdate(app, skill) {
           renderDiff(diff.local_files[change.path] ?? '', diff.upstream_files[change.path] ?? '', { labels: ['Current local', 'New upstream'] }))))));
     const resolve = action => async event => {
       busy(event.currentTarget, async () => {
-        const response = await api.resolveUpdate(skill.name, action, diff.update.latest_revision);
+        const approvals = action === 'apply' ? await reviewFiles(diff, [], true) : {};
+        if (!approvals) return;
+        const response = await api.resolveUpdate(skill.name, action, diff.update.latest_revision, diff.local_revision, approvals);
         app.updates?.delete(skill.name);
         dialog.close();
         notify(action === 'apply' ? 'Updated ' + (skill.title || skill.name) + ' from upstream.' : 'Kept your local version.', { tone: 'success' });

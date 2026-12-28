@@ -45,7 +45,7 @@ public sealed record RepositoryIndex(
     [property: JsonPropertyName("truncated")] bool Truncated)
 {
     // Bump whenever classification or bundling changes so cached indexes on disk are rebuilt.
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
     [JsonPropertyName("schema")] public int Schema { get; init; } = SchemaVersion;
 }
 
@@ -247,6 +247,7 @@ public sealed class RepositoryIndexer
     {
         if (!index.Files.TryGetValue(path, out var file))
             throw new KeyNotFoundException("That file is not part of this repository revision.");
+        if (file.Text && file.Size == 0 && index.Mode == "tarball") return string.Empty;
         if (file.Size > MaxTextFileBytes) throw new InvalidDataException("File exceeds the supported size.");
         var blob = BlobPath(index.Owner, index.Repo, index.Sha, path);
         if (File.Exists(blob)) return await File.ReadAllTextAsync(blob, Encoding.UTF8, ct).ConfigureAwait(false);
@@ -351,7 +352,13 @@ public sealed class RepositoryIndexer
             // such as README and LICENSE. Companion files are only checked for being text; their content is downloaded
             // when a preview opens them (lazy), which keeps the first index of a large repository fast.
             var keep = !path.Contains('/') || SkillDocumentClassifier.Classify(path) is not null;
-            if (size <= MaxTextFileBytes && !BinaryExtensions.Contains(Path.GetExtension(path)) && entry.DataStream is { } data &&
+            // TarReader exposes no stream for a regular empty file.
+            if (size == 0 && !BinaryExtensions.Contains(Path.GetExtension(path)))
+            {
+                text = true;
+                if (keep) documents[path] = string.Empty;
+            }
+            else if (size <= MaxTextFileBytes && !BinaryExtensions.Contains(Path.GetExtension(path)) && entry.DataStream is { } data &&
                 (!keep || textBytes + size <= MaxTextBytes))
             {
                 var read = 0;
@@ -468,6 +475,15 @@ public sealed class RepositoryIndexer
             files.Add(relative);
         }
         return (files, excluded);
+    }
+
+    internal static string ExclusionReason(IndexedFile file, string path)
+    {
+        if (file.Size > MaxTextFileBytes) return $"exceeds {MaxTextFileBytes} bytes";
+        if (BinaryExtensions.Contains(Path.GetExtension(path))) return "binary file extension";
+        if (!IsBundlePath(path)) return "unsupported companion path";
+        if (!file.Text) return "failed text detection";
+        return $"exceeds {MaxBundleFiles} companion files";
     }
 
     /// <summary>True when the relative path can be stored as a supporting file in SkillDial's canonical bundle.</summary>

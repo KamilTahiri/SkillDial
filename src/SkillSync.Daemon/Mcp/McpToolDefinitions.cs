@@ -264,7 +264,7 @@ public static class McpToolDefinitions
               },
               {
                 "name": "import_skill",
-                "description": "Imports a community skill and places it in one call. projects without scope means Project-only. If it ships scripts, the result is needs_confirmation with the pinned revision: ask the user, then call again with the same arguments, that revision and confirm_scripts: true.",
+                "description": "Imports a community skill and places it in one call. projects without scope means Project-only. On needs_confirmation, show scripts and exclusions. Ask first, then repeat with the pinned revision and requested confirmations.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {
@@ -277,7 +277,8 @@ public static class McpToolDefinitions
                     "projects": { "type": "array", "items": { "type": "string" }, "description": "Project ids, names or absolute folder paths." },
                     "tags": { "type": "array", "items": { "type": "string" } },
                     "providers": { "type": "array", "items": { "type": "string", "enum": ["claude", "gemini", "codex"] }, "description": "Default: the detected AI tools. [] keeps it in SkillDial only." },
-                    "confirm_scripts": { "type": "boolean", "description": "Only after the user agreed to import its scripts." }
+                    "confirm_scripts": { "type": "boolean", "description": "Only after the user agreed to import its scripts." },
+                    "confirm_skipped": { "type": "boolean", "description": "User approved the listed omissions." }
                   },
                   "additionalProperties": false
                 }

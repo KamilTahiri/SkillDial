@@ -12,7 +12,8 @@ public sealed record UpstreamUpdate(
     [property: JsonPropertyName("current_revision")] string CurrentRevision,
     [property: JsonPropertyName("latest_revision")] string LatestRevision,
     [property: JsonPropertyName("local_modified")] bool LocalModified,
-    [property: JsonPropertyName("checked_at")] DateTimeOffset CheckedAt);
+    [property: JsonPropertyName("checked_at")] DateTimeOffset CheckedAt,
+    [property: JsonPropertyName("check_error")] string? CheckError = null);
 
 public sealed record UpdateFileChange(
     [property: JsonPropertyName("path")] string Path,
@@ -24,7 +25,11 @@ public sealed record UpstreamUpdateDiff(
     [property: JsonPropertyName("upstream")] string Upstream,
     [property: JsonPropertyName("files")] IReadOnlyList<UpdateFileChange> Files,
     [property: JsonPropertyName("upstream_files")] IReadOnlyDictionary<string, string> UpstreamFiles,
-    [property: JsonPropertyName("local_files")] IReadOnlyDictionary<string, string> LocalFiles);
+    [property: JsonPropertyName("local_files")] IReadOnlyDictionary<string, string> LocalFiles,
+    [property: JsonPropertyName("local_revision")] long LocalRevision,
+    [property: JsonPropertyName("scripts")] IReadOnlyList<ScriptFinding> Scripts,
+    [property: JsonPropertyName("skipped_files")] IReadOnlyList<string> SkippedFiles,
+    [property: JsonPropertyName("clears_summary")] bool ClearsSummary);
 
 /// <summary>
 /// Upstream update inbox: compares imported skills with their GitHub source. A skill has an update when the source commit
@@ -42,8 +47,10 @@ public sealed partial class SkillImporterService
     {
         var raw = await _indexer.ReadTextAsync(index, document.Path, ct).ConfigureAwait(false);
         var model = ParseMarkdownToSkillModel(raw, SkillDocumentClassifier.FallbackName(index.Repo, document.Path), $"GitHub ({index.Owner}/{index.Repo})");
-        var skipped = document.ExcludedFiles.Select(file => $"{file} · binary or too large").ToList();
         var prefix = RepositoryIndexer.SkillDirectoryPrefix(document.Path);
+        var skipped = document.ExcludedFiles.Select(file =>
+            $"{file} · {RepositoryIndexer.ExclusionReason(index.Files[prefix + file], file)}").ToList();
+        if (index.Truncated) skipped.Add("Repository index truncated · additional files may be missing");
         // Companion files are not stored while indexing: download the missing ones in parallel first.
         await _indexer.WarmFilesAsync(index, document.Files.Select(relative => prefix + relative), ct).ConfigureAwait(false);
         foreach (var relative in document.Files)
@@ -88,9 +95,12 @@ public sealed partial class SkillImporterService
             {
                 if (await FindUpdateAsync(skill, token).ConfigureAwait(false) is { } update) results.Add(update);
             }
-            catch (Exception error) when (error is CommunitySourceException or InvalidDataException or KeyNotFoundException or ArgumentException)
+            catch (Exception error) when (!token.IsCancellationRequested && error is CommunitySourceException or InvalidDataException
+                or KeyNotFoundException or ArgumentException or IOException or HttpRequestException or OperationCanceledException)
             {
-                // An unreachable or renamed source is skipped; the next check retries it.
+                var (repo, path, revision) = ImportOrigin(skill)!.Value;
+                results.Add(new UpstreamUpdate(skill.Name, skill.GetEffectiveTitle(), repo, path, revision, "", false,
+                    DateTimeOffset.UtcNow, error is OperationCanceledException ? "Source check timed out." : error.Message));
             }
         }).ConfigureAwait(false);
         var list = results.OrderBy(update => update.Title, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -126,6 +136,16 @@ public sealed partial class SkillImporterService
         (string.IsNullOrWhiteSpace(skill.WhenToUse) ? string.Empty : "when_to_use: " + skill.WhenToUse.Trim() + "\n") +
         "\n" + Normalize(skill.InstructionsMarkdown) + "\n";
 
+    private static bool TriggerChanged(CanonicalSkillModel local, CanonicalSkillModel remote) =>
+        local.Description != remote.Description || local.WhenToUse != remote.WhenToUse;
+
+    private static IReadOnlyList<ScriptFinding> ChangedScripts(CanonicalSkillModel local, CanonicalSkillModel remote) =>
+        SkillDoctor.InspectScripts(remote.SupportingFiles
+            .Where(file => !local.SupportingFiles.TryGetValue(file.Key, out var previous) || file.Value != previous)
+            .ToDictionary(file => file.Key, file => (string?)file.Value),
+            local.InstructionsMarkdown == remote.InstructionsMarkdown ? "" : remote.InstructionsMarkdown,
+            TriggerChanged(local, remote) ? remote.Description + "\n" + remote.WhenToUse : "");
+
     public async Task<UpstreamUpdateDiff> GetUpdateDiffAsync(string name, CancellationToken ct = default)
     {
         var skill = _engine.GetSkill(name) ?? throw new KeyNotFoundException("That skill was not found.");
@@ -137,27 +157,32 @@ public sealed partial class SkillImporterService
             .Select(path => new UpdateFileChange(path,
                 !skill.SupportingFiles.TryGetValue(path, out var local) ? "added"
                 : !upstream.Model.SupportingFiles.TryGetValue(path, out var remote) ? "removed"
-                : Normalize(local) == Normalize(remote) ? "unchanged" : "changed"))
+                : local == remote ? "unchanged" : "changed"))
             .Where(change => change.Change != "unchanged").ToArray();
         return new UpstreamUpdateDiff(update, Comparable(skill), Comparable(upstream.Model), files,
             upstream.Model.SupportingFiles.Where(pair => files.Any(change => change.Path == pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value),
-            skill.SupportingFiles.Where(pair => files.Any(change => change.Path == pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value));
+            skill.SupportingFiles.Where(pair => files.Any(change => change.Path == pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value),
+            skill.Revision, ChangedScripts(skill, upstream.Model), upstream.Skipped,
+            !string.IsNullOrEmpty(skill.SummaryShort) && TriggerChanged(skill, upstream.Model));
     }
 
     /// <summary>
     /// Applies the upstream version (instructions, description and bundle files) while keeping the local name, tags and
     /// provider choices, or records that the user keeps the local version of this upstream revision.
     /// </summary>
-    public async Task<CanonicalSkillModel> ResolveUpdateAsync(string name, string action, string latestRevision, CancellationToken ct = default)
+    public async Task<CanonicalSkillModel> ResolveUpdateAsync(string name, string action, string latestRevision,
+        long localRevision, bool confirmScripts = false, bool confirmSkipped = false, CancellationToken ct = default)
     {
         var skill = _engine.GetSkill(name) ?? throw new KeyNotFoundException("That skill was not found.");
+        if (localRevision != skill.Revision)
+            throw new SkillConflictException("The local skill changed. Review the update again.");
         var origin = ImportOrigin(skill) ?? throw new ArgumentException("This skill was not imported from GitHub.");
         if (!Regex.IsMatch(latestRevision, @"\A[0-9a-f]{40}\z")) throw new ArgumentException("Choose an upstream revision.");
         CanonicalSkillModel saved;
         if (action == "keep")
         {
             saved = await _engine.EditSkillAsync(name, current => current.Passthrough["import_ignored_revision"] = latestRevision,
-                "webui:update-keep-local", ct, skill.Revision).ConfigureAwait(false);
+                "webui:update-keep-local", ct, localRevision).ConfigureAwait(false);
         }
         else if (action == "apply")
         {
@@ -165,8 +190,12 @@ public sealed partial class SkillImporterService
             var index = await _indexer.GetIndexAsync(parts[0], parts[1], latestRevision, ct).ConfigureAwait(false);
             var upstream = await ReadUpstreamSkillAsync(index, SelectDocument(index, origin.Path), ct).ConfigureAwait(false);
             SkillStorage.ValidateModel(upstream.Model);
+            if (ImportReview.MissingApproval(ChangedScripts(skill, upstream.Model), upstream.Skipped,
+                confirmScripts, confirmSkipped) is { } warning)
+                throw new SkillConflictException(warning);
             saved = await _engine.EditSkillAsync(name, current =>
             {
+                if (TriggerChanged(current, upstream.Model)) current.SummaryShort = string.Empty;
                 current.Description = upstream.Model.Description;
                 current.WhenToUse = upstream.Model.WhenToUse;
                 current.InstructionsMarkdown = upstream.Model.InstructionsMarkdown;
@@ -175,7 +204,7 @@ public sealed partial class SkillImporterService
                 current.Passthrough["import_hash"] = upstream.Hash;
                 current.Passthrough["import_content_hash"] = ContentFingerprint(current);
                 current.Passthrough.Remove("import_ignored_revision");
-            }, "webui:update-apply", ct, skill.Revision).ConfigureAwait(false);
+            }, "webui:update-apply", ct, localRevision).ConfigureAwait(false);
         }
         else throw new ArgumentException("Choose apply or keep.");
         lock (_updatesGate) _updates = _updates is { } cached ? (cached.At, cached.Updates.Where(update => update.Name != name).ToArray()) : null;

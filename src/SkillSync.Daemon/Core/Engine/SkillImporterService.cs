@@ -18,7 +18,9 @@ public sealed record SkillImportRequest(
 public sealed record SkillImportResult(
     int ImportedCount,
     IReadOnlyList<CanonicalSkillModel> Skills,
-    string Message
+    string Message,
+    IReadOnlyList<string>? StoredFiles = null,
+    IReadOnlyList<string>? SkippedFiles = null
 );
 
 public sealed record CommunityRepoSummary(
@@ -139,49 +141,19 @@ public sealed partial class SkillImporterService
 
     public async Task<SkillImportResult> ImportAsync(SkillImportRequest request, CancellationToken ct = default)
     {
-        // 1. Local file upload / raw Markdown content
-        if (!string.IsNullOrWhiteSpace(request.RawMarkdown))
-        {
-            var skill = ParseMarkdownToSkillModel(
-                request.RawMarkdown!,
-                request.FileName ?? "imported-skill.md",
-                originProvider: "Imported File");
-
-            var saved = await _engine.CreateSkillAsync(skill, "webui:import-file", ct).ConfigureAwait(false);
-            return new SkillImportResult(
-                1,
-                [saved],
-                $"Imported '{saved.GetEffectiveTitle()}' and synced across your AI providers.");
-        }
-
-        // 2. Local Catalog Skill 1-Click Import
-        var rawSource = (request.Source ?? string.Empty).Trim();
-        if (!string.IsNullOrWhiteSpace(rawSource) &&
-            (rawSource.StartsWith("local/catalog/", StringComparison.OrdinalIgnoreCase) ||
-             rawSource.StartsWith("local/", StringComparison.OrdinalIgnoreCase)))
-        {
-            var slug = rawSource[(rawSource.LastIndexOf('/') + 1)..].Trim();
-            var saved = await _engine.MaterializeCatalogSkillAsync(slug, null, activate: false, "webui:import-catalog", ct).ConfigureAwait(false);
-            return new SkillImportResult(
-                1,
-                [saved],
-                $"Imported '{saved.GetEffectiveTitle()}' from Local Catalog into My Skills as an inactive copy.");
-        }
-
-        // 3. GitHub URL or skills.sh shorthand
-        if (string.IsNullOrWhiteSpace(rawSource))
-        {
+        var source = request.Source?.Trim();
+        var raw = string.IsNullOrWhiteSpace(request.RawMarkdown) ? null : request.RawMarkdown;
+        if (raw is null && string.IsNullOrWhiteSpace(source))
             throw new InvalidOperationException("Please provide a GitHub repository, skills.sh shorthand, or skill file.");
-        }
 
-        return await ImportFromRemoteSourceAsync(rawSource, ct).ConfigureAwait(false);
-    }
-
-    private async Task<SkillImportResult> ImportFromRemoteSourceAsync(string rawSource, CancellationToken ct)
-    {
-        var plan = await PrepareImportAsync(new SkillImportSelection(Source: rawSource), ct).ConfigureAwait(false);
-        var saved = await ApplyImportAsync(plan.PlanId, new SkillImportApplyRequest(plan.Revision, null, []), ct).ConfigureAwait(false);
-        return new SkillImportResult(1, [saved], $"Imported '{saved.GetEffectiveTitle()}' at revision {plan.Revision}.");
+        var plan = await PrepareImportAsync(new SkillImportSelection(Source: source, RawMarkdown: raw,
+            FileName: request.FileName ?? "imported-skill.md"), ct).ConfigureAwait(false);
+        var catalog = raw is null && plan.Repository is null;
+        var providers = raw is null ? Array.Empty<string>() : Providers.ProviderRegistry.SkillTargets.Select(p => p.Key).ToArray();
+        var receipt = await ApplyReviewedImportAsync(plan.PlanId, new SkillImportApplyRequest(plan.Revision,
+            catalog ? plan.Name + "-copy" : null, providers), ct).ConfigureAwait(false);
+        return new SkillImportResult(1, [receipt.Skill], $"Imported '{receipt.Skill.GetEffectiveTitle()}' at revision {plan.Revision}.",
+            receipt.StoredFiles, receipt.SkippedFiles);
     }
 
     public CanonicalSkillModel ParseMarkdownToSkillModel(string rawMarkdown, string fallbackNameOrFile, string originProvider)

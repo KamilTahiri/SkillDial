@@ -1,9 +1,10 @@
+import { reviewFiles, importReport } from './importReview.js';
 import { api } from '../api.js';
 import { reviewPack } from './skillPacks.js';
 import { Latest, PROVIDERS, slugify } from '../state.js';
 import { renderMarkdown } from '../markdown.js';
 import { icon, PROVIDER_NAMES } from '../icons.js';
-import { h, button, field, select, panel, modal, errorText, busy, notify, disclosure, confirmAction, fill, bundleBadge, autoLoadMore, responsivePlaceholder, copy, openReader } from '../ui.js';
+import { h, button, field, select, panel, modal, errorText, busy, notify, disclosure, fill, bundleBadge, autoLoadMore, responsivePlaceholder, copy, openReader } from '../ui.js';
 import { parseSkillsCommand, skillFolderName, skillsAddCommand } from '../skillsCli.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
 
@@ -447,6 +448,10 @@ export function createExplore(root, app) {
   }
 
   function renderBatch() {
+    const footer = root.querySelector('.review-footer');
+    if (footer) footer.hidden = chosen.size > 0;
+    const direct = root.querySelector('[data-control=direct-import]');
+    if (direct) direct.hidden = chosen.size > 0;
     batchBar.hidden = chosen.size === 0;
     if (batchBar.hidden) { batchBar.replaceChildren(); return; }
     const deploy = deployChips();
@@ -455,6 +460,9 @@ export function createExplore(root, app) {
     const run = button([icon('download'), 'Import ' + count], () => busy(run, async () => {
       isApplying = true;
       const picked = [...chosen.values()];
+      const targets = deploy.selected();
+      const controls = [...root.querySelectorAll('button:enabled,input:enabled,select:enabled')];
+      controls.forEach(control => { control.disabled = true; });
       const taken = new Set(app.snapshot.skills.filter(skill => !skill.is_catalog_only).map(skill => skill.name));
       const done = [];
       const failed = [];
@@ -463,8 +471,13 @@ export function createExplore(root, app) {
           status.textContent = 'Importing ' + (position + 1) + ' of ' + picked.length + '…';
           try {
             const plan = await api.prepare({ repo: skill.repo, path: skill.path, git_ref: skill.git_ref, ...(skill.repo === 'local/catalog' ? { source: skill.source } : {}) });
-            const response = await api.import(plan, uniqueName(plan.name, taken), deploy.selected());
-            done.push(response.skill.title);
+            const approvals = await reviewFiles(plan, targets);
+            if (!approvals) {
+              failed.push((skill.title || skill.slug) + ' · Cancelled. Remaining selections were left untouched.');
+              break;
+            }
+            const response = await api.import(plan, uniqueName(plan.name, taken), targets, approvals);
+            done.push(response);
             chosen.delete(cacheKey(skill));
           } catch (error) {
             failed.push((skill.title || skill.slug) + ': ' + error.message);
@@ -472,11 +485,10 @@ export function createExplore(root, app) {
         }
       } finally {
         isApplying = false;
+        controls.forEach(control => { control.disabled = false; });
       }
       app.refresh();
-      notify(done.length ? 'Imported ' + done.length + (done.length === 1 ? ' skill' : ' skills') + (failed.length ? '. ' + failed.length + ' failed.' : '.')
-        : 'No skills were imported.', failed.length ? { tone: 'warning' } : {});
-      if (failed.length) status.replaceChildren(errorText(failed.join(' · ')));
+      importReport(done, failed);
       await load();
     }, error => status.replaceChildren(errorText(error.message))), 'primary small', {
       'data-control': 'import-selected', title: 'Copy the ' + count + ' into My Skills and sync to the AI tools checked above' });
@@ -581,7 +593,7 @@ export function createExplore(root, app) {
     const feedback = h('div', { role: 'status' });
 
     const apply = button('+ Add this skill', () => {
-      if (isApplying) return;
+      if (isApplying || chosen.size) return;
       const dest = checkName();
       if (!dest) {
         feedback.replaceChildren(errorText('Choose a valid, unused name before importing.'));
@@ -605,25 +617,10 @@ export function createExplore(root, app) {
             }
             return;
           }
-          const planScripts = importPlan.scripts ?? scripts;
           const targets = deploy.selected();
-          if (planScripts.length && !await confirmAction(planScripts.some(script => script.concerns.length) ? 'Import a skill with warnings?' : 'Import a skill that contains scripts?',
-            (review.repo ?? 'This source') + (trust ? ' (' + trust + ')' : '') + ' ships ' + planScripts.length +
-              (planScripts.length === 1 ? ' item' : ' items') + ' to review: ' + planScripts.map(script => script.path +
-              (script.concerns.length ? ' (' + script.concerns.join(', ') + ')' : '')).join(' · ') + '. ' +
-              (targets.length ? 'SkillDial imports it and syncs it to ' + targets.map(id => PROVIDER_NAMES[id] ?? id).join(', ') + ' right away.'
-                : 'SkillDial imports it into your library only.'),
-            targets.length ? 'Confirm, Import & Sync Now' : 'Confirm & Import', planScripts.some(script => script.concerns.length))) {
-            feedback.textContent = '';
-            return;
-          }
-          if (importPlan.skipped_files?.length && !await confirmAction('Import available files?',
-            importPlan.skipped_files.length + ' supporting files were excluded. ' + importPlan.skipped_files.join(' · '),
-            'Import available files', false)) {
-            feedback.textContent = '';
-            return;
-          }
-          const response = await api.import(importPlan, dest, deploy.selected());
+          const approvals = await reviewFiles({ ...importPlan, scripts: importPlan.scripts ?? scripts }, targets);
+          if (!approvals) { feedback.textContent = ''; return; }
+          const response = await api.import(importPlan, dest, targets, approvals);
           if (selected) {
             const key = cacheKey(selected);
             cacheSize -= previewCache.get(key)?.size ?? 0;
@@ -632,7 +629,7 @@ export function createExplore(root, app) {
           isApplying = false;
           resetPreview();
           await app.read(response.skill.name, response);
-          notify('Imported ' + response.skill.title + '.', { action: 'Open', run: () => app.read(response.skill.name) });
+          importReport([response]);
         } finally {
           isApplying = false;
           for (const control of blocked) control.disabled = false;
@@ -651,7 +648,7 @@ export function createExplore(root, app) {
         review.source, review.license && ' · ' + review.license),
       trust && h('p', { class: 'preview-trust', title: 'GitHub stars of ' + (review.repo ?? 'the repository') + (installs > 0 ? ' and installs on skills.sh' : '') }, trust),
       h('p', { class: 'preview-files' }, bundleBadge(files.length, { paths: files, verbose: true, main: mainFile(review.path) }),
-        excluded.length > 0 && h('span', { class: 'muted' }, ' · ' + excluded.length + ' not importable (binary or too large)'),
+        excluded.length > 0 && h('span', { class: 'muted' }, ' · ' + excluded.length + ' excluded from import'),
         review.name_exists && h('span', { class: 'muted' }, ' · Name in use')));
     // Script review: executable files and shell instructions are listed before anything is imported.
     const scripts = review.scripts ?? [];
@@ -667,7 +664,7 @@ export function createExplore(root, app) {
           h('span', { class: 'muted' }, ' ' + script.language),
           script.concerns.length > 0 && h('span', { class: 'warning' }, ' · ' + script.concerns.join(', ')))))));
     const header = h('header', { class: 'preview-header' }, metadata, scriptReview);
-    const footer = h('footer', { class: 'review-footer', 'aria-label': 'Import options' },
+    const footer = h('footer', { class: 'review-footer', hidden: chosen.size > 0, 'aria-label': 'Import options' },
       h('div', { class: 'review-footer-options' }, h('label', { class: 'field' }, h('span', {}, 'Save as'), name, nameHint), deploy.node),
       h('div', { class: 'preview-actions' }, h('div', { class: 'preview-feedback' }, feedback,
         h('span', { class: 'muted per-skill-note' }, 'Imports only this skill. Tick skills in the list to add several at once.')), apply));
@@ -676,7 +673,7 @@ export function createExplore(root, app) {
       review.description && h('p', {}, review.description),
       review.has_frontmatter === false && h('p', { class: 'muted' }, 'This file has no frontmatter. SkillDial inferred its name and description.'),
       disclosure('Source and revision', h('p', { class: 'path' }, review.path), h('p', { class: 'path' }, 'Revision ' + review.revision),
-        excluded.length > 0 && h('div', { class: 'stack' }, h('p', {}, 'Not imported (binary, too large, or unsupported location):'),
+        excluded.length > 0 && h('div', { class: 'stack' }, h('p', {}, 'Excluded from import:'),
           excluded.map(path => h('p', { class: 'path warning' }, path)))),
       existing && button('Open existing skill', () => app.read(existing), 'quiet small'),
       copyNpxButton(review.repo, skillFolderName(review.path, review.slug)));

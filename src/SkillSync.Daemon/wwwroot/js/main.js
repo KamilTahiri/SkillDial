@@ -240,11 +240,17 @@ async function checkUpdates(force = false) {
   if (!force && Date.now() - updatesChecked < 30 * 60_000) return;
   updatesChecked = Date.now();
   try {
-    const { updates } = await api.updates(force);
+    const { updates, failures = [] } = await api.updates(force);
+    if (failures.length) notify('Could not check ' + failures.length + (failures.length === 1 ? ' source.' : ' sources.'), {
+      tone: 'warning', duration: 15000, action: 'Details', run: () => modal('Source checks',
+        failures.map(item => h('p', { class: 'path' }, item.title + ' · ' + item.repo + ' · ' + item.check_error)))
+    });
     app.updates = new Map(updates.map(update => [update.name, update]));
     library.update(snapshot);
     if (route === 'reader') await loadDetail();
-  } catch { /* Offline or rate limited: the next check retries. */ }
+  } catch (error) {
+    notify('Update check failed. ' + error.message, { tone: 'warning', action: 'Retry', run: () => checkUpdates(true) });
+  }
 }
 setInterval(() => checkUpdates(), 10 * 60_000);
 app.checkUpdates = checkUpdates;

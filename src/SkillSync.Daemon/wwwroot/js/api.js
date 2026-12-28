@@ -44,7 +44,7 @@ export const api = {
   restoreRevision: (name, id, revision) => request(pathFor(name) + '/history/' + encode(id) + '/restore', { method: 'POST', data: { revision } }),
   updates: (force, signal) => request('/updates' + (force ? '?force=true' : ''), { signal }),
   updateDiff: (name, signal) => request(pathFor(name) + '/update', { signal }),
-  resolveUpdate: (name, action, revision) => request(pathFor(name) + '/update', { method: 'POST', data: { action, revision } }),
+  resolveUpdate: (name, action, revision, local_revision, approvals) => request(pathFor(name) + '/update', { method: 'POST', data: { action, revision, local_revision, ...approvals } }),
   activate: id => request('/catalog/' + encode(id) + '/activate', { method: 'POST' }),
   remove: name => request(pathFor(name), { method: 'DELETE' }),
   restore: name => request(pathFor(name) + '/restore', { method: 'POST' }),
@@ -66,8 +66,8 @@ export const api = {
   previewFile: ({ repo, path, revision }, file, signal) =>
     request('/community/preview-file?' + new URLSearchParams({ repo, path, revision, file }), { signal }),
   prepare: (selection, signal) => request('/imports/prepare', { method: 'POST', data: selection, signal }),
-  import: (plan, name, providers) => request('/imports/' + encode(plan.plan_id) + '/apply', {
-    method: 'POST', data: { revision: plan.revision, name, providers }
+  import: (plan, name, providers, approvals) => request('/imports/' + encode(plan.plan_id) + '/apply', {
+    method: 'POST', data: { revision: plan.revision, name, providers, ...approvals }
   }),
   client: (id, action) => request('/mcp-clients/' + encode(id), { method: 'POST', data: { action } }),
   theme: value => request('/preferences/theme', { method: 'PATCH', data: { theme: value } }),

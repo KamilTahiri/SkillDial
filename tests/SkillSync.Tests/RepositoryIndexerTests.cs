@@ -26,6 +26,7 @@ public sealed class RepositoryIndexerTests : IDisposable
         ["skills/pdf/reference.md"] = Text("Reference body."),
         ["skills/pdf/forms.md"] = Text("Forms body."),
         ["skills/pdf/LICENSE.txt"] = Text("Apache License"),
+        ["skills/pdf/scripts/__init__.py"] = [],
         ["skills/pdf/scripts/run.py"] = Text("print('ok')"),
         ["skills/pdf/rules/async-parallel.md"] = Text("# Parallelize independent awaits"),
         ["skills/pdf/rules/_sections.md"] = Text("# Sections"),
@@ -60,7 +61,7 @@ public sealed class RepositoryIndexerTests : IDisposable
         Assert.Equal("pdf", skill.Name);
         Assert.Equal("Work with PDF files.", skill.Description);
         // Companion files in any subfolder (rules/*.md) belong to the bundle; dependency folders do not.
-        Assert.Equal(["AGENTS.md", "LICENSE.txt", "forms.md", "reference.md", "rules/_sections.md", "rules/async-parallel.md", "scripts/run.py"], skill.Files);
+        Assert.Equal(["AGENTS.md", "LICENSE.txt", "forms.md", "reference.md", "rules/_sections.md", "rules/async-parallel.md", "scripts/__init__.py", "scripts/run.py"], skill.Files);
         Assert.Equal(["logo.png"], skill.ExcludedFiles);
 
         Assert.Equal("instructions", Assert.Single(index.Documents, document => document.Path.EndsWith(".instructions.md")).Kind);
@@ -166,7 +167,7 @@ public sealed class RepositoryIndexerTests : IDisposable
         var browse = await importer.BrowseRepositoryAsync("https://github.com/fixture/repo/tree/feature/x/skills");
         Assert.Equal(Commit, browse.Repository!.Sha);
         var row = Assert.Single(browse.Skills);
-        Assert.Equal(7, row.FileCount);
+        Assert.Equal(8, row.FileCount);
 
         var copilot = await importer.PreviewCommunitySkillAsync("fixture/repo", ".github/instructions/csharp.instructions.md", Commit);
         Assert.Equal("instructions", copilot.Kind);
@@ -178,9 +179,17 @@ public sealed class RepositoryIndexerTests : IDisposable
         Assert.Equal("Forms body.", plan.SupportingFiles["forms.md"]);
         Assert.Equal("Apache License", plan.SupportingFiles["LICENSE.txt"]);
         Assert.Contains(plan.SkippedFiles, item => item.StartsWith("logo.png", StringComparison.Ordinal));
-        var saved = await importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, null, []));
+        Assert.Equal("", plan.SupportingFiles["scripts/__init__.py"]);
+        await Assert.ThrowsAsync<SkillConflictException>(() => importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, null, [], ConfirmSkipped: true)));
+        await Assert.ThrowsAsync<SkillConflictException>(() => importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, null, [], ConfirmScripts: true)));
+        Assert.Null(engine.GetSkill(plan.Name));
+        var receipt = await importer.ApplyReviewedImportAsync(plan.PlanId, new(plan.Revision, null, [], ConfirmScripts: true, ConfirmSkipped: true));
+        Assert.Contains("scripts/__init__.py", receipt.StoredFiles);
+        Assert.Equal(["logo.png · binary file extension"], receipt.SkippedFiles);
+        var saved = receipt.Skill;
         var directory = Path.Combine(_root, ".skilldial", "skills", saved.Name);
         Assert.Equal("Reference body.", File.ReadAllText(Path.Combine(directory, "reference.md")));
+        Assert.Empty(File.ReadAllBytes(Path.Combine(directory, "scripts", "__init__.py")));
         Assert.Equal("print('ok')", File.ReadAllText(Path.Combine(directory, "scripts", "run.py")));
         Assert.Equal("# Parallelize independent awaits", File.ReadAllText(Path.Combine(directory, "rules", "async-parallel.md")));
         Assert.Equal("# Compiled rules", engine.GetSkill(saved.Name)!.SupportingFiles["AGENTS.md"]);

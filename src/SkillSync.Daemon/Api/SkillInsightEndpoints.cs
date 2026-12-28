@@ -15,7 +15,10 @@ public sealed record TriggerTestRequest(
     [property: JsonPropertyName("include_project_only")] bool? IncludeProjectOnly);
 public sealed record ResolveUpdateRequest(
     [property: JsonPropertyName("action")] string Action,
-    [property: JsonPropertyName("revision")] string Revision);
+    [property: JsonPropertyName("revision")] string Revision,
+    [property: JsonPropertyName("local_revision")] long LocalRevision,
+    [property: JsonPropertyName("confirm_scripts")] bool ConfirmScripts = false,
+    [property: JsonPropertyName("confirm_skipped")] bool ConfirmSkipped = false);
 
 /// <summary>Skill Doctor, revision history and the upstream update inbox.</summary>
 public static class SkillInsightEndpoints
@@ -57,10 +60,15 @@ public static class SkillInsightEndpoints
             CancellationToken ct) => Results.Ok(new { skill = await engine.RestoreRevisionAsync(name, id, request.Revision, ct).ConfigureAwait(false) }));
 
         api.MapGet("/updates", async (bool? force, SkillImporterService importer, CancellationToken ct) =>
-            Results.Ok(new { updates = await importer.CheckUpdatesAsync(force == true, ct).ConfigureAwait(false) }));
+        {
+            var results = await importer.CheckUpdatesAsync(force == true, ct).ConfigureAwait(false);
+            return Results.Ok(new { updates = results.Where(item => item.CheckError is null),
+                failures = results.Where(item => item.CheckError is not null) });
+        });
         api.MapGet("/skills/{name}/update", async (string name, SkillImporterService importer, CancellationToken ct) =>
             Results.Ok(await importer.GetUpdateDiffAsync(name, ct).ConfigureAwait(false)));
         api.MapPost("/skills/{name}/update", async (string name, ResolveUpdateRequest request, SkillImporterService importer, CancellationToken ct) =>
-            Results.Ok(new { skill = await importer.ResolveUpdateAsync(name, request.Action, request.Revision, ct).ConfigureAwait(false) }));
+            Results.Ok(new { skill = await importer.ResolveUpdateAsync(name, request.Action, request.Revision,
+                request.LocalRevision, request.ConfirmScripts, request.ConfirmSkipped, ct).ConfigureAwait(false) }));
     }
 }

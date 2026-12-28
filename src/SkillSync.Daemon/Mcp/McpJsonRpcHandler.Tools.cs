@@ -485,26 +485,12 @@ public sealed partial class McpJsonRpcHandler
         var placement = ReadImportPlacement(args);
         var global = (placement.Scope ?? CanonicalSkillModel.ScopeGlobal) == CanonicalSkillModel.ScopeGlobal;
 
-        if (source is not null && source.Trim().StartsWith("local/", StringComparison.OrdinalIgnoreCase))
-        {
-            var local = await _importer.ImportAsync(new SkillImportRequest(Source: source, RawMarkdown: null, FileName: null), ct).ConfigureAwait(false);
-            var names = local.Skills.Select(skill => skill.Name).ToList();
-            var localReport = new Dictionary<string, object?>
-            {
-                ["status"] = "imported",
-                ["imported_count"] = local.ImportedCount,
-                ["skills"] = local.Skills.Select(s => new { name = s.Name, title = s.GetEffectiveTitle() }).ToList(),
-                ["message"] = local.Message
-            };
-            foreach (var (key, value) in await CompleteImportPlacementAsync(names, placement, appliedAtImport: false, ct).ConfigureAwait(false))
-                localReport[key] = value;
-            AddUntaggedHint(localReport, names.ToArray());
-            return SerializeReport(localReport, IndentedJson);
-        }
-
+        var catalog = source?.Trim().StartsWith("local/", StringComparison.OrdinalIgnoreCase) == true;
+        if (catalog && args["providers"] is not JsonArray) providers = [];
+        var confirmSkipped = args["confirm_skipped"]?.GetValue<bool>() ?? false;
         var selection = string.IsNullOrWhiteSpace(source)
             ? new SkillImportSelection(Repo: repo, Path: path, GitRef: string.IsNullOrWhiteSpace(revision) ? null : revision)
-            : new SkillImportSelection(Source: source);
+            : new SkillImportSelection(Source: source?.Trim());
         var plan = await _importer.PrepareImportAsync(selection, ct).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(revision) && !string.Equals(plan.Revision, revision, StringComparison.OrdinalIgnoreCase))
         {
@@ -516,7 +502,8 @@ public sealed partial class McpJsonRpcHandler
         }
         var stars = plan.Repository is { } repository ? await _importer.GetStarsAsync(repository, ct).ConfigureAwait(false) : null;
         var scripts = plan.Scripts ?? [];
-        if (scripts.Count > 0 && !confirmScripts)
+        var pinned = !string.IsNullOrWhiteSpace(revision);
+        if (ImportReview.MissingApproval(scripts, plan.SkippedFiles, pinned && confirmScripts, pinned && confirmSkipped) is not null)
         {
             // Hands-free confirmation: the assistant asks in chat, then calls again with confirm_scripts and this revision.
             var starsText = stars is { } count ? " (★ " + count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " stars)" : string.Empty;
@@ -528,6 +515,7 @@ public sealed partial class McpJsonRpcHandler
             var question = "This skill from " + (plan.Repository ?? source ?? repo) + starsText + " contains " + scripts.Count +
                 " item(s) to review (scripts, shell commands or hidden characters): " + string.Join(", ", scripts.Take(8).Select(script => script.Path)) +
                 (risky.Length > 0 ? " (warnings: " + string.Join("; ", risky) + ")" : string.Empty) +
+                (plan.SkippedFiles.Count > 0 ? ". Excluded: " + string.Join("; ", plan.SkippedFiles) : string.Empty) +
                 ". Do you want me to import it" + where + " anyway?";
             return JsonSerializer.Serialize(new
             {
@@ -539,19 +527,25 @@ public sealed partial class McpJsonRpcHandler
                 license = plan.License,
                 revision = plan.Revision,
                 scripts = scripts.Select(script => new { path = script.Path, language = script.Language, risk_flags = script.Concerns }),
+                skipped_files = plan.SkippedFiles,
                 would_sync_to = global ? providers : [],
                 would_apply = placement.Describe(),
                 ask_user = question,
                 next_step = "If the user agrees, call import_skill again with the same arguments plus revision: '" + plan.Revision +
-                    "' and confirm_scripts: true, so exactly the reviewed commit is imported."
+                    "'" + (scripts.Count > 0 ? ", confirm_scripts: true" : "") +
+                    (plan.SkippedFiles.Count > 0 ? ", confirm_skipped: true" : "") + "."
             }, StructuredJson);
         }
-        var saved = await _importer.ApplyImportAsync(plan.PlanId,
-            new SkillImportApplyRequest(plan.Revision, args["name"]?.GetValue<string>(), providers, placement.Scope, placement.Tags), ct).ConfigureAwait(false);
+        var receipt = await _importer.ApplyReviewedImportAsync(plan.PlanId,
+            new SkillImportApplyRequest(plan.Revision, args["name"]?.GetValue<string>() ?? (catalog ? plan.Name + "-copy" : null),
+                providers, placement.Scope, placement.Tags, confirmScripts, confirmSkipped), ct).ConfigureAwait(false);
+        var saved = receipt.Skill;
         var report = new Dictionary<string, object?>
         {
             ["status"] = "imported",
             ["imported_count"] = 1,
+            ["stored_files"] = receipt.StoredFiles,
+            ["skipped_files"] = receipt.SkippedFiles,
             ["skills"] = new[] { new { name = saved.Name, title = saved.GetEffectiveTitle(), origin = saved.OriginProvider } },
             // Scope decides delivery: a Project-only skill keeps its provider choices for later but reaches no global folder.
             ["synced_to"] = saved.Scope == CanonicalSkillModel.ScopeGlobal ? providers : Array.Empty<string>(),

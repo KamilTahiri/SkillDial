@@ -260,6 +260,8 @@ async function fixtureServer() {
       if (route === '/imports/prepare') {
         fixture.preparing.set(data.path, data.git_ref);
         const title = data.path.split('/')[0];
+        if (fixture.scriptBatch) return send({ name: 'review-batch', plan_id: title + '-plan', revision: title + '-commit',
+          skipped_files: ['logo.png · binary file extension'], scripts: [{ path: 'scripts/run.py', concerns: [] }] });
         return send({ plan_id: title + '-plan', revision: title + '-commit', skipped_files: [] });
       }
       if (route.endsWith('/apply')) {
@@ -748,6 +750,23 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('!document.querySelector("#reader-screen").hidden');
       await click('[data-route="explore"]');
       await wait('document.querySelector("#explore-screen .result-button")');
+      fixture.scriptBatch = true;
+      fixture.applied = null;
+      await click('#explore-screen .result-button');
+      await wait('document.querySelector(".review-footer")?.offsetHeight');
+      await click('#explore-screen .result-pick');
+      assert.equal(await evaluate('document.querySelector(".review-footer").offsetHeight'), 0);
+      await click('[data-control=import-selected]');
+      await wait('document.querySelector("dialog[open]")?.textContent.includes("scripts/run.py")');
+      await textButton('Continue review');
+      await wait('document.querySelector("dialog[open]")?.textContent.includes("logo.png")');
+      assert.equal(fixture.applied, null);
+      await textButton('Import available files');
+      await until(() => fixture.applied, 'batch was not applied');
+      assert.equal(fixture.applied.data.confirm_scripts, true);
+      assert.equal(fixture.applied.data.confirm_skipped, true);
+      fixture.scriptBatch = false;
+      await wait('document.querySelector(".batch-bar").hidden');
       // Pasting `npx skills add owner/repo --skill name` lists the repository and opens that skill, with a copy action back.
       await evaluate('{ const pasted = document.querySelector("#explore-screen input[type=search]"); pasted.value = "npx skills add fixture/repo --skill fast"; pasted.dispatchEvent(new Event("input")); }');
       await wait('document.querySelector("#explore-preview h2")?.textContent === "Fast review"', 'the pasted npx command did not open the named skill');

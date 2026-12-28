@@ -292,6 +292,8 @@ public sealed partial class SyncEngine : IAsyncDisposable
         return _transpilers.ToDictionary(pair => ProviderName(pair.Key), pair => pair.Value.TranspileOutbound(draft, directory));
     }
 
+    internal SkillDiskSnapshot ReadImportedBundle(string slug) => SkillStorage.Read(_storage.CanonicalPath(slug));
+
     public Task<CanonicalSkillModel> CreateSkillAsync(CanonicalSkillModel model, string originator, CancellationToken ct = default) =>
         SaveDirectAsync(model, originator, createOnly: true, ct);
 

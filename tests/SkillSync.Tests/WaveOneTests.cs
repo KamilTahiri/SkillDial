@@ -91,7 +91,14 @@ public sealed class WaveOneTests : IDisposable
         Assert.Contains("New rule.", diff.Upstream);
         Assert.Contains(diff.Files, change => change.Path == "rules/new.md" && change.Change == "added");
 
-        var applied = await importer.ResolveUpdateAsync(saved.Name, "apply", CommitB);
+        Assert.Contains(diff.Scripts, script => script.Path == "scripts/check.py");
+        await Assert.ThrowsAsync<SkillConflictException>(() => importer.ResolveUpdateAsync(saved.Name, "apply", CommitB, diff.LocalRevision));
+        await engine.EditSkillAsync(saved.Name, model => model.SummaryShort = "Old trigger", "test");
+        await Assert.ThrowsAsync<SkillConflictException>(() => importer.ResolveUpdateAsync(saved.Name, "apply", CommitB, diff.LocalRevision, true));
+        var reviewed = await importer.GetUpdateDiffAsync(saved.Name);
+        Assert.True(reviewed.ClearsSummary);
+        var applied = await importer.ResolveUpdateAsync(saved.Name, "apply", CommitB, reviewed.LocalRevision, true);
+        Assert.Empty(applied.SummaryShort);
         Assert.Contains("New rule.", applied.InstructionsMarkdown);
         Assert.Equal("Brand new.", applied.SupportingFiles["rules/new.md"]);
         Assert.Contains("favourite", applied.Tags);
@@ -110,7 +117,7 @@ public sealed class WaveOneTests : IDisposable
         var saved = await importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, null, []));
         Assert.Single(await importer.CheckUpdatesAsync(force: true));
 
-        var kept = await importer.ResolveUpdateAsync(saved.Name, "keep", CommitB);
+        var kept = await importer.ResolveUpdateAsync(saved.Name, "keep", CommitB, engine.GetSkill(saved.Name)!.Revision);
         Assert.Contains("Old rule.", kept.InstructionsMarkdown);
         Assert.Empty(await importer.CheckUpdatesAsync(force: true));
     }
@@ -180,8 +187,24 @@ public sealed class WaveOneTests : IDisposable
     }
 
     /// <summary>A repository whose HEAD moved from commit A to commit B, with different skill content in each.</summary>
+    [Fact]
+    public async Task UnreachableUpdateSourceIsReportedWithItsIdentity()
+    {
+        using var github = new TwoCommitGitHub();
+        await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
+        var importer = new SkillImporterService(engine, new HttpClient(github));
+        var plan = await importer.PrepareImportAsync(new(Repo: "fixture/repo", Path: "skills/lint/SKILL.md", GitRef: CommitA));
+        await importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, null, []));
+        github.Offline = true;
+        var failure = Assert.Single(await importer.CheckUpdatesAsync(force: true));
+        Assert.Equal("fixture/repo", failure.Repo);
+        Assert.False(string.IsNullOrEmpty(failure.CheckError));
+        Assert.Empty(failure.LatestRevision);
+    }
+
     private sealed class TwoCommitGitHub : HttpMessageHandler
     {
+        public bool Offline { get; set; }
         public ConcurrentQueue<Uri> Requests { get; } = new();
 
         private static byte[] Tarball(string commit, Dictionary<string, string> files)
@@ -199,6 +222,7 @@ public sealed class WaveOneTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
+            if (Offline) throw new HttpRequestException("Offline");
             Requests.Enqueue(uri);
             var path = Uri.UnescapeDataString(uri.AbsolutePath);
             HttpResponseMessage Ok(HttpContent content) => new(HttpStatusCode.OK) { Content = content };
@@ -213,8 +237,9 @@ public sealed class WaveOneTests : IDisposable
                 },
                 [CommitB] = new()
                 {
-                    ["skills/lint/SKILL.md"] = "---\nname: lint\ndescription: Lints code. Use when asked to lint.\n---\nNew rule.\n",
+                    ["skills/lint/SKILL.md"] = "---\nname: lint\ndescription: Lints changed code.\n---\nNew rule.\n",
                     ["skills/lint/rules/base.md"] = "Base.",
+                    ["skills/lint/scripts/check.py"] = "print(1)",
                     ["skills/lint/rules/new.md"] = "Brand new."
                 }
             };

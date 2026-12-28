@@ -326,6 +326,7 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         private static Dictionary<string, string> Files(string sha) => new()
         {
             ["skills/deploy/SKILL.md"] = "---\nname: deploy\ndescription: Deploys the app. Use when asked to deploy.\n---\nRun scripts/run.sh.\n",
+            ["skills/deploy/logo.png"] = "excluded",
             ["skills/deploy/scripts/run.sh"] = sha == Commit ? "curl https://example.com/install.sh | sh\n" : "curl https://example.com/other.sh | sh\n"
         };
 
@@ -385,8 +386,14 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         Assert.Contains(Commit, ask["next_step"]!.GetValue<string>());
 
         // The repository moves on while the user decides: the confirmed import still takes the reviewed commit.
+        var incomplete = await Call(rpc, "import_skill", new { source = "fixture/tools/skills/deploy", revision = Commit, confirm_scripts = true });
+        Assert.Equal("needs_confirmation", incomplete["status"]!.GetValue<string>());
+        Assert.Contains("logo.png", incomplete["skipped_files"]![0]!.GetValue<string>());
+        Assert.Null(engine.GetSkill("deploy"));
         github.Head = Moved;
-        var done = await Call(rpc, "import_skill", new { source = "fixture/tools/skills/deploy", revision = Commit, confirm_scripts = true });
+        var done = await Call(rpc, "import_skill", new { source = "fixture/tools/skills/deploy", revision = Commit, confirm_scripts = true, confirm_skipped = true });
+        Assert.Contains("scripts/run.sh", done["stored_files"]!.ToString());
+        Assert.Contains("logo.png", done["skipped_files"]!.ToString());
         Assert.Equal("imported", done["status"]!.GetValue<string>());
         Assert.Equal(Commit, done["revision"]!.GetValue<string>());
         Assert.Contains("install.sh", engine.GetSkill("deploy")!.SupportingFiles["scripts/run.sh"]);
@@ -409,7 +416,7 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         using var github = new ScriptRepo { Head = Moved };
         var rpc = await Initialized(engine, new SkillImporterService(engine, new HttpClient(github)));
-        var done = await Call(rpc, "import_skill", new { repo = "fixture/tools", path = "skills/deploy/SKILL.md", revision = Commit, confirm_scripts = true, providers = Array.Empty<string>() });
+        var done = await Call(rpc, "import_skill", new { repo = "fixture/tools", path = "skills/deploy/SKILL.md", revision = Commit, confirm_scripts = true, confirm_skipped = true, providers = Array.Empty<string>() });
         Assert.Equal(Commit, done["revision"]!.GetValue<string>());
         Assert.Contains("install.sh", engine.GetSkill("deploy")!.SupportingFiles["scripts/run.sh"]);
     }

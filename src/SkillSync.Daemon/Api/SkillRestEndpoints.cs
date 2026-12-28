@@ -496,7 +496,11 @@ public static class SkillRestEndpoints
             Results.Json(await importer.PrepareImportAsync(selection, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPost("/imports/{id:guid}/apply", async (Guid id, SkillImportApplyRequest request, SkillImporterService importer,
             SyncEngine engine, CancellationToken ct) =>
-            SkillResult(engine, await importer.ApplyImportAsync(id, request, ct).ConfigureAwait(false)));
+        {
+            var receipt = await importer.ApplyReviewedImportAsync(id, request, ct).ConfigureAwait(false);
+            return Results.Ok(new { skill = receipt.Skill, transpiled_previews = engine.PreviewAllTranspilations(receipt.Skill),
+                stored_files = receipt.StoredFiles, skipped_files = receipt.SkippedFiles });
+        });
 
         // 5b. Import Skill from GitHub / skills.sh or Local File
         api.MapPost("/skills/import", async (
@@ -513,6 +517,8 @@ public static class SkillRestEndpoints
                     count = result.ImportedCount,
                     skills = result.Skills,
                     primary_skill = result.Skills.FirstOrDefault(),
+                    stored_files = result.StoredFiles,
+                    skipped_files = result.SkippedFiles,
                     message = result.Message
                 });
             }

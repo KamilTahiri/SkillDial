@@ -28,7 +28,23 @@ public sealed record SkillImportPlan(Guid PlanId, string Revision, string Source
 /// reaches the tools' global folders, not even briefly.
 /// </summary>
 public sealed record SkillImportApplyRequest(string Revision, string? Name, IReadOnlyList<string>? Providers,
-    string? Scope = null, IReadOnlyList<string>? Tags = null);
+    string? Scope = null, IReadOnlyList<string>? Tags = null,
+    [property: JsonPropertyName("confirm_scripts")] bool ConfirmScripts = false,
+    [property: JsonPropertyName("confirm_skipped")] bool ConfirmSkipped = false);
+
+public sealed record ImportReceipt(CanonicalSkillModel Skill, IReadOnlyList<string> StoredFiles, IReadOnlyList<string> SkippedFiles);
+
+internal static class ImportReview
+{
+    internal static string? MissingApproval(IReadOnlyList<ScriptFinding>? scripts, IReadOnlyList<string> skipped,
+        bool confirmScripts, bool confirmSkipped)
+    {
+        if (scripts is { Count: > 0 } && !confirmScripts) return "Review and confirm the scripts and warnings first.";
+        if (skipped.Count > 0 && !confirmSkipped) return "Review and confirm the excluded files first.";
+        return null;
+    }
+}
+
 public sealed class CommunitySourceException(string message, int statusCode) : InvalidOperationException(message)
 {
     public int StatusCode { get; } = statusCode;
@@ -62,7 +78,7 @@ public sealed partial class SkillImporterService
             revision = ContentHasher.ComputeFileRevisionHash(selection.RawMarkdown);
             license = ReadDeclaredLicense(selection.RawMarkdown) ?? license;
         }
-        else if (selection.Repo == "local/catalog" || selection.Source?.StartsWith("local/catalog/", StringComparison.OrdinalIgnoreCase) == true)
+        else if (selection.Repo == "local/catalog" || selection.Source?.StartsWith("local/", StringComparison.OrdinalIgnoreCase) == true)
         {
             model = GetImportableCatalogSkill(selection.Source, selection.Path).Clone();
             model.IsCatalogOnly = false;
@@ -116,6 +132,9 @@ public sealed partial class SkillImporterService
     }
 
     public async Task<CanonicalSkillModel> ApplyImportAsync(Guid id, SkillImportApplyRequest request, CancellationToken ct = default)
+        => (await ApplyReviewedImportAsync(id, request, ct).ConfigureAwait(false)).Skill;
+
+    public async Task<ImportReceipt> ApplyReviewedImportAsync(Guid id, SkillImportApplyRequest request, CancellationToken ct = default)
     {
         PendingImport pending;
         lock (_plansLock)
@@ -128,6 +147,9 @@ public sealed partial class SkillImporterService
             {
                 throw new SkillConflictException("The reviewed import no longer matches this request.");
             }
+            if (ImportReview.MissingApproval(pending.Plan.Scripts, pending.Plan.SkippedFiles,
+                request.ConfirmScripts, request.ConfirmSkipped) is { } warning)
+                throw new SkillConflictException(warning);
             pending.Applying = true;
         }
         try
@@ -159,7 +181,10 @@ public sealed partial class SkillImporterService
             {
                 _plans.Remove(id);
             }
-            return saved;
+            var disk = _engine.ReadImportedBundle(saved.Name);
+            if (disk.Markdown is null || model.SupportingFiles.Any(pair => !disk.Files.ContainsKey(pair.Key)))
+                throw new IOException("Import saved but file verification failed. Check the library before retrying.");
+            return new ImportReceipt(saved, ["SKILL.md", .. disk.Files.Keys.Order(StringComparer.Ordinal)], pending.Plan.SkippedFiles);
         }
         finally
         {
