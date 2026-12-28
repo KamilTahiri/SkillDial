@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using SkillSync.Daemon.Core.Models;
+using SkillSync.Daemon.Core.Transpilers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
@@ -14,7 +15,13 @@ public sealed record ScopeChangeResult(
     [property: JsonPropertyName("unchanged")] IReadOnlyList<string> Unchanged,
     [property: JsonPropertyName("skipped")] IReadOnlyList<ScopeSkip> Skipped);
 
+public sealed record ProviderTokens(
+    [property: JsonPropertyName("claude")] int Claude,
+    [property: JsonPropertyName("gemini")] int Gemini,
+    [property: JsonPropertyName("codex")] int Codex);
+
 public sealed record BudgetSkill(
+    [property: JsonPropertyName("provider_tokens")] ProviderTokens ProviderTokens,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("tokens")] int Tokens,
@@ -31,6 +38,7 @@ public sealed record BudgetPack(
     [property: JsonPropertyName("skills")] IReadOnlyList<BudgetSkill> Skills);
 
 public sealed record ContextBudgetReport(
+    [property: JsonPropertyName("provider_tokens")] ProviderTokens ProviderTokens,
     [property: JsonPropertyName("tokens")] int Tokens,
     [property: JsonPropertyName("characters")] int Characters,
     [property: JsonPropertyName("global_skills")] int GlobalSkills,
@@ -83,12 +91,23 @@ public static class ContextBudget
     public static int SkillTokens(CanonicalSkillModel skill) =>
         skill.IsGlobal && ListsDescription(skill) ? (int)Math.Ceiling(DescriptionCharacters(skill) / 4.0) : 0;
 
+    // Estimate each exported listing once, regardless of how many client folders mirror it.
+    public static ProviderTokens ForProviders(CanonicalSkillModel skill)
+    {
+        if (!skill.IsGlobal || skill.IsCatalogOnly) return new(0, 0, 0);
+        int Estimate(string description) => (int)Math.Ceiling((skill.Name.Length + 2 + description.Length) / 4.0);
+        return new(
+            skill.Targets.Claude.Enabled ? SkillTokens(skill) : 0,
+            skill.Targets.Gemini.Enabled ? Estimate(GeminiTranspiler.BuildSingleLineDescription(skill.Description, skill.WhenToUse)) : 0,
+            skill.Targets.Codex.Enabled ? Estimate(CodexTranspiler.BuildConciseDescription(skill)) : 0);
+    }
+
     public static ContextBudgetReport Calculate(IEnumerable<CanonicalSkillModel> library)
     {
         var managed = library.Where(skill => !skill.IsCatalogOnly).ToList();
         var packs = managed.GroupBy(PackOf, StringComparer.OrdinalIgnoreCase).Select(group =>
         {
-            var skills = group.Select(skill => new BudgetSkill(skill.Name, skill.GetEffectiveTitle(), SkillTokens(skill), skill.Scope))
+            var skills = group.Select(skill => new BudgetSkill(ForProviders(skill), skill.Name, skill.GetEffectiveTitle(), SkillTokens(skill), skill.Scope))
                 .OrderByDescending(item => item.Tokens).ThenBy(item => item.Name, StringComparer.Ordinal).ToList();
             var kind = group.Key == PersonalPack ? "personal" : group.Key == SystemPack ? "system" : "imported";
             return new BudgetPack(group.Key, PackLabel(group.Key), kind, skills.Sum(item => item.Tokens),
@@ -103,11 +122,13 @@ public static class ContextBudget
         var state = tokens > LimitTokens ? "over" : tokens > SafeTokens ? "warning" : "ok";
         var message = state switch
         {
-            "over" => $"About {Format(tokens)} tokens of skill descriptions load into every chat. AI coding agents keep only a small budget for skill listings, so above about {Format(LimitTokens)} they shorten or skip descriptions and skills trigger unreliably. Move niche packs to Project-only.",
-            "warning" => $"About {Format(tokens)} tokens of skill descriptions load into every chat. That is getting close to where AI coding agents start shortening or skipping skill descriptions; consider making niche packs Project-only.",
-            _ => $"About {Format(tokens)} tokens of skill descriptions load into every chat. That is within a comfortable budget."
+            "over" => $"About {Format(tokens)} tokens across unique global skill listings before provider formatting. AI coding agents keep only a small budget for skill listings, so above about {Format(LimitTokens)} they shorten or skip descriptions and skills trigger unreliably. Move niche packs to Project-only.",
+            "warning" => $"About {Format(tokens)} tokens across unique global skill listings before provider formatting. That is getting close to where AI coding agents start shortening or skipping skill descriptions; consider making niche packs Project-only.",
+            _ => $"About {Format(tokens)} tokens across unique global skill listings before provider formatting. That is within a comfortable budget."
         };
-        return new ContextBudgetReport(tokens, characters, managed.Count(skill => skill.IsGlobal),
+        var rows = packs.SelectMany(pack => pack.Skills).Select(item => item.ProviderTokens).ToList();
+        var totals = new ProviderTokens(rows.Sum(row => row.Claude), rows.Sum(row => row.Gemini), rows.Sum(row => row.Codex));
+        return new ContextBudgetReport(totals, tokens, characters, managed.Count(skill => skill.IsGlobal),
             managed.Count(skill => skill.Scope == CanonicalSkillModel.ScopeProject), managed.Count(skill => skill.Scope == CanonicalSkillModel.ScopeOff),
             SafeTokens, LimitTokens, state, message, packs);
     }

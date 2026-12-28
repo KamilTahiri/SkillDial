@@ -37,14 +37,14 @@ export function createBudgetMeter(app) {
   const label = h('span', { class: 'ctx-label' }, 'Always-loaded: …');
   const bar = h('span', { class: 'ctx-bar', 'aria-hidden': 'true' }, h('span', { class: 'ctx-fill' }));
   const meter = button([label, bar], () => showBudget(app), 'ctx-meter', {
-    id: 'context-budget-meter', 'data-state': 'loading', title: 'Tokens of skill descriptions loaded into every chat. Click for the breakdown.'
+    id: 'context-budget-meter', 'data-state': 'loading', title: 'Global skill estimates. Click for costs by provider.'
   });
   let last;
   async function refresh() {
     try {
       last = await api.contextBudget();
       meter.dataset.state = last.state;
-      label.textContent = 'Always-loaded: ~' + formatTokens(last.tokens) + ' tokens / chat';
+      label.textContent = 'Always-loaded: ~' + formatTokens(last.tokens) + ' tokens';
       bar.firstChild.style.width = Math.min(100, Math.round(last.tokens / last.limit_tokens * 100)) + '%';
       meter.setAttribute('aria-label', label.textContent + '. ' + last.message);
     } catch {
@@ -57,6 +57,13 @@ export function createBudgetMeter(app) {
   return { element: meter, refresh, get last() { return last; } };
 }
 
+function providerBreakdown(costs) {
+  if (!costs) return null;
+  return h('div', { class: 'provider-costs' },
+    ...[['Claude', costs.claude], ['Gemini / Antigravity', costs.gemini], ['Codex', costs.codex]]
+      .map(([label, count]) => h('span', {}, label + ' ', h('strong', {}, count ? '~' + count : '0'))));
+}
+
 export async function showBudget(app) {
   const body = h('div', { class: 'stack' }, h('p', { role: 'status' }, 'Measuring…'));
   const dialog = modal('Always-loaded context budget', body);
@@ -65,9 +72,11 @@ export async function showBudget(app) {
   const selected = new Set();
   const render = () => {
     const state = h('div', { class: 'budget-summary', 'data-state': data.state },
-      h('strong', {}, '~' + formatTokens(data.tokens) + ' tokens in every chat'),
+      h('strong', {}, '~' + formatTokens(data.tokens) + ' tokens across global skills'),
       h('span', {}, data.global_skills + ' global · ' + data.project_only_skills + ' Project-only · ' + data.off_skills + ' Off'),
-      h('p', {}, data.message),
+      h('h3', {}, 'Estimated tokens per chat'),
+      providerBreakdown(data.provider_tokens),
+      h('small', { class: 'muted' }, 'Each tool counts its own enabled global listings, including shorter Codex summaries. Estimates use 4 characters per token. Project skills and instruction bodies are excluded.'),
       h('small', { class: 'muted' }, 'Comfortable below ' + formatTokens(data.safe_tokens) + '; above ' + formatTokens(data.limit_tokens) +
         ' many AI agents shorten or drop skill descriptions, so skills stop triggering reliably.'));
     const bulk = h('div', { class: 'actions budget-bulk' },
@@ -96,7 +105,8 @@ export async function showBudget(app) {
           onchange: event => { if (event.target.checked) selected.add(skill.name); else selected.delete(skill.name); } }),
           h('span', {}, skill.name)),
         h('span', { class: 'scope-badge', 'data-scope': skill.scope }, SCOPES[skill.scope]),
-        h('span', { class: 'muted budget-tokens' }, skill.tokens ? '~' + skill.tokens : '0'))));
+        h('span', { class: 'muted budget-tokens' }, skill.tokens ? '~' + skill.tokens : '0'),
+        skill.tokens > 0 && providerBreakdown(skill.provider_tokens))));
       return h('li', { class: 'budget-pack', 'data-pack': pack.pack },
         h('div', { class: 'spread' },
           h('div', {}, h('strong', {}, pack.label),

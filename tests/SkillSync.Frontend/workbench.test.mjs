@@ -109,11 +109,11 @@ async function fixtureServer() {
           files: [{ path: 'SKILL.md', change: 'Different', skill_dial: '---\nname: skill\n---\nOld body',
             provider: '---\nname: skill\n---\nNew body' }], actions: ['keep', 'accept', 'copy', 'leave'] });
       }
-      if (route === '/context-budget') return send({ tokens: 6000, characters: 24000, always_loaded_bodies_tokens: 0, global_skills: 40,
+      if (route === '/context-budget') return send({ tokens: 6000, provider_tokens: { claude: 6000, gemini: 3000, codex: 1200 }, characters: 24000, always_loaded_bodies_tokens: 0, global_skills: 40,
         project_only_skills: 0, off_skills: 0, safe_tokens: 2000, limit_tokens: 4000, state: 'over',
         message: 'About 6.0k tokens of skill descriptions load into every chat.',
         packs: [{ pack: 'acme/storefront', label: 'acme/storefront', kind: 'imported', tokens: 3000, global_skills: 2, project_only_skills: 0, off_skills: 0,
-          skills: [{ name: 'storefront-ui', title: 'Storefront UI', tokens: 1600, scope: 'global' }, { name: 'storefront-audio', title: 'Storefront Audio', tokens: 1400, scope: 'global' }] },
+          skills: [{ name: 'storefront-ui', title: 'Storefront UI', tokens: 1600, provider_tokens: { claude: 1600, gemini: 0, codex: 400 }, scope: 'global' }, { name: 'storefront-audio', title: 'Storefront Audio', tokens: 1400, scope: 'global' }] },
         { pack: 'personal', label: 'Personal skills', kind: 'personal', tokens: 1500, global_skills: 1, project_only_skills: 0, off_skills: 0,
           skills: [{ name: 'fixture', title: 'Fixture', tokens: 1500, scope: 'global' }] }] });
       if (route === '/skills/scope' && req.method === 'POST') {
@@ -856,7 +856,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       // Library health: the always-loaded meter, pack scope, library audit and trigger tester.
       await click('[data-route="library"]');
       await wait('document.querySelector("#context-budget-meter")?.dataset.state === "over"', 'Budget meter did not load');
-      assert.match(await evaluate('document.querySelector("#context-budget-meter").textContent'), /Always-loaded: ~6\.0k tokens \/ chat/);
+      assert.match(await evaluate('document.querySelector("#context-budget-meter").textContent'), /Always-loaded: ~6\.0k tokens/);
       // Modals lock the page behind them: no wheel scrolling, and a click on the dimmed backdrop closes them.
       await size(480, 360, 1);
       await wait('innerHeight === 360 && document.documentElement.scrollHeight > innerHeight + 100');
@@ -879,7 +879,9 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('innerHeight === 600');
       await click('#context-budget-meter');
       await wait('document.querySelector("dialog[open] .budget-pack[data-pack=\'acme/storefront\'] [data-pack-action=project]")');
-      assert.match(await evaluate('document.querySelector("dialog[open] .budget-summary").textContent'), /6\.0k tokens in every chat/);
+      assert.match(await evaluate('document.querySelector("dialog[open] .budget-summary").textContent'), /6\.0k tokens across global skills/);
+      assert.match(await evaluate('document.querySelector(".budget-summary .provider-costs").textContent'), /Codex ~1200/);
+      assert.match(await evaluate('document.querySelector(".budget-skills .provider-costs").textContent'), /Antigravity 0Codex ~400/);
       await click('dialog[open] .budget-pack[data-pack="acme/storefront"] [data-pack-action=project]');
       await until(() => fixture.scopeRequests.length === 1, 'Pack scope was not sent');
       assert.deepEqual(fixture.scopeRequests[0], { scope: 'project', source: 'acme/storefront' });

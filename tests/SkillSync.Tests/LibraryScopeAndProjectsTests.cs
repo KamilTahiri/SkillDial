@@ -114,6 +114,22 @@ public sealed class LibraryScopeAndProjectsTests : IDisposable
     }
 
     [Fact]
+    public void BudgetUsesEnabledProvidersAndActualCodexSummary()
+    {
+        var item = Skill("test", new string('a', 50));
+        item.SummaryShort = "Go";
+        item.Targets.Gemini.Enabled = false;
+        var other = Skill("next", "Go");
+        other.Targets.Claude.Enabled = other.Targets.Codex.Enabled = false;
+        var project = Skill("local", "Only here");
+        project.Passthrough["scope"] = "project";
+        var budget = ContextBudget.Calculate([item, other, project]);
+        Assert.Equal(new ProviderTokens(14, 2, 2), budget.ProviderTokens);
+        Assert.Equal(new ProviderTokens(14, 0, 2), budget.Packs.Single().Skills.First().ProviderTokens);
+        Assert.Equal(new ProviderTokens(0, 0, 0), ContextBudget.ForProviders(project));
+    }
+
+    [Fact]
     public async Task BudgetWarnsWhenDescriptionsOutgrowTheListingBudget()
     {
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));

@@ -24,7 +24,7 @@ public sealed partial class McpJsonRpcHandler
             report.Score, report.SkillsChecked, report.Errors, report.Warnings,
             budget = new
             {
-                budget.Tokens, budget.State, budget.Message, budget.SafeTokens, budget.LimitTokens,
+                budget.Tokens, budget.ProviderTokens, budget.State, budget.Message, budget.SafeTokens, budget.LimitTokens,
                 budget.GlobalSkills, budget.ProjectOnlySkills, budget.OffSkills,
                 packs = budget.Packs.Select(pack => new { pack.Pack, pack.Label, pack.Tokens, pack.GlobalSkills, pack.ProjectOnlySkills }),
                 next_step = budget.State == "ok" ? null

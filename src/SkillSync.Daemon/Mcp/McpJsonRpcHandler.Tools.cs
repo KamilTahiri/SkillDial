@@ -78,6 +78,7 @@ public sealed partial class McpJsonRpcHandler
             scope = skill.Scope,
             import_source = skill.ImportSource,
             always_loaded_tokens = ContextBudget.SkillTokens(skill),
+            provider_tokens = ContextBudget.ForProviders(skill),
             targets = skill.Targets,
             instructions_markdown = skill.InstructionsMarkdown,
             supporting_file_paths = skill.SupportingFiles.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList(),
