@@ -252,7 +252,16 @@ public sealed partial class SyncEngine
             }
         }
         PublishSnapshot(model, entry);
-        PublishActivity(model.Name, target.Provider, "review", $"Reviewed {DestinationLabel(target.Provider, target.Path)}: {action}.");
+        var label = DestinationLabel(target.Provider, target.Path);
+        var summary = action switch
+        {
+            "leave" => $"Left the existing copy under {label} control.",
+            "recognize" => $"Linked the matching copy in {label}.",
+            "accept" => $"Updated the library from {label}.",
+            "keep" => $"Replaced the copy in {label} with the library version.",
+            _ => $"Retried sync with {label}."
+        };
+        PublishActivity(model.Name, target.Provider, "review", summary);
         return _managed[model.Name].Clone();
     }, ct);
 

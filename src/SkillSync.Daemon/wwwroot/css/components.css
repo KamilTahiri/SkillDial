@@ -1895,6 +1895,19 @@ dialog.wide-dialog { width: min(980px, calc(100% - 24px)); }
 .watched-folder-text { display: grid; gap: 2px; min-width: 0; }
 .watched-folder-text .path { overflow-wrap: anywhere; font-size: .8rem; }
 .backups > .stack { margin-top: 10px; }
+.sync-clear { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.sync-clear svg { color: var(--ok); }
+.recovery-tools, .copy-actions > .actions { margin-top: 8px; }
+.recovery-tools > p { flex: 1 1 230px; }
+.recovery-tools, .trash-row { flex-wrap: wrap; }
+.trash-row > div:first-child { flex: 1 1 260px; overflow-wrap: anywhere; }
+.backup-title input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.recovery-actions { align-items: baseline; }
+.copy-actions > summary, .operation-paths > summary { cursor: pointer; font-size: .88rem; font-weight: 600; }
+.copy-actions > summary { padding: 5px 3px; color: var(--secondary); }
+.operation-paths { margin-top: 4px; }
+.operation-path { display: grid; gap: 3px; padding: 7px 0; font-size: .83rem; overflow-wrap: anywhere; }
+.operation-path[data-outcome="failed"] strong { color: var(--warn); }
 .backup-row {
   display: grid;
   gap: 8px;

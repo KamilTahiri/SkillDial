@@ -39,6 +39,8 @@ public sealed partial class SyncEngine
         }
     }
 
+    private static string SkillQuantity(int count) => count == 1 ? "1 skill" : $"{count} skills";
+
     public IReadOnlyList<SkillTag> ListTags()
     {
         var custom = Volatile.Read(ref _customTags);
@@ -113,7 +115,7 @@ public sealed partial class SyncEngine
             await SaveTagsAsync(after).ConfigureAwait(false);
             var undo = new TagUndo(Guid.NewGuid(), before, after, edits);
             _tagUndo = undo;
-            PublishActivity(string.Empty, "tags", "updated", $"Updated #{oldTag} on {edits.Count} skills.");
+            PublishActivity(string.Empty, "tags", "updated", $"Updated #{oldTag} on {SkillQuantity(edits.Count)}.");
             return new TagMutation(edits.Count, undo.Id);
         }, ct);
     }
@@ -141,7 +143,7 @@ public sealed partial class SyncEngine
         }
         await SaveTagsAsync(undo.Before).ConfigureAwait(false);
         _tagUndo = null;
-        PublishActivity(string.Empty, "tags", "updated", $"Restored tags on {models.Count} skills.");
+        PublishActivity(string.Empty, "tags", "updated", $"Restored tags on {SkillQuantity(models.Count)}.");
         return models.Count;
     }, ct);
 
@@ -176,7 +178,7 @@ public sealed partial class SyncEngine
             changed.Add(skill.Name);
         }
         if (changed.Count > 0)
-            PublishActivity(string.Empty, "tags", "updated", $"Updated tags on {changed.Count} skills.");
+            PublishActivity(string.Empty, "tags", "updated", $"Updated tags on {SkillQuantity(changed.Count)}.");
         return new TagBatchResult(changed, unchanged, skipped);
     }
 

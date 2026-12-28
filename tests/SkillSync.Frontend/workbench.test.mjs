@@ -151,8 +151,12 @@ async function fixtureServer() {
           can_undo: false, saved_at: '2026-11-13T09:37:39Z', reason: 'The skill was edited in SkillDial and in this tool at the same time.',
           provider: 'gemini', file_count: 1, skill_exists: true }],
         issues: [{ title: 'Conflicted', label: 'Gemini', state: 'conflict', path: '/gemini', skill: 'conflicted' }],
-        recent_activity: [{ event_type: 'synced', timestamp_utc: '2026-11-13T12:00:00Z', details: 'Applied a projection' }],
-        trash: [] });
+        recent_activity: [{ event_type: 'synced', timestamp_utc: '2026-11-13T12:00:00Z', details: 'Applied a projection' },
+          { action: 'error', skill_slug: 'demo', source: 'gemini', revision: 3, details: '2/3 synced · 1 failed',
+            timestamp_utc: '2026-11-13T12:00:00Z', destinations: ['failed', 'synced', 'synced'].map((outcome, index) =>
+              ({ destination: '/test/folder' + index, outcome, action: index ? 'synced' : 'error', details: 'Permission denied' })) }],
+        trash: [{ name: 'missing', title: 'Missing fixture', revision: 'r1', state: 'missing', restore_targets: [] },
+          { name: 'valid', title: 'Project fixture', revision: 'r2', state: 'ready', scope: 'project', restore_targets: [] }] });
       if (route === '/preferences/tray' || route === '/preferences/startup') {
         const key = route.split('/').at(-1);
         fixture[key] = data.enabled;
@@ -804,9 +808,13 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       })()`), '');
       assert.ok(await evaluate('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Verify & Sync All Folders"))'));
       assert.match(await evaluate('document.querySelector("#settings-screen .watched-folder").textContent'), /ChatGPT \/ Codex.*\/codex/);
-      assert.match(await evaluate('document.querySelector("#settings-screen .backups summary").textContent'), /Conflict & Safety Backups \(1\)/);
+      assert.match(await evaluate('document.querySelector("#settings-screen .backups summary").textContent'), /Saved recovery copies \(1\)/);
       assert.match(await evaluate('document.querySelector("#settings-screen .backup-row").textContent'),
-        /edited in SkillDial and in this tool[\s\S]*Preview \/ Compare Changes[\s\S]*Restore & Replace Current Skill[\s\S]*Restore as New Separate Skill/);
+        /edited in SkillDial and in this tool[\s\S]*Preview \/ Compare[\s\S]*More actions[\s\S]*Restore as copy[\s\S]*Replace current skill/);
+      await click('.backup-row input[type=checkbox]');
+      await textButton('Delete selected (1)');
+      await wait('document.querySelector("dialog[open]")?.textContent.includes("active Undo")');
+      await textButton('Cancel');
       await textButton('Review Gemini');
       await wait('document.querySelector("dialog[open]")?.textContent.includes("Frontmatter unchanged")');
       await key('Escape');
@@ -814,8 +822,19 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await textButton('Recent Operations');
       await wait('document.querySelector("#settings-screen").textContent.includes("Applied a projection")');
       assert.equal(await evaluate('document.querySelector("#settings-screen .activity-row .status-badge").textContent'), 'Synced');
+      assert.equal(await evaluate('document.querySelector(".operation-paths").closest("li").dataset.tone'), 'warn');
+      await click('.operation-paths summary');
+      assert.match(await evaluate('document.querySelector(".operation-paths").innerText'), /2\/3 synced · 1 failed[\s\S]*Permission denied/);
+      assert.equal(await evaluate('document.querySelectorAll(".operation-path[data-outcome]").length'), 3);
       await textButton('Trash');
       await wait('!document.querySelector("#settings-screen").textContent.includes("Applied a projection")');
+      assert.match(await evaluate('document.querySelector(".trash-row").textContent'), /Files missingRemove entry$/);
+      assert.equal(await evaluate('document.querySelectorAll(".trash-row button").length'), 3);
+      assert.match(await evaluate('document.querySelectorAll(".trash-row")[1].textContent'), /Project-only/);
+      await textButton('Empty Trash');
+      await wait('document.querySelector("dialog[open]")?.textContent.includes("permanently deleted")');
+      assert.equal(await evaluate('document.querySelector("dialog[open] h2").textContent'), 'Empty Trash?');
+      await textButton('Cancel');
       assert.equal(fixture.startup, true);
       assert.equal(fixture.tray, true);
 

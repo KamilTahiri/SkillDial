@@ -6,11 +6,13 @@ using SkillSync.Daemon.Watchers;
 namespace SkillSync.Daemon.Core.Engine;
 
 public sealed record ConflictBackup(string Id, string Skill, string Destination, string Revision, bool CanUndo,
-    DateTimeOffset? SavedAt = null, string? Reason = null, string? Provider = null, int FileCount = 1, bool SkillExists = false);
+    DateTimeOffset? SavedAt = null, string? Reason = null, string? Provider = null, int FileCount = 1, bool SkillExists = false, bool Protected = false);
 public sealed record ConflictPreview(string Id, string Skill, string Destination, string? Provider, string BackupMarkdown,
     IReadOnlyDictionary<string, string> BackupFiles, string? CurrentMarkdown, IReadOnlyDictionary<string, string> CurrentFiles);
 public sealed record TrashSkill(string Name, string Title, string? Origin, DateTimeOffset? DeletedAt,
-    IReadOnlyList<string> RestoreTargets);
+    IReadOnlyList<string> RestoreTargets, string State, string? Scope, string? Revision);
+public sealed record CleanupItem(string Id, string Revision);
+public sealed record CleanupResult(int Removed, IReadOnlyList<string> Errors);
 public sealed record SyncDiagnostics(IReadOnlyList<ConflictBackup> Conflicts, IReadOnlyList<TrashSkill> Trash,
     IReadOnlyList<DestinationIssue> Issues);
 
@@ -22,7 +24,7 @@ public sealed partial class SyncEngine
         if (Directory.Exists(_discovery.ConflictsRoot))
         {
             foreach (var file in SkillStorage.EnumerateSafeFiles(_discovery.ConflictsRoot).Where(path => path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(File.GetLastWriteTimeUtc).Take(100))
+                .OrderByDescending(File.GetLastWriteTimeUtc))
             {
                 try
                 {
@@ -47,7 +49,7 @@ public sealed partial class SyncEngine
                             ? files.EnumerateObject().Count() : 0);
                         backups.Add(new ConflictBackup(id, slug, destination, ContentHasher.ComputeFileRevisionHash(content), canUndo,
                             savedAt, ExplainConflict(reason), provider is { } known ? ProviderName(known) : null, fileCount,
-                            entry is { Deleted: false } && _managed.ContainsKey(slug)));
+                            entry is { Deleted: false } && _managed.ContainsKey(slug), IsProtectedCopy(id)));
                     }
                 }
                 catch (Exception exception) when (exception is IOException or ArgumentException or JsonException or KeyNotFoundException or InvalidOperationException)
@@ -66,22 +68,6 @@ public sealed partial class SyncEngine
             .Select(target => Issue(skill, target))).OrderBy(issue => issue.Title, StringComparer.OrdinalIgnoreCase).ToArray();
         return Task.FromResult(new SyncDiagnostics(backups, trash, issues));
     }, ct);
-
-    private TrashSkill ReadTrashSkill(string slug, SkillLedgerEntry entry, HashSet<string> installed)
-    {
-        var fallback = new TrashSkill(slug, CanonicalSkillModel.HumanizeSlug(slug), null, entry.DeletedAt, []);
-        try
-        {
-            var path = SkillPaths.Resolve(_discovery.TrashRoot, entry.Tombstone! + "/SKILL.md");
-            var text = SkillStorage.ReadText(path, SkillStorage.MaxMarkdownBytes);
-            if (text is null) return fallback;
-            var model = _transpilers[ProviderType.Canonical].MergeInbound(slug, text, null);
-            var targets = _transpilers.Keys.Where(provider => installed.Contains(ProviderName(provider)) && model.IsEnabledFor(provider))
-                .Select(ProviderName).ToArray();
-            return new(slug, model.GetEffectiveTitle(), model.OriginProvider, entry.DeletedAt, targets);
-        }
-        catch (Exception error) when (IsDiskOrInputFailure(error)) { return fallback; }
-    }
 
     public Task<CanonicalSkillModel> RecoverConflictCopyAsync(string id, string revision, CancellationToken ct = default) => RunAsync(async () =>
     {

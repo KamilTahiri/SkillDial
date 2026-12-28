@@ -115,6 +115,8 @@ public sealed partial class SyncEngine : IAsyncDisposable
     }
 
     /// <summary>Queues a command that changes the library or the AI tool folders; refused while SkillDial only inspects.</summary>
+    private readonly AsyncLocal<Guid?> _operation = new();
+
     private Task<T> RunAsync<T>(Func<Task<T>> command, CancellationToken ct)
     {
         EnsureWritable();
@@ -141,6 +143,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             try
             {
                 // Once started, a mutation reaches a durable result even if the caller disconnects.
+                _operation.Value = Guid.NewGuid();
                 completion.TrySetResult(await command().ConfigureAwait(false));
             }
             catch (Exception exception)
@@ -480,7 +483,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
         }, ct);
     }
 
-    public Task<CanonicalSkillModel> RestoreSkillAsync(string name, CancellationToken ct = default)
+    public Task<CanonicalSkillModel> RestoreSkillAsync(string name, CancellationToken ct = default, string? revision = null)
     {
         var slug = RequireSlug(name);
         return RunAsync(async () =>
@@ -490,7 +493,10 @@ public sealed partial class SyncEngine : IAsyncDisposable
             {
                 throw new KeyNotFoundException($"No deleted skill named '{slug}' is available.");
             }
-            var source = SkillPaths.Resolve(_discovery.TrashRoot, entry.Tombstone);
+            var item = ReadTrashSkill(slug, entry, InstalledProviderNames());
+            if (item.State != "ready" || revision is not null && item.Revision != revision)
+                throw new SkillConflictException("This Trash entry changed or cannot be restored. Reload Diagnostics.");
+            var source = TrashFolder(slug, entry);
             var destination = Path.GetDirectoryName(_storage.CanonicalPath(slug))!;
             if (Directory.Exists(destination))
             {
@@ -567,9 +573,12 @@ public sealed partial class SyncEngine : IAsyncDisposable
     /// <summary>Reports something SkillDial did on its own outside the skill engine (a project folder it followed) in the activity feed.</summary>
     public void PublishNotice(string source, string action, string details) => PublishActivity(string.Empty, source, action, details);
 
-    private void PublishActivity(string slug, string source, string action, string details)
+    private void PublishActivity(string slug, string source, string action, string details, string? destination = null)
     {
-        var item = new SyncActivityNotification(DateTimeOffset.UtcNow, slug, source, action, details, Interlocked.Increment(ref _activitySequence));
+        var outcome = action is "error" or "conflict" ? "failed" : action;
+        var item = new SyncActivityNotification(DateTimeOffset.UtcNow, slug, source, action, details,
+            Interlocked.Increment(ref _activitySequence), _operation.Value ?? Guid.NewGuid(),
+            destination is null ? null : _ledger.Skills.GetValueOrDefault(slug)?.Revision, destination, outcome);
         _recentActivity.Enqueue(item);
         while (_recentActivity.Count > 100 && _recentActivity.TryDequeue(out _))
         {

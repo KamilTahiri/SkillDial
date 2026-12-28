@@ -77,7 +77,10 @@ public sealed partial class SyncEngine
         }, ct);
 
     /// <summary>Reconciles every skill. While SkillDial only inspects, it re-reads the tool folders instead and writes nothing.</summary>
-    public Task<SyncReconciliationReport> SynchronizeAllAsync(CancellationToken ct = default) => _inspectOnly
+    public Task<SyncReconciliationReport> SynchronizeAllAsync(CancellationToken ct = default) =>
+        SynchronizeAllAsync(ct, fromWatcher: false);
+
+    internal Task<SyncReconciliationReport> SynchronizeAllAsync(CancellationToken ct, bool fromWatcher) => _inspectOnly
         ? InspectInsteadAsync(ct)
         : RunAsync(async () =>
     {
@@ -87,14 +90,14 @@ public sealed partial class SyncEngine
         foreach (var slug in bySkill.Keys.Concat(_ledger.Skills.Keys).Concat(_managed.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
         {
             ct.ThrowIfCancellationRequested();
-            await ReconcileSafelyAsync(slug, bySkill.GetValueOrDefault(slug) ?? [], "resync").ConfigureAwait(false);
+            await ReconcileSafelyAsync(slug, bySkill.GetValueOrDefault(slug) ?? [], fromWatcher ? "watcher" : "resync").ConfigureAwait(false);
         }
         _catalog.Refresh();
         var installed = InstalledProviderNames();
         var destinations = _managed.Values.SelectMany(skill => skill.Destinations)
             .Where(target => installed.Contains(target.Provider)).ToArray();
         var changed = checked((int)(_projectionCount - previousProjectionCount));
-        return new SyncReconciliationReport(Guid.NewGuid(), _managed.Count, changed,
+        return new SyncReconciliationReport(_operation.Value ?? Guid.NewGuid(), _managed.Count, changed,
             destinations.Count(target => target.State == "synced"), destinations.Count(target => target.State == "conflict"),
             destinations.Count(target => target.State == "error"), destinations.Count(target => target.State == "missing"));
     }, ct);
@@ -263,7 +266,7 @@ public sealed partial class SyncEngine
             }
             catch (Exception exception) when (IsDiskOrInputFailure(exception))
             {
-                await MarkFailureAsync(slug, target, exception).ConfigureAwait(false);
+                await MarkFailureAsync(slug, target, exception, source == "watcher").ConfigureAwait(false);
             }
         }
 
@@ -328,7 +331,7 @@ public sealed partial class SyncEngine
             }
             catch (Exception exception) when (IsDiskOrInputFailure(exception))
             {
-                await MarkFailureAsync(slug, item.Target, exception).ConfigureAwait(false);
+                await MarkFailureAsync(slug, item.Target, exception, source == "watcher").ConfigureAwait(false);
             }
         }
         PublishSnapshot(model, entry);
@@ -465,7 +468,7 @@ public sealed partial class SyncEngine
         }
         await RecordAppliedAsync(slug, entry, model, new Observation(destination, target, written), owned: true).ConfigureAwait(false);
         _projectionCount++;
-        PublishActivity(slug, target.Provider, "synced", $"Applied revision {entry.Revision} to '{destination.Path}'.");
+        PublishActivity(slug, target.Provider, "synced", $"Applied revision {entry.Revision} to '{destination.Path}'.", destination.Path);
     }
 
     private async Task RecoverProjectionAsync(string slug, CanonicalSkillModel model, SkillLedgerEntry entry,
@@ -543,7 +546,7 @@ public sealed partial class SyncEngine
         target.AcknowledgedHash = null;
         _guards.TryRemove((slug, destination.Path), out _);
         await PersistAsync().ConfigureAwait(false);
-        PublishActivity(slug, target.Provider, "withdrawn", $"Withdrew the owned copy at '{destination.Path}'.");
+        PublishActivity(slug, target.Provider, "withdrawn", $"Removed the synced copy at '{destination.Path}'.", destination.Path);
     }
 
     private void RegisterWithdrawal(string slug, string path)
@@ -606,7 +609,7 @@ public sealed partial class SyncEngine
             item.Target.State = "conflict";
             item.Target.Error = $"{details} Snapshot saved at '{path}'.";
             await PersistAsync().ConfigureAwait(false);
-            PublishActivity(slug, item.Target.Provider, "conflict", item.Target.Error);
+            PublishActivity(slug, item.Target.Provider, "conflict", ExplainConflict(details), item.Destination.Path);
             return relative;
         }
         return null;
@@ -619,10 +622,13 @@ public sealed partial class SyncEngine
             files = snapshot.FileHashes().OrderBy(pair => pair.Key, SkillPaths.Comparer)
         }));
 
-    private async Task MarkFailureAsync(string slug, TargetFileLedger target, Exception exception)
+    private async Task MarkFailureAsync(string slug, TargetFileLedger target, Exception exception, bool watcher = false)
     {
-        await SetStateAsync(target, exception is SkillConflictException ? "conflict" : "error", exception.Message).ConfigureAwait(false);
-        PublishActivity(slug, target.Provider, "error", exception.Message);
+        var state = exception is SkillConflictException ? "conflict" : "error";
+        // A successful sibling write wakes the watcher. Do not log the same failure again for each wake-up.
+        if (watcher && target.State == state && target.Error == exception.Message) return;
+        await SetStateAsync(target, state, exception.Message).ConfigureAwait(false);
+        PublishActivity(slug, target.Provider, "error", exception.Message, target.Path);
     }
 
     private async Task SetStateAsync(TargetFileLedger target, string state, string? error)

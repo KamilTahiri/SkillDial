@@ -47,7 +47,10 @@ export const api = {
   resolveUpdate: (name, action, revision, local_revision, approvals) => request(pathFor(name) + '/update', { method: 'POST', data: { action, revision, local_revision, ...approvals } }),
   activate: id => request('/catalog/' + encode(id) + '/activate', { method: 'POST' }),
   remove: name => request(pathFor(name), { method: 'DELETE' }),
-  restore: name => request(pathFor(name) + '/restore', { method: 'POST' }),
+  restore: (name, revision) => request(pathFor(name) + '/restore?revision=' + encode(revision), { method: 'POST' }),
+  removeReviewed: (trash, items) => request('/diagnostics/' + (trash ? 'trash' : 'conflicts') + '/remove', {
+    method: 'POST', data: items.map(item => ({ id: trash ? item.name : item.id, revision: item.revision }))
+  }),
   provider: (name, provider, enabled) => request(pathFor(name) + '/providers/' + encode(provider), { method: 'PATCH', data: { enabled } }),
   repair: (name, provider) => request(pathFor(name) + '/providers/' + encode(provider) + '/repair', { method: 'POST' }),
   skillTag: (name, tag, add) => request(pathFor(name) + '/tags', { method: 'PATCH', data: { tag, add } }),

@@ -17,7 +17,7 @@ const ACTIVITY = {
   synced: { label: 'Synced', icon: 'sync', tone: 'ok' },
   ingested: { label: 'Imported', icon: 'download', tone: 'info' },
   updated: { label: 'Updated', icon: 'edit', tone: 'info' },
-  conflict: { label: 'Backup Created', icon: 'info', tone: 'warn' },
+  conflict: { label: 'Copy saved', icon: 'info', tone: 'muted' },
   review: { label: 'Reviewed', icon: 'check', tone: 'ok' },
   recognized: { label: 'Linked', icon: 'check', tone: 'ok' },
   withdrawn: { label: 'Removed copy', icon: 'unplug', tone: 'muted' },
@@ -347,6 +347,34 @@ export function createSettings(root, app) {
     const subnav = h('nav', { class: 'settings-tabs', 'aria-label': 'Diagnostics sections' });
     let current = data;
     let showSnapshots = true;
+    const selectedCopies = new Map();
+    const protectedCopy = entry => entry.protected || entry.can_undo;
+    const selection = () => (current.conflicts ?? []).filter(entry =>
+      !protectedCopy(entry) && selectedCopies.get(entry.id) === entry.revision);
+    const cleanup = button('Delete selected', event => removeEntries(event.currentTarget, selection(), false), 'small');
+    function updateSelection() {
+      const count = selection().length;
+      cleanup.disabled = !count;
+      cleanup.textContent = count ? 'Delete selected (' + count + ')' : 'Delete selected';
+    }
+    async function removeEntries(control, entries, trash, empty = false) {
+      if (!entries.length) return;
+      const missing = trash && entries.every(item => item.state === 'missing');
+      const action = empty ? 'Empty Trash' : missing ? 'Remove entry' : 'Delete permanently';
+      const warning = missing ? 'Only missing entries will be cleared. No files will be deleted.'
+        : trash ? 'All files in the listed Trash folders will be permanently deleted. Missing entries will be cleared.'
+          : 'These recovery copies will be permanently deleted. Current skills and active Undo points are kept.';
+      if (!await confirmAction(action + '?', [warning, h('ul', {}, entries.map(item =>
+        h('li', { class: 'path' }, trash ? item.title + ' · ' + item.name : item.skill + ' · ' + item.id))),
+        'This cannot be undone.'], action)) return;
+      busy(control, async () => {
+        const result = await api.removeReviewed(trash, entries);
+        selectedCopies.clear();
+        await refreshDiagnostics();
+        if (result.errors.length) modal('Cleanup incomplete', result.errors.map(error => errorText(error)));
+        else notify('Removed ' + result.removed + (result.removed === 1 ? ' entry.' : ' entries.'));
+      });
+    }
     const verify = button([icon('restart'), 'Verify & Sync All Folders'], () => busy(verify, async () => {
       const response = await api.resync();
       const report = response.report ?? {};
@@ -387,10 +415,10 @@ export function createSettings(root, app) {
     updateDiagnostics = next => { current = next; renderSection(); };
 
     function backupRow(entry) {
-      const restoreReplace = entry.skill_exists !== false && button('Restore & Replace Current Skill', async event => {
+      const restoreReplace = entry.skill_exists !== false && button('Replace current skill', async event => {
         const control = event.currentTarget;
         if (!await confirmAction('Restore & replace ' + entry.skill,
-          'Replace the current ' + entry.skill + ' with this backup and sync it to your AI tools? The current version stays in the skill’s History, so you can undo this.',
+          'Replace ' + entry.skill + ' with this copy? Your current sync settings apply. The previous version stays in History.',
           'Restore & replace')) return;
         busy(control, async () => {
           await api.restoreConflict(entry.id, entry.revision);
@@ -399,7 +427,7 @@ export function createSettings(root, app) {
           await refreshDiagnostics();
         }, error => feedback.replaceChildren(errorText(error.message)));
       }, 'small');
-      const restoreNew = button('Restore as New Separate Skill', async event => {
+      const restoreNew = button('Restore as copy', async event => {
         const control = event.currentTarget;
         if (!await confirmAction('Restore as a new skill', 'Save this backup as a separate skill in My Skills? It starts with sync turned off, and the current skill is not changed.', 'Restore as new skill', false)) return;
         busy(control, async () => {
@@ -418,7 +446,7 @@ export function createSettings(root, app) {
           await refreshDiagnostics();
         }, error => feedback.replaceChildren(errorText(error.message)));
       }, 'small quiet');
-      const compare = button('Preview / Compare Changes', event => busy(event.currentTarget, async () => {
+      const compare = button('Preview / Compare', event => busy(event.currentTarget, async () => {
         const preview = await api.conflictPreview(entry.id);
         const changed = [...new Set([...Object.keys(preview.backup_files ?? {}), ...Object.keys(preview.current_files ?? {})])]
           .filter(path => (preview.backup_files ?? {})[path] !== (preview.current_files ?? {})[path]);
@@ -431,15 +459,26 @@ export function createSettings(root, app) {
           changed.length > 0 && disclosure('Bundle files that differ (' + changed.length + ')', h('div', { class: 'stack' },
             changed.map(path => disclosure(path, renderDiff((preview.current_files ?? {})[path] ?? '', (preview.backup_files ?? {})[path] ?? '',
               { labels: ['Current skill', 'Backup'] })))))));
-      }, error => feedback.replaceChildren(errorText(error.message))), 'quiet small');
+      }, error => feedback.replaceChildren(errorText(error.message))), 'primary small');
+      const protect = protectedCopy(entry);
+      const pick = h('input', { type: 'checkbox', disabled: protect, 'aria-label': 'Select recovery copy of ' + entry.skill,
+        checked: !protect && selectedCopies.get(entry.id) === entry.revision, onchange: () => {
+          if (pick.checked) selectedCopies.set(entry.id, entry.revision);
+          else selectedCopies.delete(entry.id);
+          updateSelection();
+        } });
+      const more = h('details', { class: 'copy-actions' }, h('summary', {}, 'More actions'),
+        h('div', { class: 'actions wrap' }, undo, restoreNew, restoreReplace,
+          !protect && button('Delete permanently', event => removeEntries(event.currentTarget, [entry], false), 'small danger')));
       return h('div', { class: 'backup-row' },
         h('div', { class: 'backup-text' },
-          h('div', { class: 'backup-title' }, h('strong', {}, entry.skill),
+          h('div', { class: 'backup-title' }, pick, h('strong', {}, entry.skill),
+            protect && h('small', { class: 'muted' }, 'Protected for Undo'),
             entry.provider && h('span', { class: 'status-badge small muted' }, (PROVIDER_LABELS[entry.provider] ?? entry.provider) + ' copy'),
             h('small', { class: 'muted', title: entry.saved_at ? new Date(entry.saved_at).toLocaleString('en-US') : '' }, when(entry.saved_at))),
           h('p', {}, entry.reason ?? 'This tool’s copy differed from SkillDial’s version, so it was saved before syncing.'),
           h('p', { class: 'path muted' }, entry.destination + (entry.file_count > 1 ? ' · ' + entry.file_count + ' files' : ''))),
-        h('div', { class: 'actions wrap' }, compare, restoreReplace, restoreNew, undo));
+        h('div', { class: 'actions wrap recovery-actions' }, compare, more));
     }
 
     function activityRow(event) {
@@ -454,7 +493,13 @@ export function createSettings(root, app) {
             h('span', { class: 'status-badge small ' + kind.tone }, kind.label),
             slug ? (skill ? button(skill.title || slug, () => app.read(slug), 'link small') : h('strong', {}, slug)) : null,
             provider && h('span', { class: 'muted' }, (kind.label === 'Imported' ? 'from ' : '→ ') + provider)),
-          event.details && h('small', { class: 'muted activity-detail' }, event.details)),
+          event.destinations?.length > 1 ? h('details', { class: 'operation-paths' },
+            h('summary', {}, event.details, h('small', { class: 'muted' }, ' · Revision ' + event.revision)),
+            event.destinations.map(path => h('div', { class: 'operation-path', 'data-outcome': path.outcome },
+              h('strong', {}, (ACTIVITY[path.action] ?? ACTIVITY.default).label),
+              h('code', { class: 'path' }, path.destination),
+              path.outcome === 'failed' && h('small', { class: 'activity-detail' }, path.details))))
+            : event.details && h('small', { class: 'muted activity-detail' }, event.details)),
         h('time', { class: 'muted', datetime: event.timestamp_utc, title: new Date(event.timestamp_utc).toLocaleString('en-US') }, when(event.timestamp_utc)));
     }
 
@@ -466,12 +511,14 @@ export function createSettings(root, app) {
           h('div', {}, h('strong', {}, issue.title), h('p', { class: 'warning' }, [issue.label, issue.state].filter(Boolean).join(' · '))),
           h('div', { class: 'actions' }, button('Open skill', () => app.read(issue.skill), 'quiet small'),
             button('Review ' + issue.label, () => app.review(issue.skill, issue), 'small', { 'data-key': issue.path })))));
-        if (!issues.length) body.append(h('p', { class: 'muted' }, 'Nothing needs review. Every AI tool has the current version of your skills.'));
+        if (!issues.length) body.append(h('strong', { class: 'sync-clear' }, icon('check'), 'No current sync issues'));
         const backups = current.conflicts ?? [];
         if (backups.length) {
+          updateSelection();
           const retained = h('details', { class: 'disclosure backups' },
-            h('summary', {}, 'Conflict & Safety Backups (' + backups.length + ')'),
-            h('p', { class: 'field-help' }, 'When an AI tool’s copy of a skill differs from SkillDial’s, SkillDial saves that copy here before syncing, so nothing is lost.'),
+            h('summary', {}, 'Saved recovery copies (' + backups.length + ')'),
+            h('div', { class: 'spread recovery-tools' },
+              h('p', { class: 'field-help' }, 'Earlier versions saved before a sync. Compare them with the current skill or select copies to remove.'), cleanup),
             h('div', { class: 'stack' }, backups.map(backupRow)));
           retained.open = showSnapshots;
           retained.addEventListener('toggle', () => { showSnapshots = retained.open; });
@@ -489,22 +536,37 @@ export function createSettings(root, app) {
         body.replaceChildren(filter, events.length ? h('ul', { class: 'activity' }, events.map(activityRow)) : h('p', { class: 'muted' }, 'No matching activity yet.'));
       } else {
         const trash = current.trash ?? [];
+        const removable = trash.filter(item => item.revision);
         body.replaceChildren(...trash.map(item => {
-          const restore = button('Restore', async () => {
-            const impact = item.restore_targets?.length ? 'Enabled destinations: ' + item.restore_targets.join(', ') + '.' : 'The skill will return to My Skills.';
-            if (!await confirmAction('Restore ' + item.title, impact, 'Restore', false)) return;
+          const missing = item.state === 'missing';
+          const ready = item.state === 'ready';
+          const destinations = (item.restore_targets ?? []).map(key => PROVIDER_LABELS[key] ?? key);
+          const impact = item.scope === 'project' ? 'Project-only · Returns to My Skills. No global sync.'
+            : item.scope === 'off' ? 'Off · Returns to My Skills with sync disabled.'
+              : 'Global · Returns to My Skills. ' + (destinations.length ? 'Syncs to ' + destinations.join(', ') + '.' : 'No active destinations.');
+          const restore = ready && button('Restore', async () => {
+            if (!await confirmAction('Restore ' + item.title + '?', impact, 'Restore', false)) return;
             busy(restore, async () => {
-              await api.restore(item.name);
+              await api.restore(item.name, item.revision);
               await refreshDiagnostics();
               app.refresh();
               subnav.lastElementChild.focus();
               notify('Restored ' + item.title + '.');
             });
-          }, 'small');
-          return h('div', { class: 'settings-row spread' }, h('div', {}, h('strong', {}, item.title),
+          }, 'small primary');
+          const issue = missing ? 'Files missing' : item.state === 'occupied' ? 'A skill folder already exists at the destination.'
+            : item.state === 'invalid' ? 'Incomplete or invalid skill files.' : 'Folder unavailable. Check its location and permissions.';
+          return h('div', { class: 'settings-row spread trash-row' }, h('div', {}, h('strong', {}, item.title),
             h('p', { class: 'muted' }, [item.origin, item.deleted_at && new Date(item.deleted_at).toLocaleString('en-US')].filter(Boolean).join(' · ')),
-            item.restore_targets?.length && h('p', {}, 'Restore to ' + item.restore_targets.join(', '))), restore);
+            h('p', { class: ready ? 'field-help' : 'muted' }, ready ? impact : issue)),
+          h('div', { class: 'actions wrap' }, restore, item.revision && button(missing ? 'Remove entry' : 'Delete permanently',
+            event => removeEntries(event.currentTarget, [item], true), 'small quiet')));
         }));
+        if (trash.length) body.prepend(h('div', { class: 'spread' },
+          h('strong', {}, trash.length + (trash.length === 1 ? ' item' : ' items')),
+          button('Empty Trash', event => removeEntries(event.currentTarget, removable, true, true), 'small', {
+            disabled: trash.length !== removable.length, title: 'Permanently remove every listed item'
+          })));
         if (!trash.length) body.append(h('p', { class: 'muted' }, 'Trash is empty.'));
       }
       if (focused) body.querySelector('[data-key="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });

@@ -365,8 +365,8 @@ public sealed partial class SyncEngine
     private async Task FinishDeleteAsync(string slug, SkillLedgerEntry entry)
     {
         var source = Path.GetDirectoryName(_storage.CanonicalPath(slug))!;
-        var trash = SkillPaths.Resolve(_discovery.TrashRoot, entry.Tombstone!);
-        if (Directory.Exists(source) && !Directory.Exists(trash))
+        var trash = entry.Tombstone is null ? null : SkillPaths.Resolve(_discovery.TrashRoot, entry.Tombstone);
+        if (trash is not null && Directory.Exists(source) && !Directory.Exists(trash))
         {
             var observed = SkillStorage.Read(_storage.CanonicalPath(slug));
             if (observed.Hash != entry.CanonicalDiskHash || !SameFiles(observed.FileHashes(), entry.CanonicalFiles))

@@ -267,9 +267,13 @@ public static class SkillRestEndpoints
                 conflicts = data.Conflicts,
                 issues = data.Issues,
                 trash = data.Trash,
-                recent_activity = engine.GetRecentActivity().Reverse().Take(40)
+                recent_activity = SyncActivityNotification.RecentOperations(engine.GetRecentActivity()).Take(40)
             }, WebJsonOptions);
         });
+        api.MapPost("/diagnostics/trash/remove", async (CleanupItem[] items, SyncEngine engine, CancellationToken ct) =>
+            Results.Ok(await engine.RemoveReviewedAsync(items, true, ct).ConfigureAwait(false)));
+        api.MapPost("/diagnostics/conflicts/remove", async (CleanupItem[] items, SyncEngine engine, CancellationToken ct) =>
+            Results.Ok(await engine.RemoveReviewedAsync(items, false, ct).ConfigureAwait(false)));
         api.MapGet("/diagnostics/conflicts/preview", async (string id, SyncEngine engine, CancellationToken ct) =>
             Results.Json(await engine.GetConflictPreviewAsync(id, ct).ConfigureAwait(false), WebJsonOptions));
         api.MapPost("/diagnostics/conflicts/restore", async (ConflictRecoveryRequest request, SyncEngine engine, CancellationToken ct) =>
@@ -351,7 +355,7 @@ public static class SkillRestEndpoints
                     stdio_args = stdioArgs
                 },
                 tunnel = new { status = "disabled" },
-                recent_activity = engine.GetRecentActivity().OrderByDescending(a => a.TimestampUtc).Take(30)
+                recent_activity = SyncActivityNotification.RecentOperations(engine.GetRecentActivity()).Take(30)
             });
         });
 
@@ -644,8 +648,8 @@ public static class SkillRestEndpoints
             SkillResult(engine, await engine.MaterializeCatalogSkillAsync(id, null, activate: true, "webui:activate", ct).ConfigureAwait(false)));
         api.MapPost("/catalog/{id}/clone", async (string id, CanonicalSkillModel draft, SyncEngine engine, CancellationToken ct) =>
             SkillResult(engine, await engine.MaterializeCatalogSkillAsync(id, draft, activate: false, "webui:clone", ct).ConfigureAwait(false)));
-        api.MapPost("/skills/{name}/restore", async (string name, SyncEngine engine, CancellationToken ct) =>
-            SkillResult(engine, await engine.RestoreSkillAsync(name, ct).ConfigureAwait(false)));
+        api.MapPost("/skills/{name}/restore", async (string name, string? revision, SyncEngine engine, CancellationToken ct) =>
+            SkillResult(engine, await engine.RestoreSkillAsync(name, ct, revision).ConfigureAwait(false)));
 
         // 7. Toggle Provider Enablement for a Skill
         api.MapPatch("/skills/{name}/providers/{providerName}", async (

@@ -217,7 +217,7 @@ public sealed partial class SyncEngine
                 .ThenBy(item => item.Skill, StringComparer.OrdinalIgnoreCase).ToArray(),
             new EnableSyncPreview(models.Count, copies, reviews, bootstrapTools, _discovery.CanonicalSkillsRoot, steps));
         _inspection = report;
-        PublishActivity(string.Empty, "inspect", "inspected", $"Inspect-only: found {models.Count} skills in your AI tool folders. Nothing was written.");
+        PublishActivity(string.Empty, "inspect", "inspected", $"Inspect-only: found {SkillQuantity(models.Count)} in your AI tool folders. Nothing was written.");
         return report;
     }
 }

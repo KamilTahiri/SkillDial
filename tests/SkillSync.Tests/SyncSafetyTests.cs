@@ -99,7 +99,15 @@ public sealed class SyncSafetyTests : IDisposable
         Assert.Contains(result.Destinations, target => target.Path == mirror && target.State == "synced");
         Assert.Empty((await engine.GetDiagnosticsAsync()).Issues);
         var snapshot = Assert.Single((await engine.GetDiagnosticsAsync()).Conflicts, backup => backup.CanUndo);
+        Assert.True(snapshot.Protected);
+        var refused = await engine.RemoveReviewedAsync([new(snapshot.Id, snapshot.Revision)], trash: false);
+        Assert.Equal(0, refused.Removed);
+        Assert.Contains("Undo", Assert.Single(refused.Errors));
         var restored = await engine.UndoDestinationReplacementAsync(snapshot.Id, snapshot.Revision);
+        var stale = await engine.RemoveReviewedAsync([new(snapshot.Id, "stale")], trash: false);
+        Assert.Single(stale.Errors);
+        var removed = await engine.RemoveReviewedAsync([new(snapshot.Id, snapshot.Revision)], trash: false);
+        Assert.Equal(1, removed.Removed);
         Assert.Contains("Later edit.", await File.ReadAllTextAsync(mirror));
         Assert.Contains(restored.Destinations, target => target.Path == mirror && target.State == "external");
         await engine.SynchronizeAllAsync();
@@ -393,6 +401,81 @@ public sealed class SyncSafetyTests : IDisposable
         File.Delete(Path.Combine(roots[1], "SKILL.md"));
         await engine.SynchronizeAllAsync();
         Assert.Single(engine.ListSkillSummaries(category: "plugin"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThreeGeminiPathsShareOneOperationAndSurfaceAnyFailure(bool failOne)
+    {
+        var discovery = CreateDiscovery(mirrors: true);
+        var config = Path.Combine(_root, ".gemini", "config");
+        Directory.CreateDirectory(config);
+        if (failOne) File.WriteAllText(Path.Combine(config, "skills"), "File blocking the mirror folder");
+        await using var engine = new SyncEngine(discovery);
+        var skill = await engine.CreateSkillAsync(Fixture(), "test");
+        await engine.ObserveFileSystemChangesAsync([Path.Combine(_root, ".gemini", "skills", skill.Name, "SKILL.md")]);
+        // Creating a skill directory also triggers the full scan path in MultiRootFileWatcher.
+        await engine.SynchronizeAllAsync(CancellationToken.None, fromWatcher: true);
+        var events = engine.GetRecentActivity().Where(item => item.Source == "gemini" && item.SkillSlug == skill.Name).ToArray();
+        Assert.Equal(3, events.Length);
+        Assert.All(events, item =>
+        {
+            Assert.NotNull(item.OperationId);
+            Assert.Equal(skill.Revision, item.Revision);
+            Assert.NotNull(item.Destination);
+        });
+        var row = Assert.Single(SyncActivityNotification.RecentOperations(events));
+        Assert.Equal(failOne ? "2/3 synced · 1 failed" : "3/3 synced", row.Details);
+        Assert.Equal(failOne ? "error" : "synced", row.Action);
+        Assert.Equal(failOne ? "failed" : "synced", row.Destinations![0].Outcome);
+        Assert.Equal(2, SyncActivityNotification.RecentOperations([.. events, events[0] with { OperationId = Guid.NewGuid() }]).Count());
+    }
+
+    [Fact]
+    public async Task MissingTrashFolderOnlyAllowsRemovingTheReviewedEntry()
+    {
+        var discovery = CreateDiscovery();
+        await using var engine = new SyncEngine(discovery);
+        var skill = await engine.CreateSkillAsync(Fixture(), "test");
+        await engine.DeleteSkillDirectAsync(skill.Name);
+        var ready = Assert.Single((await engine.GetDiagnosticsAsync()).Trash);
+        Assert.Equal("ready", ready.State);
+        var folder = Assert.Single(Directory.GetDirectories(discovery.TrashRoot));
+        var moved = Path.Combine(_root, "moved");
+        Directory.Move(folder, moved);
+        var missing = Assert.Single((await engine.GetDiagnosticsAsync()).Trash);
+        Assert.Equal("missing", missing.State);
+        await Assert.ThrowsAsync<SkillConflictException>(() => engine.RestoreSkillAsync(skill.Name));
+        Assert.Equal(0, (await engine.RemoveReviewedAsync([new(skill.Name, ready.Revision!)], true)).Removed);
+        Directory.Move(moved, folder);
+        Assert.Equal(0, (await engine.RemoveReviewedAsync([new(skill.Name, missing.Revision!)], true)).Removed);
+        Directory.Move(folder, moved);
+        Assert.Equal(1, (await engine.RemoveReviewedAsync([new(skill.Name, missing.Revision!)], true)).Removed);
+        await engine.SynchronizeAllAsync();
+        Assert.Empty((await engine.GetDiagnosticsAsync()).Trash);
+        Assert.True(File.Exists(Path.Combine(moved, "SKILL.md")));
+    }
+
+    [Fact]
+    public async Task CleanupOnlyDeletesReviewedFoldersAndPreservesNewTrash()
+    {
+        var discovery = CreateDiscovery();
+        await using var engine = new SyncEngine(discovery);
+        var skill = Fixture();
+        skill.Scope = CanonicalSkillModel.ScopeProject;
+        await engine.CreateSkillAsync(skill, "test");
+        await engine.DeleteSkillDirectAsync(skill.Name);
+        var review = Assert.Single((await engine.GetDiagnosticsAsync()).Trash);
+        Assert.Equal("project", review.Scope);
+        Assert.Empty(review.RestoreTargets);
+        var second = await engine.CreateSkillAsync(Fixture("later"), "test");
+        await engine.DeleteSkillDirectAsync(second.Name);
+        var removed = await engine.RemoveReviewedAsync([new(skill.Name, review.Revision!)], true);
+        Assert.Equal(1, removed.Removed);
+        Assert.Equal("later", Assert.Single((await engine.GetDiagnosticsAsync()).Trash).Name);
+        Assert.Single(Directory.GetDirectories(discovery.TrashRoot));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => engine.RestoreSkillAsync(skill.Name));
     }
 
     [Fact]

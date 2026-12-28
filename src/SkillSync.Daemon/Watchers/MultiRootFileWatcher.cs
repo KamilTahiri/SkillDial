@@ -231,7 +231,7 @@ public sealed class MultiRootFileWatcher : BackgroundService
                         (Directory.Exists(path) || !File.Exists(path)));
                     if (scan || hasDirectoryChange)
                     {
-                        await _engine.SynchronizeAllAsync(ct).ConfigureAwait(false);
+                        await _engine.SynchronizeAllAsync(ct, fromWatcher: true).ConfigureAwait(false);
                     }
                     else if (paths.Count > 0)
                     {
