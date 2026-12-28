@@ -637,17 +637,22 @@ export function projectScopeBadge(skill) {
       : 'Project-only, but no project uses it yet. Add it to a project in the Projects tab.' }, 'Project-only · ' + names);
 }
 
-/** Always-loaded cost of a global skill: its description is in every chat. */
+function listingCost(skill) {
+  const costs = skill.provider_tokens;
+  if (!costs) return skill.always_loaded_tokens > 0
+    ? h('span', { class: 'chip token-chip' }, '~' + skill.always_loaded_tokens + ' tokens before formatting') : null;
+  if (!(costs.claude || costs.gemini || costs.codex)) return null;
+  return h('span', { class: 'token-chip', title: 'Estimated global tokens per chat. Gemini includes Antigravity.' },
+    ...[['Claude', costs.claude], ['Gemini', costs.gemini], ['Codex', costs.codex]]
+      .map(([name, count]) => h('span', { class: 'chip' }, name + ' ' + (count ? '~' + count : '0'))));
+}
 function tokenChip(skill) {
-  const tokens = skill.always_loaded_tokens ?? 0;
-  if (tokens <= 0 || isBuiltInProtocol(skill)) return null;
-  return h('span', { class: 'chip token-chip', title: 'Its description is loaded into every chat' }, '~' + tokens + ' tokens / chat');
+  return isBuiltInProtocol(skill) ? null : listingCost(skill);
 }
 
 /** "Built-in" chip and always-loaded token cost for SkillDial's own protocol skill (read-only, updated with SkillDial releases). */
 export function builtInBadge(skill) {
   if (!isBuiltInProtocol(skill)) return null;
-  const tokens = skill.always_loaded_tokens ?? 0;
   return [h('span', { class: 'builtin-badge', 'data-builtin': '', title: 'Ships with SkillDial. Read-only and protected from deletion; SkillDial updates it with new releases.' }, 'Built-in'),
-    tokens > 0 && h('span', { class: 'chip token-chip', title: 'Its description is loaded into every chat' }, '~' + tokens + ' tokens / chat')];
+    listingCost(skill)];
 }

@@ -2332,7 +2332,7 @@ dialog.reader-dialog {
 /* Library cards: project names on Project-only skills, token cost, and the Built-in & Templates note. */
 .project-scope-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .project-scope-badge[data-unassigned] { color: var(--warn); }
-.library-row .token-chip { color: var(--secondary); font-variant-numeric: tabular-nums; }
+.library-row .token-chip { display: inline-flex; gap: 4px; flex-wrap: wrap; color: var(--secondary); font-variant-numeric: tabular-nums; }
 .collection-note {
   display: flex;
   align-items: center;

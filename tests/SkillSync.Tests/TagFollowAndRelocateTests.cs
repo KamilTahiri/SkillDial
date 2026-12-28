@@ -133,6 +133,18 @@ public sealed class TagFollowAndRelocateTests : IDisposable
         var renamed = Path.Combine(_projects, "nested", "portal-renamed");
         Directory.CreateDirectory(Path.GetDirectoryName(renamed)!);
         Directory.Move(project, renamed);
+        // An inspection cannot adopt a new location or backfill an identity.
+        var record = Path.Combine(_root, ".skilldial", "workspaces", id + ".json");
+        var before = File.ReadAllBytes(record);
+        var modified = File.GetLastWriteTimeUtc(record);
+        var rpc = new McpJsonRpcHandler(engine, null, engine.Discovery, workspaces);
+        await Call(rpc, "inspect_projects", new { });
+        await Call(rpc, "inspect_projects", new { project = id });
+        await Call(rpc, "inspect_projects", new { path = renamed });
+        Assert.Equal(before, File.ReadAllBytes(record));
+        Assert.Equal(modified, File.GetLastWriteTimeUtc(record));
+        Assert.Equal(project, workspaces.Read(id).Path);
+
         var followed = await workspaces.FollowMovedFoldersAsync();
 
         var status = Assert.Single(followed);

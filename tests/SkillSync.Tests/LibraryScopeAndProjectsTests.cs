@@ -130,6 +130,37 @@ public sealed class LibraryScopeAndProjectsTests : IDisposable
     }
 
     [Fact]
+    public void DoctorMeasuresEachExportAndTheBudgetWarnsOnTheLargestProvider()
+    {
+        var item = Skill("export-limits", new string('a', 1014), whenToUse: "b");
+        item.SummaryShort = new string('c', 1024);
+        var report = SkillDoctor.Lint(item);
+        Assert.Contains(report.Findings, f => f.Code == "description-combined-length");
+        Assert.DoesNotContain(report.Findings, f => f.Code is "codex-description-length" or "claude-listing-length");
+        Assert.Equal(ContextBudget.ForProviders(item), report.ProviderTokens);
+        item.Targets.Gemini.Enabled = false;
+        item.Description = new string('d', 1534);
+        Assert.DoesNotContain(SkillDoctor.Lint(item).Findings, f => f.Code.EndsWith("-length", StringComparison.Ordinal));
+        item.Description += "e";
+        item.SummaryShort += "e";
+        var longer = SkillDoctor.Lint(item);
+        Assert.Contains(longer.Findings, f => f.Code == "claude-listing-length");
+        Assert.Contains(longer.Findings, f => f.Code == "codex-description-length");
+        Assert.DoesNotContain(longer.Findings, f => f.Code == "description-combined-length");
+        item.Targets.Claude.Enabled = false;
+        item.SummaryShort = "Short.";
+        var budget = ContextBudget.Calculate(Enumerable.Range(0, 14).Select(i =>
+        {
+            var next = item.Clone();
+            next.Name = "skill-" + i;
+            return next;
+        }));
+        Assert.True(budget.Tokens > budget.LimitTokens);
+        Assert.Equal("ok", budget.State);
+        Assert.Equal(budget.ProviderTokens.Codex, budget.ProviderTokens.Peak);
+    }
+
+    [Fact]
     public async Task BudgetWarnsWhenDescriptionsOutgrowTheListingBudget()
     {
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
@@ -158,7 +189,12 @@ public sealed class LibraryScopeAndProjectsTests : IDisposable
         var scoped = await Call(rpc, "set_skill_delivery", new { scope = "project", sources = new[] { "acme/infra" } });
         Assert.Equal("infra-export", scoped["scope"]!["changed"]![0]!.GetValue<string>());
         Assert.True(scoped["always_loaded_tokens_after"]!.GetValue<int>() < scoped["always_loaded_tokens_before"]!.GetValue<int>());
+        var listing = (await Call(rpc, "list_skills", new { scope = "global", query = "chat-handoff" }))["skills"]![0]!;
+        var single = await Call(rpc, "get_skill", new { name = "chat-handoff" });
+        Assert.True(JsonNode.DeepEquals(single["provider_tokens"], listing["provider_tokens"]));
+        Assert.True(listing["provider_tokens"]!["codex"]!.GetValue<int>() > 0);
         var projectOnly = await Call(rpc, "list_skills", new { scope = "project" });
+        Assert.Equal(0, projectOnly["skills"]![0]!["provider_tokens"]!["claude"]!.GetValue<int>());
         Assert.Equal(1, projectOnly["count"]!.GetValue<int>());
         Assert.Equal("acme/infra", projectOnly["skills"]![0]!["import_source"]!.GetValue<string>());
         var personal = await Call(rpc, "set_skill_delivery", new { scope = "off", names = new[] { "chat-handoff" } });

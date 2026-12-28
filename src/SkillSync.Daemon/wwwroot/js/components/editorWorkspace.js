@@ -1,10 +1,11 @@
+import { providerBreakdown } from './libraryHealth.js';
 import { api } from '../api.js';
 import { renderMarkdown } from '../markdown.js';
 import { icon } from '../icons.js';
 import { PROVIDERS, installedProviders } from '../state.js';
 import { h, button, errorText } from '../ui.js';
 
-const DESCRIPTION_LIMIT = 1024;
+const DESCRIPTION_LIMIT = 1536;
 const BODY_TOKEN_GUIDE = 5000;
 const DESCRIPTION_TOKEN_GUIDE = 256;
 const tokens = text => Math.ceil(String(text ?? '').length / 4);
@@ -14,7 +15,7 @@ const PANES = [['preview', 'Live preview'], ['output', 'Provider output'], ['doc
  * Editor 2.0: a Write pane with a formatting toolbar and budget meters, beside Live preview, Provider output and
  * Skill Doctor tabs. Wide windows show both panes with synchronised scrolling; narrow windows switch with tabs.
  */
-export function createEditorWorkspace({ instructions, description, trigger, title, getDraft, snapshot }) {
+export function createEditorWorkspace({ instructions, description, trigger, title, getDraft, snapshot, concise, targets }) {
   let pane = 'preview';
   let narrowView = 'write';
   let outputProvider = installedProviders(snapshot.providers)[0] ?? 'claude';
@@ -79,12 +80,14 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
       h('span', { class: 'budget-track' }, h('span', { class: 'budget-fill', style: 'width:' + Math.round(ratio / 1.25 * 100) + '%' })),
       h('span', { class: 'budget-value' }, used.toLocaleString('en-US') + ' / ' + limit.toLocaleString('en-US') + ' ' + unit));
   }
+  let costs;
+  let generation = 0;
   function updateMeters() {
-    const descriptionText = description.value.trim() + (trigger.value.trim() ? ' ' + trigger.value.trim() : '');
     meters.replaceChildren(
-      meter('Description', description.value.length, DESCRIPTION_LIMIT, 'chars', 'Claude and Codex accept up to 1,024 characters.'),
-      meter('Always loaded', tokens(descriptionText), DESCRIPTION_TOKEN_GUIDE, 'tokens', 'Description and “When to use” sit in every conversation of every enabled tool.'),
-      meter('Instructions', tokens(instructions.value), BODY_TOKEN_GUIDE, 'tokens', 'Loaded when the skill triggers. Move long reference material into bundle files.'));
+      meter('Claude listing', (description.value.trim() + ' ' + trigger.value.trim()).trim().length, DESCRIPTION_LIMIT, 'chars', 'Combined description and trigger before Claude truncation.'),
+      costs ? meter('Highest provider', Math.max(costs.claude, costs.gemini, costs.codex), DESCRIPTION_TOKEN_GUIDE, 'tokens', 'Estimated global tokens per chat. Project-only and disabled listings contribute zero.') : 'Estimating…',
+      meter('Instructions', tokens(instructions.value), BODY_TOKEN_GUIDE, 'tokens', 'Loaded when the skill triggers. Move long reference material into bundle files.'),
+      costs ? providerBreakdown(costs) : '');
   }
 
   // ---- Right pane -----------------------------------------------------------------------------------------
@@ -158,20 +161,34 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
 
   async function refresh() {
     clearTimeout(pending);
+    const current = ++generation;
+    request?.abort();
     updateMeters();
     if (pane === 'preview') {
       previewBody.replaceChildren(renderMarkdown(instructions.value, { title: title.value }));
       if (!instructions.value.trim()) previewBody.append(h('p', { class: 'muted' }, 'Start writing to see the preview.'));
-      return;
+      if (costs) return;
     }
-    // Server-backed panes wait for a pause in typing.
+    // Read provider costs from the same calculation as the cards and budget dialog.
     pending = setTimeout(async () => {
       request?.abort();
       request = new AbortController();
       let draft;
+      let listingOnly = false;
       try { draft = getDraft(); }
-      catch (error) { bodies[pane].replaceChildren(errorText(error.message)); return; }
+      catch (error) {
+        if (pane !== 'preview') { bodies[pane].replaceChildren(errorText(error.message)); return; }
+        listingOnly = true;
+        draft = getDraft(true);
+      }
       try {
+        if (!costs || pane === 'doctor') {
+          const report = await api.doctor(draft, request.signal);
+          if (current !== generation) return;
+          costs = report.provider_tokens;
+          updateMeters();
+          if (!listingOnly) renderDoctor(report);
+        }
         if (pane === 'output') {
           const result = await api.preview(draft, request.signal);
           const previews = result.transpiled_previews ?? {};
@@ -180,21 +197,19 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
           const paths = result.effective_paths ?? {};
           const pathKey = Object.keys(paths).find(name => name.toLowerCase() === outputProvider);
           outputPath.textContent = pathKey ? [].concat(paths[pathKey]).join(' · ') : '';
-        } else {
-          renderDoctor(await api.doctor(draft, request.signal));
         }
       } catch (error) {
-        if (error.name !== 'AbortError') bodies[pane].replaceChildren(errorText(error.message));
+        if (current !== generation || error.name === 'AbortError') return;
+        if (!costs) meters.replaceChildren(errorText('Provider estimates unavailable.'));
+        if (pane !== 'preview') bodies[pane].replaceChildren(errorText(error.message));
       }
     }, pane === 'doctor' ? 650 : 450);
   }
 
-  for (const input of [instructions, description, trigger, title]) input.addEventListener('input', () => refresh());
+  const refreshListing = () => { costs = null; refresh(); };
+  for (const input of [description, trigger, title, concise, ...targets]) input.addEventListener('input', refreshListing);
+  instructions.addEventListener('input', refresh);
   layout();
   refresh();
-  // Score the draft once so the Doctor tab shows its badge before it is opened.
-  queueMicrotask(async () => {
-    try { renderDoctor(await api.doctor(getDraft())); } catch { /* The Doctor tab retries when opened. */ }
-  });
-  return { element, refresh, focusWrite: () => instructions.focus() };
+  return { element, refresh: refreshListing, focusWrite: () => instructions.focus() };
 }

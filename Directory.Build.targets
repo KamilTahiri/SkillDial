@@ -16,4 +16,9 @@
       <InformationalVersion>$(InformationalVersion).dirty</InformationalVersion>
     </PropertyGroup>
   </Target>
+  <Import Project="installer/ReleasePrivacy.targets" />
+  <Target Name="CheckReleaseAssemblies" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(IsTestProject)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <SkillDialPrivacyCheck Files="$(TargetPath)" />
+  </Target>
 </Project>

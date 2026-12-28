@@ -18,7 +18,11 @@ public sealed record ScopeChangeResult(
 public sealed record ProviderTokens(
     [property: JsonPropertyName("claude")] int Claude,
     [property: JsonPropertyName("gemini")] int Gemini,
-    [property: JsonPropertyName("codex")] int Codex);
+    [property: JsonPropertyName("codex")] int Codex)
+{
+    [JsonIgnore]
+    public int Peak => Math.Max(Claude, Math.Max(Gemini, Codex));
+}
 
 public sealed record BudgetSkill(
     [property: JsonPropertyName("provider_tokens")] ProviderTokens ProviderTokens,
@@ -60,7 +64,7 @@ public static class ContextBudget
     /// AI coding agents give skill listings a small share of the context window, shared with commands and plugins; once it
     /// is used up they shorten descriptions or list skills by name only, so those descriptions can no longer trigger them.
     /// Keeping SkillDial's share near 2k tokens leaves room for the rest; past about 4k descriptions get dropped.
-    /// The user interface never names one agent here: the limit is a property of skill listings in general.
+    /// Apply these guidance thresholds to the highest provider total, not the combined library.
     /// </summary>
     public const int SafeTokens = 2000;
     public const int LimitTokens = 4000;
@@ -89,7 +93,7 @@ public static class ContextBudget
 
     /// <summary>What one skill adds to every conversation today (0 when it is not global).</summary>
     public static int SkillTokens(CanonicalSkillModel skill) =>
-        skill.IsGlobal && ListsDescription(skill) ? (int)Math.Ceiling(DescriptionCharacters(skill) / 4.0) : 0;
+        !skill.IsCatalogOnly && skill.IsGlobal && ListsDescription(skill) ? (int)Math.Ceiling(DescriptionCharacters(skill) / 4.0) : 0;
 
     // Estimate each exported listing once, regardless of how many client folders mirror it.
     public static ProviderTokens ForProviders(CanonicalSkillModel skill)
@@ -97,7 +101,9 @@ public static class ContextBudget
         if (!skill.IsGlobal || skill.IsCatalogOnly) return new(0, 0, 0);
         int Estimate(string description) => (int)Math.Ceiling((skill.Name.Length + 2 + description.Length) / 4.0);
         return new(
-            skill.Targets.Claude.Enabled ? SkillTokens(skill) : 0,
+            skill.Targets.Claude.Enabled
+                ? (int)Math.Ceiling(Math.Min(DescriptionCharacters(skill), skill.Name.Length + 2 + ClaudeTranspiler.ListingLimit) / 4.0)
+                : 0,
             skill.Targets.Gemini.Enabled ? Estimate(GeminiTranspiler.BuildSingleLineDescription(skill.Description, skill.WhenToUse)) : 0,
             skill.Targets.Codex.Enabled ? Estimate(CodexTranspiler.BuildConciseDescription(skill)) : 0);
     }
@@ -119,15 +125,17 @@ public static class ContextBudget
         var global = managed.Where(skill => skill.IsGlobal && ListsDescription(skill)).ToList();
         var characters = global.Sum(DescriptionCharacters);
         var tokens = packs.Sum(pack => pack.Tokens);
-        var state = tokens > LimitTokens ? "over" : tokens > SafeTokens ? "warning" : "ok";
-        var message = state switch
-        {
-            "over" => $"About {Format(tokens)} tokens across unique global skill listings before provider formatting. AI coding agents keep only a small budget for skill listings, so above about {Format(LimitTokens)} they shorten or skip descriptions and skills trigger unreliably. Move niche packs to Project-only.",
-            "warning" => $"About {Format(tokens)} tokens across unique global skill listings before provider formatting. That is getting close to where AI coding agents start shortening or skipping skill descriptions; consider making niche packs Project-only.",
-            _ => $"About {Format(tokens)} tokens across unique global skill listings before provider formatting. That is within a comfortable budget."
-        };
         var rows = packs.SelectMany(pack => pack.Skills).Select(item => item.ProviderTokens).ToList();
         var totals = new ProviderTokens(rows.Sum(row => row.Claude), rows.Sum(row => row.Gemini), rows.Sum(row => row.Codex));
+        // Keep canonical totals for pack shares and existing API consumers.
+        // No single provider loads the union of all enabled listings.
+        var state = totals.Peak > LimitTokens ? "over" : totals.Peak > SafeTokens ? "warning" : "ok";
+        var message = $"Highest estimated provider cost: {Format(totals.Peak)} tokens. " + (state switch
+        {
+            "over" => "Above the listing budget. Consider Project-only scope for niche packs.",
+            "warning" => "Approaching the listing budget. Review long descriptions or Project-only scope.",
+            _ => "Within the recommended listing budget."
+        });
         return new ContextBudgetReport(totals, tokens, characters, managed.Count(skill => skill.IsGlobal),
             managed.Count(skill => skill.Scope == CanonicalSkillModel.ScopeProject), managed.Count(skill => skill.Scope == CanonicalSkillModel.ScopeOff),
             SafeTokens, LimitTokens, state, message, packs);

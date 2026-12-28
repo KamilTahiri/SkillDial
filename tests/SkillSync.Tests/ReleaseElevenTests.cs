@@ -157,7 +157,7 @@ public sealed class ReleaseElevenTests : IDisposable
 
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
         Assert.Contains("skilldial", bootstrap.Tags);
-        Assert.Contains("library audits", bootstrap.Description);
+        Assert.Contains("Library audits", bootstrap.InstructionsMarkdown);
         Assert.Contains("`test_skill_trigger` with X", bootstrap.InstructionsMarkdown);
     }
 

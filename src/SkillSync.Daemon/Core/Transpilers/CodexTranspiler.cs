@@ -9,18 +9,19 @@ public sealed class CodexTranspiler : ISkillTranspiler
 
     public ProviderType Provider => ProviderType.Codex;
 
-    public static string BuildConciseDescription(CanonicalSkillModel model)
+    public static string BuildConciseDescription(CanonicalSkillModel model) =>
+        TruncateAtBoundary(DescriptionBeforeTruncation(model), MaxDescriptionLength);
+
+    public static string DescriptionBeforeTruncation(CanonicalSkillModel model)
     {
         if (!string.IsNullOrWhiteSpace(model.SummaryShort))
         {
-            return TruncateAtBoundary(FrontmatterParser.CleanSingleLine(model.SummaryShort), MaxDescriptionLength);
+            return FrontmatterParser.CleanSingleLine(model.SummaryShort);
         }
 
-        var combined = string.IsNullOrWhiteSpace(model.WhenToUse)
+        return string.IsNullOrWhiteSpace(model.WhenToUse)
             ? FrontmatterParser.CleanSingleLine(model.Description)
             : $"{FrontmatterParser.CleanSingleLine(model.Description)} {FrontmatterParser.CleanSingleLine(model.WhenToUse)}";
-
-        return TruncateAtBoundary(combined, MaxDescriptionLength);
     }
 
     public string TranspileOutbound(CanonicalSkillModel model, string? canonicalSkillDirPath = null)
@@ -105,6 +106,7 @@ public sealed class CodexTranspiler : ISkillTranspiler
         }
 
         var slice = text[..(maxLength - 3)];
+        if (char.IsHighSurrogate(slice[^1])) slice = slice[..^1];
         var lastSpace = slice.LastIndexOf(' ');
         if (lastSpace > maxLength / 2)
         {

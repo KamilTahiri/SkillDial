@@ -220,15 +220,18 @@ public sealed class ImportPlacementTests : IDisposable
     }
 
     [Fact]
-    public void BootstrapTeachesAutonomousPlacement()
+    public void BootstrapRequiresApprovalBeforeProjectChanges()
     {
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
         var text = bootstrap.InstructionsMarkdown;
         Assert.Equal("3.0.0", bootstrap.Version);
         Assert.Contains("`inspect_projects`", text);
         Assert.Contains("`list_tags`", text);
-        Assert.Contains("Do this without asking", text);
-        Assert.Contains("Ask first only when", text);
+        Assert.DoesNotContain("Do this without asking", text);
+        Assert.Contains("Require explicit confirmation before linking or changing projects", text);
+        Assert.Contains("join_project", text);
+        Assert.Contains("include_files: true", text);
+        Assert.Contains("umbrella: false", text);
         Assert.Contains("Global import", text);
         Assert.Contains("`global_budget`", text);
         Assert.Contains("`confirm_scripts: true`", text);

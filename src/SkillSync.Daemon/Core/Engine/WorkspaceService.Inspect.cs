@@ -137,8 +137,8 @@ public sealed partial class WorkspaceService
             .Select(item => new NearbyProject(item.Record.Id, item.Record.Name, item.Root, item.Record.Umbrella == true, EffectiveSkills(item.Record)))
             .ToList();
         var guidance = records.Count > 0
-            ? "Judge relevance from slug, description and tags against the files in this workspace. If you are unsure whether a skill belongs here, " +
-              "ask the user about those specific skills before adding or removing anything (configure_project)."
+            ? "Judge relevance from slug, description and tags against the files in this workspace. Before changing any project, " +
+              "ask the user about those specific skills and confirm the affected directories (configure_project)."
             : "No SkillDial project covers this folder, so project-bound skills are not on disk here. When the user refers to a specific project or domain, " +
               (below.Count > 0 ? "match it against projects_below (or inspect_projects), " : "match it against inspect_projects, ") +
               "call inspect_projects with that project's name or path, and load the skills you need with get_skill.";

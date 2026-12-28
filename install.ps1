@@ -1,10 +1,10 @@
 
 [CmdletBinding()]
-param([string]$Compiler = $env:SKILLDIAL_ISCC, [switch]$PurgeCache)
+param([string]$Compiler = $env:SKILLDIAL_ISCC, [switch]$PurgeCache, [string]$OutputDirectory)
 
 $ErrorActionPreference = 'Stop'
 $installed = Join-Path $env:LOCALAPPDATA 'SkillDial'
-$directory = Join-Path $PSScriptRoot 'dist'
+$directory = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'dist' }
 & (Join-Path $PSScriptRoot 'build-installer.ps1') -Compiler $Compiler -OutputDirectory $directory
 
 # Stop the running desktop/tray daemon so setup can replace its files (and a SkillHub from before the 3.0 rename,

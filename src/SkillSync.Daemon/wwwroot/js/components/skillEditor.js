@@ -60,8 +60,8 @@ export function createEditor(root, app) {
     const form = h('form', { class: 'editor-form', novalidate: true, onsubmit: event => { event.preventDefault(); save(); } });
     const feedback = h('div', { role: 'status' });
     const formTitle = h('input', { class: 'input', value: baseline.title, required: true, maxlength: '128' });
-    const summary = h('textarea', { rows: '2', maxlength: '1024' }, baseline.description ?? '');
-    const trigger = h('textarea', { rows: '2', maxlength: '1024' }, baseline.when_to_use ?? '');
+    const summary = h('textarea', { rows: '2', maxlength: '1536' }, baseline.description ?? '');
+    const trigger = h('textarea', { rows: '2', maxlength: '1536' }, baseline.when_to_use ?? '');
     const instructions = h('textarea', { class: 'instructions', rows: '10' }, baseline.instructions_markdown ?? '');
     const tags = h('input', { spellcheck: 'false', class: 'input', value: (baseline.tags ?? []).join(', '), list: 'editor-tag-suggestions' });
     const suggestionList = h('datalist', { id: 'editor-tag-suggestions' },
@@ -153,8 +153,8 @@ export function createEditor(root, app) {
       scope.textContent = targets.length ? 'Deploy to ' + targets.map(id => PROVIDERS[id]).join(', ') : 'Save to My Skills only';
     }
     updateScope();
-    const workspace = createEditorWorkspace({ instructions, description: summary, trigger, title: formTitle, snapshot,
-      getDraft: () => readDraft(false) });
+    const workspace = createEditorWorkspace({ instructions, description: summary, trigger, title: formTitle, snapshot, concise, targets: Object.values(deploy).map(item => item.control),
+      getDraft: (listingOnly = false) => readDraft(false, listingOnly) });
     const headingRow = h('div', { class: 'editor-actions stack' },
       h('div', { class: 'spread' }, field('Title', formTitle), h('div', { class: 'actions' }, saveButton, cancel)),
       titleError, h('div', { class: 'spread' }, scope, draftStatus));
@@ -178,14 +178,20 @@ export function createEditor(root, app) {
       selectedFile = 0;
       showFiles();
       updateScope();
+      workspace.refresh();
     };
-    readDraft = validate => {
+    readDraft = (validate, listingOnly = false) => {
       const values = raw();
       const name = baseline.revision ? baseline.name : slugify(values.title);
       if (validate && !checkTitle()) {
         formTitle.focus();
         throw new Error('Enter a title that creates a valid skill name of up to 64 characters.');
       }
+      const targetData = structuredClone(baseline.targets ?? {});
+      for (const key of Object.keys(deploy)) targetData[key] = { ...targetData[key], enabled: values.targets[key] };
+      // An unfinished tag or file path cannot invalidate an otherwise measurable listing.
+      if (listingOnly) return { name, description: values.description, when_to_use: values.when_to_use,
+        summary_short: values.summary_short, targets: targetData, scope: baseline.scope ?? 'global' };
       const bundle = Object.create(null);
       const paths = new Set();
       for (const [index, [path, contents]] of values.files.entries()) {
@@ -202,8 +208,6 @@ export function createEditor(root, app) {
         paths.add(safe.toLowerCase());
         bundle[safe] = contents;
       }
-      const targetData = structuredClone(baseline.targets ?? {});
-      for (const key of Object.keys(deploy)) targetData[key] = { ...targetData[key], enabled: values.targets[key] };
       targetData.claude.allowed_tools = list(values.tools);
       return {
         ...baseline, name, title: values.title.trim(), description: values.description, when_to_use: values.when_to_use,

@@ -121,6 +121,8 @@ async function fixtureServer() {
         return send({ result: { scope: data.scope, changed: data.names ?? ['storefront-ui', 'storefront-audio'], unchanged: [], skipped: [] },
           budget: { tokens: 1500, state: 'ok' } });
       }
+      if (route === '/doctor') return send({ score: 100, findings: [], scripts: [],
+        provider_tokens: { claude: 11, gemini: 14, codex: data.summary_short ? 4 : 11 } });
       if (route === '/doctor/library') return send({ score: 71, skills_checked: 3, errors: 1, warnings: 2,
         budget: { tokens: 6000, state: 'over', message: 'Too many tokens.' },
         collisions: [{ skills: ['portal-ui-ux', 'storefront-ui', 'storefront-ui-layout'], shared_terms: ['navbar', 'ui'], max_similarity: 0.41, all_global: true }],
@@ -599,6 +601,13 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       // Editor 2.0: write pane with toolbar and budget meters beside the live preview.
       await wait('document.querySelector(".editor-workspace .editor-toolbar") && document.querySelectorAll(".budget-meter").length === 3');
       await wait('document.querySelector(".editor-side .markdown")?.textContent.length > 0');
+      await wait('document.querySelector(".budget-meters .provider-costs")?.textContent.includes("Codex ~11")');
+      await evaluate(`(() => {
+        const concise = document.querySelector('#editor-screen input[maxlength="1024"]');
+        concise.value = 'Short';
+        concise.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await wait('document.querySelector(".budget-meters .provider-costs")?.textContent.includes("Codex ~4")');
       await evaluate('const titleField = document.querySelector("#editor-screen label input"); titleField.value = "Edited"; titleField.dispatchEvent(new Event("input", { bubbles: true }));');
       // Ctrl+K opens the command palette; leaving the dirty editor from it still goes through the discard guard.
       await key('k', 2, 'KeyK');
@@ -856,7 +865,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       // Library health: the always-loaded meter, pack scope, library audit and trigger tester.
       await click('[data-route="library"]');
       await wait('document.querySelector("#context-budget-meter")?.dataset.state === "over"', 'Budget meter did not load');
-      assert.match(await evaluate('document.querySelector("#context-budget-meter").textContent'), /Always-loaded: ~6\.0k tokens/);
+      assert.match(await evaluate('document.querySelector("#context-budget-meter").textContent'), /Highest provider: ~6\.0k tokens/);
       // Modals lock the page behind them: no wheel scrolling, and a click on the dimmed backdrop closes them.
       await size(480, 360, 1);
       await wait('innerHeight === 360 && document.documentElement.scrollHeight > innerHeight + 100');
@@ -879,7 +888,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('innerHeight === 600');
       await click('#context-budget-meter');
       await wait('document.querySelector("dialog[open] .budget-pack[data-pack=\'acme/storefront\'] [data-pack-action=project]")');
-      assert.match(await evaluate('document.querySelector("dialog[open] .budget-summary").textContent'), /6\.0k tokens across global skills/);
+      assert.match(await evaluate('document.querySelector("dialog[open] .budget-summary").textContent'), /6\.0k tokens before provider formatting/);
       assert.match(await evaluate('document.querySelector(".budget-summary .provider-costs").textContent'), /Codex ~1200/);
       assert.match(await evaluate('document.querySelector(".budget-skills .provider-costs").textContent'), /Antigravity 0Codex ~400/);
       await click('dialog[open] .budget-pack[data-pack="acme/storefront"] [data-pack-action=project]');
@@ -1224,8 +1233,8 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.deepEqual(await evaluate(`import("/js/state.js").then(state => [
         state.inCollection({ name: "00-skilldial-bootstrap", source_category: "system" }, "user", { synced: [] }),
         state.inCollection({ name: "other-system", source_category: "system" }, "user", { synced: [] })])`), [true, false]);
-      assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => list.builtInBadge({ name: "00-skilldial-bootstrap", source_category: "system", always_loaded_tokens: 120 })
-        .filter(Boolean).map(node => node.textContent))`), ['Built-in', '~120 tokens / chat']);
+      assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => list.builtInBadge({ name: "00-skilldial-bootstrap", source_category: "system", always_loaded_tokens: 120, provider_tokens: { claude: 120, gemini: 123, codex: 40 } })
+        .filter(Boolean).map(node => node.textContent))`), ['Built-in', 'Claude ~120Gemini ~123Codex ~40']);
       // skills.sh commands and links.
       assert.deepEqual(await evaluate('import("/js/skillsCli.js").then(cli => ["npx skills add vercel-labs/agent-skills --skill frontend-design", "pnpm dlx skills add a/b@pdf", "https://skills.sh/acme/kit/lint", "npx skills add acme/kit", "react hooks", "owner/repo"].map(cli.parseSkillsCommand))'),
         [{ repo: 'vercel-labs/agent-skills', skill: 'frontend-design' }, { repo: 'a/b', skill: 'pdf' }, { repo: 'acme/kit', skill: 'lint' }, { repo: 'acme/kit', skill: null }, null, null]);

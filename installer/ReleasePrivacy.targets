@@ -1,0 +1,58 @@
+<Project>
+  <!-- Scan the uncompressed payload before packaging. The final pass checks the
+       installer wrapper as well. Never print the private path in diagnostics. -->
+  <UsingTask TaskName="SkillDialPrivacyCheck" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var homes = new Regex(@"[a-z]:[\\/]+users[\\/]+|(?<![a-z0-9:/])/(?:home|Users)/[a-z0-9._-]+/",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        const int overlap = 128;
+        var bytes = new byte[1024 * 1024 + overlap];
+        foreach (var item in Files)
+        {
+            var path = item.GetMetadata("FullPath");
+            if (string.Equals(Path.GetExtension(path), ".pdb", StringComparison.OrdinalIgnoreCase))
+            {
+                Log.LogError("Release privacy check rejected a debug symbol file.");
+                return false;
+            }
+            // ASCII-compatible (including UTF-8) and UTF-16LE at either byte alignment.
+            // A buffer overlap keeps paths across block boundaries visible.
+            using (var stream = File.OpenRead(path))
+            {
+                int carry = 0, count;
+                while ((count = stream.Read(bytes, carry, bytes.Length - carry)) > 0)
+                {
+                    int length = count + carry;
+                    if (homes.IsMatch(Encoding.ASCII.GetString(bytes, 0, length)) ||
+                        homes.IsMatch(Encoding.Unicode.GetString(bytes, 0, length)) ||
+                        homes.IsMatch(Encoding.Unicode.GetString(bytes, 1, length - 1)))
+                    {
+                        Log.LogError("Release privacy check found a user profile path in {0}.", Path.GetFileName(path));
+                        return false;
+                    }
+                    carry = Math.Min(length, overlap);
+                    Buffer.BlockCopy(bytes, length - carry, bytes, 0, carry);
+                }
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="CheckInstallerPrivacy">
+    <ItemGroup>
+      <_PrivacyFiles Include="$(PrivacyInput)/**/*" Condition="Exists('$(PrivacyInput)') and $([System.IO.Directory]::Exists('$(PrivacyInput)'))" />
+      <_PrivacyFiles Include="$(PrivacyInput)" Condition="$([System.IO.File]::Exists('$(PrivacyInput)'))" />
+    </ItemGroup>
+    <Error Condition="'@(_PrivacyFiles)' == ''" Text="Release privacy check requires a nonempty payload." />
+    <SkillDialPrivacyCheck Files="@(_PrivacyFiles)" />
+    <Message Importance="high" Text="Release privacy check passed for @(_PrivacyFiles->Count()) file(s)." />
+  </Target>
+</Project>

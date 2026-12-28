@@ -121,7 +121,7 @@ public static class McpToolDefinitions
                     "title": { "type": "string", "maxLength": 100 },
                     "description": { "type": "string", "minLength": 10, "maxLength": 500, "description": "Trigger + pointer, never a summary of the rules. If the body has guardrails, say the AI MUST read the full SKILL.md before acting." },
                     "when_to_use": { "type": "string", "maxLength": 500 },
-                    "summary_short": { "type": "string", "maxLength": 160, "description": "Short summary for Codex." },
+                    "summary_short": { "type": "string", "maxLength": 1024, "description": "Short summary for Codex." },
                     "instructions_markdown": { "type": "string", "minLength": 1, "description": "Markdown body without frontmatter." },
                     "tags": { "type": "array", "items": { "type": "string" }, "description": "Replaces all tags: 1-3 existing lowercase tags (list_tags). Omit on minor edits." },
                     "allowed_tools": { "type": "array", "items": { "type": "string" }, "description": "Claude allowed-tools patterns." },
@@ -206,7 +206,7 @@ public static class McpToolDefinitions
               },
               {
                 "name": "configure_project",
-                "description": "Registers a project folder if needed and chooses its skills, written into the project's AI folders (kept out of Git by default). Select skills by names, tags and/or sources. Tags are followed by default: skills that get the tag later arrive too. umbrella: true writes into each direct subfolder instead (for a folder of separate repositories). join_project adds path as another directory of a project: same skills, tags and exclusions, its own folder settings.",
+                "description": "Confirm the affected folders and skills with the user first. Registers a project folder if needed and chooses its skills, written into the project's AI folders (kept out of Git by default). Select skills by names, tags and/or sources. Tags are followed by default: skills that get the tag later arrive too. umbrella: true writes into each direct subfolder instead (for a folder of separate repositories). join_project adds path as another directory of a project: same skills, tags and exclusions, its own folder settings.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {

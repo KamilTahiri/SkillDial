@@ -60,7 +60,10 @@ public sealed class ReleaseEightTests : IDisposable
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
         Assert.Contains("trigger + pointer, never a summary of the rules", bootstrap.InstructionsMarkdown);
         Assert.Contains("umbrella: true", bootstrap.InstructionsMarkdown);
-        Assert.Contains("Read the full SKILL.md", bootstrap.WhenToUse);
+        Assert.Contains("MUST read its full SKILL.md and relevant references", bootstrap.Description);
+        Assert.Empty(bootstrap.WhenToUse);
+        Assert.Empty(bootstrap.SummaryShort);
+        Assert.Equal(46, ContextBudget.SkillTokens(bootstrap));
         Assert.Equal("system", bootstrap.SourceCategory);
         Assert.False(SyncEngine.IsUserAuthored(bootstrap));
         Assert.DoesNotContain(SkillDoctor.Lint(bootstrap).Findings, finding => finding.Code == "description-summary");

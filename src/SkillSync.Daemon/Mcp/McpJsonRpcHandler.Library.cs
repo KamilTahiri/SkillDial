@@ -69,8 +69,7 @@ public sealed partial class McpJsonRpcHandler
 
     private string ExecuteListProjects()
     {
-        try { Workspaces.FollowMovedFoldersAsync().GetAwaiter().GetResult(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        // Inspection must never relocate folders, persist identities or project files.
         var all = Workspaces.List();
         return JsonSerializer.Serialize(new
         {
@@ -86,7 +85,7 @@ public sealed partial class McpJsonRpcHandler
                 issues = project.Issues, shared_with = project.SharedWith
             }),
             targets = WorkspaceTargets.All,
-            hint = "Choose skills (or whole tag/source packs) for a repository with configure_project. " +
+            hint = "Confirm project changes with the user before calling configure_project. " +
                 "Outside a project folder: inspect the project the user means (inspect_projects with project: its name) and load its skills with get_skill."
         }, SnakeJson);
     }

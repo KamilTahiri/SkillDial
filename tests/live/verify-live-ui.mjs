@@ -62,6 +62,9 @@ try {
   await evaluate('document.querySelector("[data-route=library]").click()');
   await until('!document.querySelector("#library-screen").hidden && document.querySelector(".library-row")', 'Library');
   check(await evaluate('document.querySelectorAll(".library-row .row-actions [aria-label^=\\"Copy skill prompt\\"]").length > 0'), 'Library rows offer Copy skill prompt');
+  const cardCosts = await evaluate(`[...document.querySelector("#library-results .result-button")
+    .closest(".library-row").querySelectorAll(".token-chip .chip")].map(node => Number(node.textContent.match(/\\d+/)?.[0]))`);
+  check(cardCosts.length === 3 && cardCosts.some(Boolean), 'Library card lists global costs for all providers');
   await shot('1-library');
 
   // Reader: Copy skill prompt, Doctor and History
@@ -85,6 +88,10 @@ try {
   await until('document.querySelector(".editor-workspace .editor-toolbar") && document.querySelectorAll(".budget-meter").length === 3', 'Editor workspace');
   await until('document.querySelector(".editor-side .markdown")?.textContent.length > 0', 'Live preview');
   check(true, 'Editor 2.0 shows the toolbar, three budget meters and the live preview');
+  const editorCosts = await evaluate(`[...document.querySelectorAll(".budget-meters .provider-costs strong")]
+    .map(node => Number(node.textContent.replace("~", "")))`);
+  check(editorCosts.length === 3 && editorCosts.every((value, i) => value === cardCosts[i]), 'Editor and card provider estimates agree');
+  check(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Editor has no horizontal overflow');
   await shot('4-editor-preview');
   await evaluate('document.querySelector(".editor-pane-tab[data-pane=doctor]").click()');
   await until('document.querySelector(".editor-side .doctor-score strong")', 'Editor Doctor');

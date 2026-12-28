@@ -5,6 +5,8 @@ namespace SkillSync.Daemon.Core.Transpilers;
 
 public sealed class ClaudeTranspiler : ISkillTranspiler
 {
+    public const int ListingLimit = 1536;
+
     public ProviderType Provider => ProviderType.Claude;
 
     public string TranspileOutbound(CanonicalSkillModel model, string? canonicalSkillDirPath = null)

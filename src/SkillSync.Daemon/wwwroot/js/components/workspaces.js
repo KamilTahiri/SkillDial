@@ -739,7 +739,7 @@ export function createWorkspaces(root, app) {
   }
 
   function addProject() {
-    const path = h('input', { class: 'input', type: 'text', placeholder: 'C:\\Users\\you\\code\\my-project', autofocus: true });
+    const path = h('input', { class: 'input', type: 'text', placeholder: 'C:\\Code\\my-project', autofocus: true });
     const name = h('input', { class: 'input', type: 'text', placeholder: 'Optional, defaults to the folder name' });
     const umbrellaBox = h('input', { type: 'checkbox', 'data-add-umbrella': '' });
     const feedback = h('div', { role: 'status' });

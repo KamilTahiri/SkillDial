@@ -6,6 +6,8 @@ namespace SkillSync.Daemon.Core.Transpilers;
 
 public sealed class GeminiTranspiler : ISkillTranspiler
 {
+    // Portability limit from the Agent Skills specification, including the trigger separator.
+    public const int DescriptionLimit = 1024;
     public const string TriggerDelimiter = " | Trigger: ";
     private static readonly string[] LegacyTriggerDelimiters = [" | Trigger: ", " — Trigger: ", " - Trigger: "];
 

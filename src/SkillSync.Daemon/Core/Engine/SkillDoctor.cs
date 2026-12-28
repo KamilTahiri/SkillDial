@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using SkillSync.Daemon.Core.Models;
+using SkillSync.Daemon.Core.Transpilers;
 
 namespace SkillSync.Daemon.Core.Engine;
 
@@ -20,7 +21,8 @@ public sealed record DoctorReport(
     [property: JsonPropertyName("score")] int Score,
     [property: JsonPropertyName("findings")] IReadOnlyList<DoctorFinding> Findings,
     [property: JsonPropertyName("scripts")] IReadOnlyList<ScriptFinding> Scripts,
-    [property: JsonPropertyName("tokens")] IReadOnlyDictionary<string, TokenBudget> Tokens);
+    [property: JsonPropertyName("tokens")] IReadOnlyDictionary<string, TokenBudget> Tokens,
+    [property: JsonPropertyName("provider_tokens")] ProviderTokens ProviderTokens);
 
 public sealed record TokenBudget(
     [property: JsonPropertyName("used")] int Used,
@@ -33,14 +35,13 @@ public sealed record TokenBudget(
 /// </summary>
 public static class SkillDoctor
 {
-    public const int DescriptionLimit = 1024;
     public const int NameLimit = 64;
     private const int BodyLineGuide = 500;
 
     // Approximate per-provider budgets for what is always loaded (frontmatter description) and for the body.
     public static readonly IReadOnlyDictionary<string, (int Budget, string Label)> TokenBudgets = new Dictionary<string, (int, string)>
     {
-        ["description"] = (256, "Description (always in context)"),
+        ["description"] = (256, "Largest global provider listing"),
         ["body"] = (5000, "Instructions (loaded when triggered)")
     };
 
@@ -178,11 +179,21 @@ public static class SkillDoctor
             findings.Add(new("description-missing", "error", "Description is empty. Agents use it to decide when to load the skill."));
         else
         {
-            if (skill.Description.Length > DescriptionLimit)
-                findings.Add(new("description-length", "error", $"Description is {skill.Description.Length} characters; Claude and Codex truncate or reject descriptions over {DescriptionLimit}."));
-            else if (skill.Description.Trim().Length + 1 + (skill.WhenToUse ?? string.Empty).Trim().Length > DescriptionLimit && !string.IsNullOrWhiteSpace(skill.WhenToUse))
-                findings.Add(new("description-combined-length", "error", $"Description and “When to use” together are {skill.Description.Trim().Length + 1 + skill.WhenToUse.Trim().Length} characters. Codex, Gemini and Copilot receive them as one description and truncate or reject it over {DescriptionLimit}."));
-            else if (skill.Description.Length < 40)
+            // A project may choose its own targets independently of global delivery.
+            bool Applies(bool enabled) => skill.Scope == CanonicalSkillModel.ScopeProject || enabled;
+            var claude = ContextBudget.DescriptionCharacters(skill) - skill.Name.Length - 2;
+            if (Applies(skill.Targets.Claude.Enabled) && claude > ClaudeTranspiler.ListingLimit)
+                findings.Add(new("claude-listing-length", "warning",
+                    $"Claude lists only the first {ClaudeTranspiler.ListingLimit} of {claude} description and trigger characters."));
+            var gemini = GeminiTranspiler.BuildSingleLineDescription(skill.Description, skill.WhenToUse);
+            if (Applies(skill.Targets.Gemini.Enabled) && gemini.Length > GeminiTranspiler.DescriptionLimit)
+                findings.Add(new(string.IsNullOrWhiteSpace(skill.WhenToUse) ? "description-length" : "description-combined-length",
+                    "error", $"Gemini / Antigravity description ({gemini.Length} characters including any trigger separator) exceeds the portable {GeminiTranspiler.DescriptionLimit} character limit."));
+            var codex = CodexTranspiler.DescriptionBeforeTruncation(skill);
+            if (Applies(skill.Targets.Codex.Enabled) && codex.Length > CodexTranspiler.MaxDescriptionLength)
+                findings.Add(new("codex-description-length", "warning",
+                    $"Codex export shortens {codex.Length} characters to at most {CodexTranspiler.MaxDescriptionLength}. Check the concise summary or combined description."));
+            if (skill.Description.Length < 40)
                 findings.Add(new("description-short", "warning", "Description is very short. Say what the skill does and when to use it so agents trigger it reliably."));
             if (!Regex.IsMatch(skill.Description + " " + skill.WhenToUse, @"\b(use|when|whenever|if)\b", RegexOptions.IgnoreCase))
                 findings.Add(new("description-trigger", "info", "Neither the description nor “When to use” says when to use the skill (for example “Use when …”)."));
@@ -284,17 +295,18 @@ public static class SkillDoctor
             if (concerns.Count > 0) findings.Add(new("script-risk", "warning", $"{script.Path}: {string.Join(", ", concerns)}.", script.Path));
         }
 
+        var providerTokens = ContextBudget.ForProviders(skill);
         var tokens = new Dictionary<string, TokenBudget>
         {
-            ["description"] = new(EstimateTokens(skill.Description + " " + skill.WhenToUse), TokenBudgets["description"].Budget, TokenBudgets["description"].Label),
+            ["description"] = new(providerTokens.Peak, TokenBudgets["description"].Budget, TokenBudgets["description"].Label),
             ["body"] = new(EstimateTokens(skill.InstructionsMarkdown), TokenBudgets["body"].Budget, TokenBudgets["body"].Label)
         };
         if (tokens["description"].Used > tokens["description"].Budget)
-            findings.Add(new("description-tokens", "warning", $"Description and “When to use” take about {tokens["description"].Used} tokens of every conversation. Aim for under {tokens["description"].Budget}."));
+            findings.Add(new("description-tokens", "warning", $"The largest global listing takes about {providerTokens.Peak} tokens. Aim for under {tokens["description"].Budget}."));
         if (tokens["body"].Used > tokens["body"].Budget)
             findings.Add(new("body-tokens", "warning", $"Instructions are about {tokens["body"].Used} tokens. Move reference material into bundle files the agent reads on demand."));
 
-        return new DoctorReport(ScoreOf(findings), findings, scripts, tokens);
+        return new DoctorReport(ScoreOf(findings), findings, scripts, tokens, providerTokens);
     }
 
     public static int ScoreOf(IEnumerable<DoctorFinding> findings) =>

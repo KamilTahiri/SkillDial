@@ -24,4 +24,5 @@ public sealed record SkillSummary(
     [property: JsonPropertyName("import_source")] string? ImportSource = null,
     [property: JsonPropertyName("always_loaded_tokens")] int AlwaysLoadedTokens = 0,
     /// <summary>Names of the projects that chose this skill (Projects tab), filled in by the REST and MCP listings.</summary>
-    [property: JsonPropertyName("projects")] IReadOnlyList<string>? Projects = null);
+    [property: JsonPropertyName("projects")] IReadOnlyList<string>? Projects = null,
+    [property: JsonPropertyName("provider_tokens")] Engine.ProviderTokens? ProviderTokens = null);

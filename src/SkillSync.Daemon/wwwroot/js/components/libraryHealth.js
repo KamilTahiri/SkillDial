@@ -19,13 +19,18 @@ export function scopeBadge(skill) {
   return h('span', { class: 'scope-badge', 'data-scope': skill.scope, title: SCOPE_HELP[skill.scope] }, SCOPES[skill.scope]);
 }
 
+function peak(budget) {
+  const values = budget.provider_tokens;
+  return values ? Math.max(values.claude, values.gemini, values.codex) : budget.tokens;
+}
+
 /** Changes scope for names, a tag or a source, then refreshes the app and reports the new budget. */
 export async function applyScope(app, selection, scope) {
   const result = await api.setScope({ scope, ...selection });
   const changed = result.result?.changed ?? [];
   const skipped = result.result?.skipped ?? [];
   notify(changed.length
-    ? 'Set ' + changed.length + (changed.length === 1 ? ' skill' : ' skills') + ' to ' + SCOPES[scope] + '. Always-loaded: ~' + formatTokens(result.budget.tokens) + ' tokens per chat.'
+    ? 'Set ' + changed.length + (changed.length === 1 ? ' skill' : ' skills') + ' to ' + SCOPES[scope] + '. Highest provider estimate: ~' + formatTokens(peak(result.budget)) + ' tokens per chat.'
     : 'Nothing to change' + (skipped.length ? ': ' + skipped.map(item => item.name + ' (' + item.reason + ')').join(', ') : '.'),
   { tone: changed.length ? 'success' : 'info' });
   await app.refresh();
@@ -44,8 +49,8 @@ export function createBudgetMeter(app) {
     try {
       last = await api.contextBudget();
       meter.dataset.state = last.state;
-      label.textContent = 'Always-loaded: ~' + formatTokens(last.tokens) + ' tokens';
-      bar.firstChild.style.width = Math.min(100, Math.round(last.tokens / last.limit_tokens * 100)) + '%';
+      label.textContent = 'Highest provider: ~' + formatTokens(peak(last)) + ' tokens';
+      bar.firstChild.style.width = Math.min(100, Math.round(peak(last) / last.limit_tokens * 100)) + '%';
       meter.setAttribute('aria-label', label.textContent + '. ' + last.message);
     } catch {
       meter.dataset.state = 'error';
@@ -57,7 +62,7 @@ export function createBudgetMeter(app) {
   return { element: meter, refresh, get last() { return last; } };
 }
 
-function providerBreakdown(costs) {
+export function providerBreakdown(costs) {
   if (!costs) return null;
   return h('div', { class: 'provider-costs' },
     ...[['Claude', costs.claude], ['Gemini / Antigravity', costs.gemini], ['Codex', costs.codex]]
@@ -72,7 +77,7 @@ export async function showBudget(app) {
   const selected = new Set();
   const render = () => {
     const state = h('div', { class: 'budget-summary', 'data-state': data.state },
-      h('strong', {}, '~' + formatTokens(data.tokens) + ' tokens across global skills'),
+      h('strong', {}, '~' + formatTokens(data.tokens) + ' tokens before provider formatting'),
       h('span', {}, data.global_skills + ' global · ' + data.project_only_skills + ' Project-only · ' + data.off_skills + ' Off'),
       h('h3', {}, 'Estimated tokens per chat'),
       providerBreakdown(data.provider_tokens),
@@ -128,7 +133,7 @@ export async function showBudget(app) {
             }), 'small', { 'data-pack-action': 'global' }))),
         h('details', {}, h('summary', {}, 'Skills'), list));
     }));
-    body.replaceChildren(state, h('h3', {}, 'By source'), packs, bulk, byTag || '',
+    body.replaceChildren(state, h('h3', {}, 'By source · before provider formatting'), packs, bulk, byTag || '',
       h('p', { class: 'muted' }, 'Project-only skills are written into a project only when you tick them in the Projects tab, or ask your assistant to use them in a repository (configure_project).'));
   };
   async function load() {
@@ -152,7 +157,7 @@ export async function showLibraryAudit(app) {
       h('div', { class: 'audit-score', 'data-state': report.score >= 85 ? 'ok' : report.score >= 65 ? 'warning' : 'over' },
         h('strong', {}, report.score + '/100'),
         h('span', {}, report.skills_checked + ' skills · ' + report.errors + ' errors · ' + report.warnings + ' warnings · ~' +
-          formatTokens(report.budget.tokens) + ' always-loaded tokens'),
+          formatTokens(peak(report.budget)) + ' tokens at the highest provider'),
         report.budget.state !== 'ok' && button('Fix the budget…', () => { dialog.close(); showBudget(app); }, 'small')),
       h('h3', {}, 'Trigger collisions'),
       report.collisions.length

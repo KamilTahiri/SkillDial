@@ -26,6 +26,11 @@ if (-not $Compiler) {
 }
 if (-not (Test-Path -LiteralPath $Compiler -PathType Leaf)) { throw 'Install Inno Setup 6 or set SKILLDIAL_ISCC.' }
 
+function Assert-ReleasePrivacy([string]$InputPath) {
+    dotnet msbuild (Join-Path $PSScriptRoot 'installer\ReleasePrivacy.targets') -nologo -t:CheckInstallerPrivacy "-p:PrivacyInput=$InputPath"
+    if ($LASTEXITCODE -ne 0) { throw 'Release privacy check failed. Do not distribute this installer.' }
+}
+
 $projectRoot = Join-Path $PSScriptRoot 'src\SkillSync.Daemon'
 $project = Join-Path $projectRoot 'SkillSync.Daemon.csproj'
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('skilldial-package-' + [guid]::NewGuid().ToString('N'))
@@ -57,6 +62,7 @@ try {
     }
     [ordered]@{ version = $version; architecture = 'win-x64'; files = @($manifest) } |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage 'install-manifest.json') -Encoding utf8
+    Assert-ReleasePrivacy $stage
     $arguments = @('/Qp', "/DPayload=$stage", "/DOutput=$output", "/DProductVersion=$version")
     if ($TestPackage) { $arguments += "/DTestPackage" }
     if ($SignCommand) {
@@ -65,6 +71,7 @@ try {
     & $Compiler @arguments (Join-Path $PSScriptRoot 'installer\SkillDial.iss')
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Setup compilation failed ($LASTEXITCODE)." }
     if ($SignCommand -and (Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'Valid') { throw 'Setup signature did not verify.' }
+    Assert-ReleasePrivacy $setup
     "$((Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant())  SkillDial-Setup.exe" |
         Set-Content -LiteralPath "$setup.sha256" -Encoding ascii
     Write-Host "Built $setup and its SHA-256 checksum."

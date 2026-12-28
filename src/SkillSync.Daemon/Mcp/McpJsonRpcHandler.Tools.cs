@@ -37,6 +37,7 @@ public sealed partial class McpJsonRpcHandler
                 import_source = s.ImportSource,
                 projects = projectNames.GetValueOrDefault(s.IsCatalogOnly ? s.CatalogId ?? s.Name : s.Name),
                 always_loaded_tokens = ContextBudget.SkillTokens(s),
+                provider_tokens = ContextBudget.ForProviders(s),
                 enabled_providers = new
                 {
                     claude = s.Targets.Claude.Enabled,
