@@ -434,8 +434,8 @@ export function createWorkspaces(root, app) {
       redundantAll.length > 0 && h('div', { class: 'spread global-note', 'data-redundant-summary': '' },
         h('strong', {}, redundantAll.length + (redundantAll.length === 1 ? ' skill is' : ' skills are') + ' served from Global'),
         fixAll || ''),
-      h('div', { class: 'settings-group workspace-skill-group', 'data-active-group': '' },
-        h('div', { class: 'spread' }, h('h3', {}, 'Active in this project'), count),
+      h('details', { open: true, class: 'settings-group workspace-skill-group', 'data-active-group': '' },
+        h('summary', {}, h('strong', {}, 'Active in this project'), count),
         subprojects.length > 0 && h('p', { class: 'field-help', 'data-subprojects': '' }, subprojects.map(item => item.name).join(', ') +
           (subprojects.length === 1 ? ' is' : ' are') + ' also registered as ' + (subprojects.length === 1 ? 'a project' : 'projects') +
           ' inside this umbrella. A skill both choose is synced once, from this umbrella; their other skills merge with these in that folder.'),

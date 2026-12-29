@@ -20,19 +20,19 @@ export async function copySkillPrompt(app, key) {
 }
 
 const when = value => new Date(value).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-const tone = score => score >= 85 ? 'ok' : score >= 60 ? 'near' : 'over';
+export const doctorTone = score => score >= 85 ? 'ok' : score >= 60 ? 'near' : 'over';
 
 /** Compact Skill Doctor summary for the Reader inspector. */
 export function doctorPanel(skill) {
   const body = h('div', { class: 'doctor-mini', 'aria-live': 'polite' }, h('p', { class: 'muted' }, 'Checking…'));
   const panel = h('section', { class: 'doctor-panel', 'aria-label': 'Skill Doctor' }, h('h3', {}, 'Skill Doctor'), h('small', { class: 'muted' }, 'Content quality'), body);
   api.skillDoctor(skill.name).then(report => {
-    const top = report.findings.filter(finding => finding.severity !== 'info').slice(0, 4);
+    const top = report.findings.filter(finding => finding.severity !== 'info').slice(0, 2);
     body.replaceChildren(...[
-      h('div', { class: 'doctor-score small', 'data-tone': tone(report.score) }, h('strong', {}, report.score),
+      h('div', { class: 'doctor-score small', 'data-tone': doctorTone(report.score) }, h('strong', {}, report.score),
         h('span', {}, report.findings.length ? report.findings.length + (report.findings.length === 1 ? ' finding' : ' findings') : 'No problems')),
       ...top.map(finding => h('p', { class: 'doctor-line', 'data-severity': finding.severity }, finding.message)),
-      report.findings.length > top.length && button('Show all findings', () => modal('Skill Doctor · ' + (skill.title || skill.name),
+      report.findings.length > 0 && button('Show all findings', () => modal('Skill Doctor · ' + (skill.title || skill.name),
         h('div', { class: 'stack' }, report.findings.map(finding => h('div', { class: 'doctor-finding', 'data-severity': finding.severity },
           icon(finding.severity === 'error' ? 'close' : finding.severity === 'warning' ? 'info' : 'check'),
           h('div', {}, h('p', {}, finding.message), finding.file && h('p', { class: 'muted path' }, finding.file + (finding.line ? ':' + finding.line : ''))))))),

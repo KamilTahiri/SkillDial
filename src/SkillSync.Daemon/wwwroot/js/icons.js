@@ -28,6 +28,8 @@ const outlines = {
   upload: line('M12 20V9m-4.5 4.5L12 9l4.5 4.5M5 4h14'),
   info: [['circle', { cx: 12, cy: 12, r: 9 }], ...line('M12 11v5m0-8.5v.5')],
   search: [['circle', { cx: 11, cy: 11, r: 7 }], ...line('m20 20-4-4')],
+  trash: line('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'),
+  tag: line('M3 3h8l10 10-8 8L3 11V3Zm5 5h.01'),
   edit: line('M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4'),
   open: line('M14 4h6v6m0-6-9 9M18 14v6H4V6h6'),
   close: line('M6 6l12 12M18 6 6 18'),

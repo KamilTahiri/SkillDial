@@ -168,6 +168,12 @@ public sealed class LinkedDirectoryTests : IDisposable
         await workspaces.AddDirectoryAsync(primary.Id, Folder("Portals"));
 
         Assert.Equal(["Clientwork"], workspaces.ProjectNamesBySkill()["chat-handoff"]);
+        var summaries = workspaces.WithProjects(engine.ListSkillSummaries());
+        foreach (var name in new[] { "chat-handoff", "backend-core" })
+        {
+            var summary = Assert.Single(summaries, item => item.Name == name);
+            Assert.Equal(["Clientwork"], summary.ProjectTargets!["claude"]);
+        }
         Assert.Single(workspaces.SubscribersOf("backend"));
         Assert.Equal(primary.Id, workspaces.FindByNameOrId("Clientwork")!.Id);
         var renamed = await workspaces.ChangeTagAsync("backend", "portals");

@@ -501,11 +501,9 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await key('Escape');
       await wait('!document.querySelector("dialog[open]")');
       await click('#quick-theme');
-      await click('[data-theme-choice=light]');
       await until(() => fixture.theme === 'light', 'Quick theme was not saved');
       await wait('!document.querySelector("#quick-theme").disabled');
       await click('#quick-theme');
-      await click('[data-theme-choice=dark]');
       await until(() => fixture.theme === 'dark', 'Quick theme was not restored');
 
       assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-control=row-mirrored] + div [data-synced-provider]")].map(e => e.textContent)'), ['Codex', 'Gemini']);
@@ -533,7 +531,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
 
       await textButton('Tags & filters');
       assert.equal(await evaluate('document.querySelector("dialog[open]")'), null);
-      assert.equal(await evaluate('document.querySelector("#library-filters .filter-menu input").getClientRects().length'), 0);
+      assert.equal(await evaluate('document.querySelectorAll("#library-filters .tag-options").length'), 1);
       assert.equal(await evaluate('document.querySelector("[data-tag=system], [data-tag=skilldial], [data-tag=meta-skill]")'), null);
       await click('[data-tag="one"]');
       assert.equal(await rowCount(), 1);
@@ -828,12 +826,10 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await textButton('General');
       await wait('document.querySelector("#settings-screen").textContent.includes("Build details")');
       assert.equal(await evaluate('!!document.querySelector("#settings-screen select")'), false);
-      await click('#quick-theme');
-      await click('[data-theme-choice=system]');
+      await click('#match-windows-theme');
       await until(() => fixture.theme === 'system', 'System theme was not saved');
-      assert.match(await evaluate('document.querySelector("#quick-theme").title'), /^Theme: System \((Dark|Light)\)$/);
-      await click('#quick-theme');
-      await click('[data-theme-choice=light]');
+      await click('#match-windows-theme');
+      if (await evaluate('document.documentElement.dataset.theme === "dark"')) await click('#quick-theme');
       await wait('document.documentElement.dataset.theme === "light"');
       await verifyContrast(evaluate);
       assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
@@ -847,6 +843,8 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       })()`), '');
       assert.ok(await evaluate('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Verify & Sync All Folders"))'));
       assert.match(await evaluate('document.querySelector("#settings-screen .watched-folder").textContent'), /ChatGPT \/ Codex.*\/codex/);
+      assert.equal(await evaluate('document.querySelector("#settings-screen .backups").open'), false);
+      await click('#settings-screen .backups summary');
       assert.match(await evaluate('document.querySelector("#settings-screen .backups summary").textContent'), /Saved recovery copies \(1\)/);
       assert.match(await evaluate('document.querySelector("#settings-screen .backup-row").textContent'),
         /edited in SkillDial and in this tool[\s\S]*Preview \/ Compare[\s\S]*More actions[\s\S]*Restore as copy[\s\S]*Replace current skill/);
@@ -1348,7 +1346,6 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await size(1280, 820, 1.25);
       await verifyContrast(evaluate);
       await click('#quick-theme');
-      await click('[data-theme-choice=dark]');
       await wait('document.documentElement.dataset.theme === "dark"');
       await verifyContrast(evaluate);
       const baseline = fixture.reads;

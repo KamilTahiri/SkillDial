@@ -15,6 +15,7 @@ import { skillFolderName } from '../skillsCli.js';
 export function createReader(root, app) {
   let modelKey;
   let lastRender;
+  let metadataObserver;
   let activeSection = 'Instructions';
   let narrowDetailsOpen = false;
   const narrow = matchMedia('(max-width: 600px)');
@@ -26,6 +27,7 @@ export function createReader(root, app) {
   root.classList.add('reading');
 
   function loading() {
+    metadataObserver?.disconnect();
     lastRender = undefined;
     root.replaceChildren(heading('Skill', button('Back to Library', () => app.navigate('library'))), h('p', { role: 'status' }, 'Loading skill…'));
   }
@@ -88,17 +90,26 @@ export function createReader(root, app) {
     const filePaths = Object.keys(files).sort();
     const sections = {
       Instructions: () => article,
-      Files: () => bundleBrowser(files, path => { activeFile = path; }),
+      Files: () => bundleBrowser(files, path => {
+        activeFile = path;
+        expand.hidden = !path;
+      }),
       Destinations: () => destinations(skill, snapshot, changes, readOnly),
       ...(skill.is_catalog_only ? {} : { History: () => historySection(app, detail) })
     };
     function showSection() {
       for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.section === activeSection));
-      activeFile = '';
       grid.dataset.section = activeSection;
       inspector.hidden = activeSection !== 'Instructions';
-      expand.hidden = !['Instructions', 'Files'].includes(activeSection);
+      activeFile = '';
+      expand.hidden = false;
       content.replaceChildren(sections[activeSection]());
+      if (activeSection === 'Instructions' || activeFile) {
+        const label = activeFile ? 'Expand file' : 'Expand instructions';
+        expand.title = label + ' (Esc closes)';
+        expand.replaceChildren(icon('expand'), label);
+        content.prepend(h('div', { class: 'instruction-tools' }, expand));
+      }
     }
     tabs.append(...Object.keys(sections).map(name => button(name, event => {
       activeSection = name;
@@ -107,18 +118,18 @@ export function createReader(root, app) {
       event.currentTarget.focus({ preventScroll: true });
     }, 'quiet small', { 'data-section': name, 'data-focus-key': 'section-' + name })));
     // Full-window reading for long instructions and bundle files.
-    const expand = button([icon('expand'), 'Expand'], () => openReader(skill.title || skill.name, {
+    const expand = button('Expand instructions', () => openReader(skill.title || skill.name, {
       files: ['', ...filePaths], active: activeFile, label: path => path || 'SKILL.md',
       render: path => path
         ? [h('p', { class: 'file-path path' }, path), h('pre', { class: 'file-code', tabindex: '0' }, files[path])]
         : [h('article', { class: 'markdown' }, renderMarkdown(skill.instructions_markdown, { title: skill.title, query }))]
-    }), 'quiet small reader-expand', { 'data-control': 'expand-reader', 'data-focus-key': 'expand-reader', title: 'Read this skill full screen (Esc closes)' });
+    }), 'quiet small reader-expand', { 'data-control': 'expand-reader', 'data-focus-key': 'expand-reader' });
     const source = disclosure('Source details', h('p', { class: 'path' }, skill.source_path ?? skill.name),
       skill.revision && h('p', { class: 'muted' }, 'Canonical revision ' + skill.revision));
     const contents = headings.length > 1 && h('nav', { class: 'outline', 'aria-label': 'On this page' },
       h('h3', {}, 'On this page'),
       h('ul', {}, headings.map(item => h('li', { class: 'outline-level-' + item.level },
-        h('button', { type: 'button', class: 'outline-link', onclick: () => {
+        h('button', { type: 'button', class: 'outline-link', title: item.text, onclick: () => {
           if (activeSection !== 'Instructions') { activeSection = 'Instructions'; showSection(); }
           const target = document.getElementById(item.id);
           target?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
@@ -131,16 +142,22 @@ export function createReader(root, app) {
     inspector.addEventListener('toggle', () => { if (narrow.matches) narrowDetailsOpen = inspector.open; });
     const grid = h('div', { class: 'reader-grid' }, content, inspector);
     showSection();
-    const section = h('div', { class: 'stack' }, h('div', { class: 'actions' }, button('← Library', () => app.navigate('library'), 'quiet')),
+    const metadata = h('dl', { class: 'trigger-text' },
+      skill.description && [h('dt', {}, 'Description'), h('dd', {}, skill.description)],
+      skill.when_to_use?.trim() && [h('dt', {}, 'When to use'), h('dd', {}, skill.when_to_use)]);
+    const more = button('Show more', () => {
+      const expanded = metadata.classList.toggle('expanded');
+      more.setAttribute('aria-expanded', String(expanded));
+      more.textContent = expanded ? 'Show less' : 'Show more';
+    }, 'quiet small', { hidden: true, 'aria-expanded': 'false' });
+    const section = h('div', { class: 'stack reader-layout' }, h('div', { class: 'actions' }, button('← Library', () => app.navigate('library'), 'quiet')),
       title,
       updateBanner(app, skill),
       issues.length > 0 && h('div', { class: 'issue-banner stack' }, h('strong', {}, 'File sync'), issues.map(issue => h('div', { class: 'spread' },
         h('p', {}, issue.label + (issue.state === 'missing' ? ' copy is missing.' : ' needs review.')),
         button('Review ' + issue.label, () => app.review(skill.name, issue), 'small', { 'data-focus-key': 'review-' + issue.path })))),
-      h('dl', { class: 'trigger-text' },
-        skill.description && [h('dt', {}, 'Description'), h('dd', {}, skill.description)],
-        skill.when_to_use?.trim() && [h('dt', {}, 'When to use'), h('dd', {}, skill.when_to_use)]),
-      h('div', { class: 'reader-tabs-row' }, tabs, expand), grid);
+      metadata.childElementCount > 0 && h('div', { class: 'reader-meta' }, metadata, more),
+      h('div', { class: 'reader-tabs-row' }, tabs), grid);
     for (const details of section.querySelectorAll('details')) {
       if (details === inspector) continue;
       const label = details.firstElementChild.textContent;
@@ -148,6 +165,11 @@ export function createReader(root, app) {
       details.addEventListener('toggle', () => details.open ? openDisclosures.add(label) : openDisclosures.delete(label));
     }
     root.replaceChildren(section);
+    metadataObserver?.disconnect();
+    metadataObserver = new ResizeObserver(() => {
+      more.hidden = !metadata.classList.contains('expanded') && ![...metadata.querySelectorAll('dd')].some(item => item.scrollHeight > item.clientHeight);
+    });
+    metadataObserver.observe(metadata);
     if (sameSkill && !root.hidden) {
       window.scrollTo(0, scroll);
       if (focused) root.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });

@@ -4,7 +4,7 @@ import { icon, PROVIDER_NAMES } from '../icons.js';
 import { highlighted } from '../markdown.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
 import { h, button, field, select, modal, confirmAction, errorText, notify, busy, copy, bundleBadge, autoLoadMore, responsivePlaceholder, cappedList, helpButton } from '../ui.js';
-import { copySkillPrompt, reviewUpdate } from './skillInsights.js';
+import { copySkillPrompt, doctorTone, reviewUpdate } from './skillInsights.js';
 import { createBudgetMeter, showLibraryAudit, showTriggerTester, scopeBadge, applyScope, SCOPES } from './libraryHealth.js';
 
 const STATUSES = { synced: 'Synced', issue: 'Needs attention', disabled: 'Disabled', pending: 'Pending or undeployed', catalog: 'Catalog' };
@@ -57,11 +57,7 @@ export function createLibrary(root, app) {
   const origin = select([], '', { onchange: event => setFilter('origin', event.target.value) });
   const provider = select([], '', { onchange: event => setFilter('provider', event.target.value) });
   const status = select([], '', { onchange: event => setFilter('status', event.target.value) });
-  const tagDropSummary = h('summary', {}, 'More tags');
-  const extraTags = h('div', { class: 'tag-options', role: 'group', 'aria-label': 'More tags' });
-  const tagDropdown = h('details', { class: 'filter-dropdown', hidden: true }, tagDropSummary,
-    h('div', { class: 'filter-menu stack' }, tagSearch, extraTags));
-  const manage = button('Manage tags', () => showTagManager(app, snapshot.tags, tag => {
+  const manage = button([icon('tag'), 'Manage tags'], () => showTagManager(app, snapshot.tags, tag => {
     if (filters.tags.includes(tag)) return;
     if (!tagsForCollection().includes(tag)) {
       const next = RESERVED_TAGS.has(tag) ? 'system' : 'all';
@@ -76,15 +72,15 @@ export function createLibrary(root, app) {
       filters = { ...EMPTY_FILTERS };
     }
     toggleTag(tag);
-  }), 'quiet small');
-  filterPanel.append(tagOptions, tagDropdown, h('div', { class: 'filter-facets' },
+  }), 'small');
+  filterPanel.append(h('div', { class: 'filter-tools' }, tagSearch, tagMode, manage), tagOptions, h('div', { class: 'filter-facets' },
     h('label', {}, 'Origin', origin), h('label', {}, 'Provider', provider),
-    h('label', {}, 'Sync status', status), h('label', {}, 'Scope', scope), tagMode), manage);
+    h('label', {}, 'Sync status', status), h('label', {}, 'Scope', scope)));
   filterPanel.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      if (tagDropdown.open) { tagDropdown.open = false; tagDropSummary.focus(); }
-      else { toggleFilters(); filtersButton.focus(); }
+      toggleFilters();
+      filtersButton.focus();
     }
   });
   const readSetting = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
@@ -127,7 +123,7 @@ export function createLibrary(root, app) {
     render();
   }
   root.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && selecting && !event.target.closest?.('dialog, .filter-menu, input[type=text], input[type=search]')) {
+    if (event.key === 'Escape' && selecting && !event.target.closest?.('dialog, input[type=text], input[type=search]')) {
       event.preventDefault();
       setSelecting(false);
       selectButton.focus();
@@ -241,7 +237,7 @@ export function createLibrary(root, app) {
     filterPanel.hidden = !filterPanel.hidden;
     filtersButton.setAttribute('aria-expanded', String(!filterPanel.hidden));
     if (!filterPanel.hidden) renderFilterPanel();
-    else tagDropdown.open = false;
+    else tagSearch.value = '';
   }
 
   function setFilter(key, value) {
@@ -268,22 +264,10 @@ export function createLibrary(root, app) {
       toggleTag(tag);
       active.querySelector('[data-control="active-tag-' + CSS.escape(tag) + '"]')?.focus({ preventScroll: true });
     }, 'filter-tag', { 'data-control': 'filter-tag-' + tag, 'data-tag': tag, 'aria-pressed': 'false' });
-    const inline = available.slice(0, tags.length > 10 ? 4 : 10);
-    tagOptions.replaceChildren(...inline.map(pill));
-    tagDropdown.hidden = tags.length <= 10;
-    if (tagDropdown.hidden) tagDropdown.open = false;
-    if (!tagDropdown.hidden && tagDropdown.open) {
-      const matching = available.filter(tag => tag.includes(term) && !inline.includes(tag));
-      extraTags.replaceChildren(...matching.map(pill));
-      if (!matching.length) extraTags.append(h('p', { class: 'muted' }, 'No matching tags'));
-    }
+    const matching = available.filter(tag => tag.includes(term));
+    tagOptions.replaceChildren(...matching.map(pill));
+    if (!matching.length) tagOptions.append(h('p', { class: 'muted' }, term ? 'No matching tags' : 'No more tags'));
   }
-  tagDropdown.addEventListener('toggle', () => {
-    if (tagDropdown.open) {
-      renderTags();
-      tagSearch.focus({ preventScroll: true });
-    }
-  });
 
   function renderFilterPanel() {
     renderTags();
@@ -318,7 +302,6 @@ export function createLibrary(root, app) {
     filters.tags = filters.tags.filter(tag => tagsForCollection().includes(tag));
     if (filters.origin && !snapshot.skills.some(skill => inCollection(skill, collection, syncFor(skill)) &&
       skill.origin_provider === filters.origin)) filters.origin = '';
-    tagDropdown.open = false;
     tagSearch.value = '';
     limit = 50;
     render();
@@ -446,7 +429,7 @@ export function createLibrary(root, app) {
         const companions = skill.file_count ?? Object.keys(skill.supporting_files ?? {}).length;
         const project = skill.scope === 'project';
         const metadata = h('span', { class: 'chips' }, builtInBadge(skill), projectScopeBadge(skill),
-          sortOrder === 'issues' && Number.isFinite(scores[key]) && h('span', { class: 'chip' }, 'Doctor ' + scores[key]),
+          sortOrder === 'issues' && Number.isFinite(scores[key]) && h('span', { class: 'doctor-score-chip', 'data-tone': doctorTone(scores[key]) }, 'Doctor ' + scores[key]),
           tokenChip(skill),
           companions > 0 && bundleBadge(companions, { paths: skill.supporting_paths ?? Object.keys(skill.supporting_files ?? {}) }),
           tags.slice(0, 2).map(tag => h('span', { class: 'chip' }, '#' + tag)),
@@ -462,17 +445,19 @@ export function createLibrary(root, app) {
           !project && metadata);
         const primary = project ? h('div', { class: 'library-primary' }, row, metadata) : row;
         // The tool a skill was adopted from keeps its original copy: shown as present, with a tooltip saying SkillDial leaves it alone.
-        const syncLabel = id => sync.originals.includes(id) ? originalLabel(id, sync.original(id))
+        const syncLabel = id => project ? SYNC_NAMES[id] + ' · Project-only in ' + skill.project_targets[id].join(', ')
+          : sync.originals.includes(id) ? originalLabel(id, sync.original(id))
           : (sync.issues.includes(id) ? 'Partially synced to ' : 'Synced to ') + SYNC_NAMES[id];
-        const present = [...sync.originals, ...sync.synced];
+        const present = project ? Object.keys(skill.project_targets ?? {}) : [...sync.originals, ...sync.synced];
+        const showPills = syncView && !project;
         const providers = h('div', { class: 'result-providers' },
-          cappedList(present, { max: 3, title: 'Synced to', noun: 'more AI tools',
-            render: id => h('span', { class: 'provider-badge' + (syncView ? ' sync-pill' + (sync.issues.includes(id) ? ' partial' : '') : '') +
+          cappedList(present, { max: 3, title: project ? 'Project providers' : 'Synced to', noun: 'more AI tools',
+            render: id => h('span', { class: 'provider-badge' + (showPills ? ' sync-pill' + (sync.issues.includes(id) ? ' partial' : '') : '') +
                 (sync.originals.includes(id) ? ' original' : ''),
               title: syncLabel(id), 'aria-label': syncLabel(id), 'data-synced-provider': id,
               ...(sync.originals.includes(id) ? { 'data-original-provider': id } : {}) },
-              syncView ? h('span', { class: 'sync-dot', 'aria-hidden': 'true' }) : icon(id),
-              h('span', { class: syncView ? '' : 'sr-only' }, PROVIDER_NAMES[id])),
+              showPills ? h('span', { class: 'sync-dot', 'aria-hidden': 'true' }) : icon(id),
+              h('span', { class: showPills ? '' : 'sr-only' }, PROVIDER_NAMES[id])),
             detail: id => [icon(id), h('span', {}, SYNC_NAMES[id]), sync.issues.includes(id) && h('span', { class: 'warning' }, ' · needs review'),
               sync.originals.includes(id) && h('span', { class: 'muted' }, sync.original(id) ? ' · original copy' : ' · own copy')] }),
           !project && !present.length && !issues.length && h('span', { class: 'result-status muted' }, sync.label));
@@ -516,7 +501,7 @@ export function createLibrary(root, app) {
             } })
           : h('span', { class: 'row-pick row-pick-spacer', 'aria-hidden': 'true', title: 'SkillDial’s own and built-in skills are not part of bulk actions' }));
         return h('li', { class: 'result-row library-row' + (selecting ? ' selecting' : '') }, pick, primary,
-          h('div', { class: 'library-row-status' }, updateBadge, !project && providers, exceptions), quick);
+          h('div', { class: 'library-row-status' }, updateBadge, (!project || present.length > 0) && providers, exceptions), quick);
       };
       selectableVisible = ordered.filter(selectable).map(skill => skill.name);
       const list = h('ul', { class: 'results library-cards' }, ordered.slice(0, limit).map(libraryRow));
@@ -566,7 +551,7 @@ export function createLibrary(root, app) {
 
 function showTagManager(app, initialTags, onUsage) {
   const body = h('div', { class: 'stack' });
-  const input = h('input', { spellcheck: 'false', class: 'input', 'aria-label': 'New tag' });
+  const input = h('input', { spellcheck: 'false', class: 'input', placeholder: 'New tag name', 'aria-label': 'New tag' });
   const outcome = h('div', { role: 'status' });
   const list = h('div', { class: 'stack' });
   let tags = initialTags;
@@ -582,17 +567,17 @@ function showTagManager(app, initialTags, onUsage) {
     outcome.textContent = '#' + response.tag + ' saved.';
     await refresh();
   }, error => outcome.replaceChildren(errorText(error.message))));
-  body.append(h('div', { class: 'search-row' }, input, create), search, outcome, list);
+  body.append(h('div', { class: 'tag-create' }, input, create), search, outcome, list);
   function render(values) {
     tags = values;
     const visible = tags.filter(item => item.tag.includes(search.value.trim().toLowerCase()));
-    list.replaceChildren(...visible.map(({ tag, skill_count: count }) => h('div', { class: 'spread' },
-      h('span', {}, '#' + tag),
+    list.replaceChildren(...visible.map(({ tag, skill_count: count }) => h('div', { class: 'tag-row' },
+      h('span', { title: '#' + tag }, '#' + tag),
       button(count + (count === 1 ? ' skill' : ' skills'), () => { manager.close(); onUsage(tag); }, 'quiet small', {
         'aria-label': 'Show skills tagged ' + tag
       }),
       h('div', { class: 'actions' },
-        button('Rename', () => {
+        button([icon('edit'), 'Rename'], () => {
           const editor = h('input', { spellcheck: 'false', class: 'input', value: tag, autofocus: true });
           const feedback = h('div');
           const save = button('Rename tag', () => busy(save, async () => {
@@ -610,7 +595,7 @@ function showTagManager(app, initialTags, onUsage) {
           }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
           const dialog = modal('Rename #' + tag, [field('New tag name', editor), feedback], save);
         }, 'small', { 'aria-label': 'Rename #' + tag }),
-        button('Delete', async () => {
+        button([icon('trash'), 'Delete'], async () => {
           const following = await subscribersOf(tag);
           const pin = following.length ? await confirmDeleteFollowed(tag, count, following) : await confirmAction('Delete #' + tag, 'Remove this tag from ' + count + ' skills?', 'Delete tag');
           if (pin === false) return;
@@ -660,6 +645,11 @@ function showTagManager(app, initialTags, onUsage) {
   }
   render(initialTags);
   const manager = modal('Manage tags', body);
+  manager.classList.add('tag-manager');
+  const close = manager.querySelector('.dialog-head button');
+  close.replaceChildren(icon('close'));
+  close.setAttribute('aria-label', 'Close');
+  close.title = 'Close';
 }
 
 /** Keep the first project visible and disclose the complete list on demand. */

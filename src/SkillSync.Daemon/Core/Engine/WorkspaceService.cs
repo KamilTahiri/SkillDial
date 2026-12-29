@@ -510,9 +510,22 @@ public sealed partial class WorkspaceService : IDisposable
     /// <summary>Adds the project names to listed skills.</summary>
     public IReadOnlyList<SkillSummary> WithProjects(IEnumerable<SkillSummary> skills)
     {
-        var projects = ProjectNamesBySkill();
-        return skills.Select(skill => projects.TryGetValue(skill.IsCatalogOnly ? skill.CatalogId ?? skill.Name : skill.Name, out var names) ||
-            projects.TryGetValue(skill.Name, out names) ? skill with { Projects = names } : skill).ToList();
+        var projects = ReadAll().SelectMany(record => EffectiveSkills(record).Select(key => (key, record)))
+            .ToLookup(item => item.key, item => item.record, StringComparer.OrdinalIgnoreCase);
+        return skills.Select(skill =>
+        {
+            var key = skill.IsCatalogOnly ? skill.CatalogId ?? skill.Name : skill.Name;
+            var records = projects[projects.Contains(key) ? key : skill.Name].ToList();
+            if (records.Count == 0) return skill;
+            var names = records.Select(record => record.Name).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var targets = skill.Scope == "project" ? records
+                .SelectMany(record => record.Targets.Select(target => (target, record.Name)))
+                .GroupBy(item => item.target)
+                .ToDictionary(group => group.Key, group => group.Select(item => item.Name)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray()) : null;
+            return skill with { Projects = names, ProjectTargets = targets };
+        }).ToList();
     }
 
     public IReadOnlyList<WorkspaceStatus> List() => ReadAll().OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Select(Status).ToArray();

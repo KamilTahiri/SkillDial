@@ -279,7 +279,7 @@ body { min-height: 100vh; }
   .app-tools { gap: 4px; }
 }
 .screen:not([hidden]) { animation: screen-in 200ms var(--ease); }
-.explore-results { padding: 3px; transition: opacity 160ms var(--ease); }
+.explore-results { padding: 0 3px 3px; transition: opacity 160ms var(--ease); }
 .explore-results.is-stale { opacity: .5; pointer-events: none; }
 .explore-results .results {
   border: 0;

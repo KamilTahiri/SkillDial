@@ -46,6 +46,8 @@ let lastEvent = 0;
 
 const app = {
   updates: new Map(),
+  setTheme,
+  get theme() { return theme; },
   get snapshot() { return snapshot; },
   refresh,
   navigate,
@@ -364,12 +366,12 @@ function applyTheme(value) {
   document.documentElement.classList.add('theme-switching');
   document.documentElement.dataset.theme = effective;
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('theme-switching')));
-  const label = effective === 'dark' ? 'Dark' : 'Light';
-  themeButton.title = 'Theme: ' + (theme === 'system' ? 'System (' + label + ')' : label);
+  const dark = effective === 'dark';
+  themeButton.title = dark ? 'Switch to light theme' : 'Switch to dark theme';
   themeButton.setAttribute('aria-label', themeButton.title);
-  themeButton.replaceChildren(icon(themeIcons[theme]));
-  for (const option of themeMenu.children)
-    option.setAttribute('aria-pressed', String(option.dataset.themeChoice === theme));
+  themeButton.replaceChildren(icon(dark ? 'sun' : 'moon'));
+  const match = document.getElementById('match-windows-theme');
+  if (match) match.checked = theme === 'system';
   window.chrome?.webview?.postMessage(JSON.stringify({ type: 'theme', theme: effective }));
 }
 systemTheme.addEventListener('change', () => { if (theme === 'system') applyTheme(theme); });
@@ -484,21 +486,10 @@ function setTheme(next) {
   themeQueue = operation.catch(() => {});
   return operation;
 }
-const themeIcons = { system: 'monitor', light: 'sun', dark: 'moon' };
-const themeMenu = h('div', { popover: 'auto', class: 'theme-menu', role: 'group', 'aria-label': 'Theme' },
-  Object.entries(themeIcons).map(([value, glyph]) =>
-    button([icon(glyph), value[0].toUpperCase() + value.slice(1)], async () => {
-      themeMenu.hidePopover();
-      try { await setTheme(value); }
-      catch (error) { notify(error.message); }
-    }, 'quiet', { 'data-theme-choice': value })));
-themeMenu.addEventListener('beforetoggle', () => {
-  const box = themeButton.getBoundingClientRect();
-  themeMenu.style.top = box.bottom + 5 + 'px';
-  themeMenu.style.right = Math.max(8, innerWidth - box.right) + 'px';
+themeButton.addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  setTheme(dark ? 'light' : 'dark').catch(error => notify(error.message));
 });
-document.body.append(themeMenu);
-themeButton.popoverTargetElement = themeMenu;
 applyTheme('system');
 api.preferences().then(data => {
   if (!themeWrites) applyTheme(confirmedTheme = data.theme);

@@ -310,6 +310,10 @@ export function createSettings(root, app) {
     }
     content.replaceChildren(
       h('section', { class: 'settings-group' }, h('h2', {}, 'Startup and window behavior'),
+        h('label', { class: 'settings-row actions' },
+          h('input', { id: 'match-windows-theme', type: 'checkbox', checked: app.theme === 'system',
+            onchange: event => app.setTheme(event.target.checked ? 'system' : document.documentElement.dataset.theme)
+              .catch(error => notify(error.message)) }), 'Match Windows theme'),
         toggle('Start SkillDial when I sign in', 'startup', data.auto_start),
         toggle('Keep SkillDial running in the tray', 'tray', data.close_to_tray)),
       updatesSection(),
@@ -330,7 +334,7 @@ export function createSettings(root, app) {
     const body = h('div', { class: 'stack' });
     const subnav = h('nav', { class: 'settings-tabs', 'aria-label': 'Diagnostics sections' });
     let current = data;
-    let showSnapshots = true;
+    let showSnapshots = false;
     const selectedCopies = new Map();
     const protectedCopy = entry => entry.protected || entry.can_undo;
     const selection = () => (current.conflicts ?? []).filter(entry =>
