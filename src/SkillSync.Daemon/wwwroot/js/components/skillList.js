@@ -203,11 +203,39 @@ export function createLibrary(root, app) {
           'well their descriptions match. It is a local simulation: no AI runs and no tokens are spent.',
         when: 'When an agent picks the wrong skill or ignores the right one, and after rewriting a description, to check it now triggers as intended.'
       })));
-  root.append(h('div', { class: 'stack library-body' }, count,
-    h('div', { class: 'library-search-row', role: 'search', 'aria-label': 'Library' },
-      h('div', { class: 'search-field' }, search), filtersButton, sorter, selectButton,
-      button([icon('plus'), 'New skill'], () => app.newSkill(), 'primary', { id: 'new-skill' })),
+  const newSkill = button([icon('plus'), 'New skill'], () => app.newSkill(), 'primary', { id: 'new-skill' });
+  const secondary = h('div', { class: 'library-secondary', id: 'library-secondary', hidden: true });
+  const more = button(icon('more'), () => showSecondary(secondary.hidden), 'icon-only',
+    { 'aria-label': 'More library actions', title: 'More library actions', 'aria-controls': secondary.id });
+  const searchRow = h('div', { class: 'library-search-row', role: 'search', 'aria-label': 'Library' },
+    h('div', { class: 'search-field' }, search), filtersButton, newSkill, more);
+  root.append(h('div', { class: 'stack library-body' }, count, searchRow, secondary,
     healthRow, navigation, filterPanel, active, selectBar, collectionView));
+
+  // Reparent the existing controls so selections, shortcuts and help keep their state.
+  const smallWindow = matchMedia('(max-width: 600px)');
+  const healthActions = [...healthRow.querySelectorAll('.health-action')];
+  function showSecondary(open) {
+    secondary.hidden = !open;
+    more.setAttribute('aria-expanded', String(open));
+  }
+  function fitActions() {
+    showSecondary(false);
+    more.hidden = !smallWindow.matches;
+    if (smallWindow.matches) secondary.append(sorter, selectButton, ...healthActions);
+    else {
+      newSkill.before(sorter, selectButton);
+      healthRow.append(...healthActions);
+    }
+  }
+  secondary.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !secondary.querySelector('.help-popover:not([hidden])')) {
+      showSecondary(false);
+      more.focus();
+    }
+  });
+  smallWindow.addEventListener('change', fitActions);
+  fitActions();
 
   function toggleFilters() {
     filterPanel.hidden = !filterPanel.hidden;

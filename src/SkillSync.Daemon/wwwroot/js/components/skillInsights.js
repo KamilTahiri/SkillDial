@@ -25,7 +25,7 @@ const tone = score => score >= 85 ? 'ok' : score >= 60 ? 'near' : 'over';
 /** Compact Skill Doctor summary for the Reader inspector. */
 export function doctorPanel(skill) {
   const body = h('div', { class: 'doctor-mini', 'aria-live': 'polite' }, h('p', { class: 'muted' }, 'Checking…'));
-  const panel = h('section', { class: 'doctor-panel', 'aria-label': 'Skill Doctor' }, h('h3', {}, 'Skill Doctor'), body);
+  const panel = h('section', { class: 'doctor-panel', 'aria-label': 'Skill Doctor' }, h('h3', {}, 'Skill Doctor'), h('small', { class: 'muted' }, 'Content quality'), body);
   api.skillDoctor(skill.name).then(report => {
     const top = report.findings.filter(finding => finding.severity !== 'info').slice(0, 4);
     body.replaceChildren(...[

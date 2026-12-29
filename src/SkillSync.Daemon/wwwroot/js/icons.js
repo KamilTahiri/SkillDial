@@ -7,6 +7,7 @@ const outlines = {
   explore: [['circle', { cx: 12, cy: 12, r: 9 }], ...line('m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z')],
   settings: [...line('m9 3-.7 2.7-1.8 1-2.7-.7-2 3.4 2 2v2.1l-2 2 2 3.5 2.7-.7 1.8 1L9 22h4l.7-2.7 1.8-1 2.7.7 2-3.5-2-2v-2.1l2-2-2-3.4-2.7.7-1.8-1L13 3H9Z'), ['circle', { cx: 11, cy: 12.5, r: 3 }]],
   sun: [['circle', { cx: 12, cy: 12, r: 4 }], ...line('M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19')],
+  monitor: line('M3 4h18v13H3z M12 17v4 M8 21h8'),
   moon: line('M20.7 15.2A9 9 0 0 1 8.8 3.3a9 9 0 1 0 11.9 11.9Z'),
   filters: line('M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4'),
   chevron: line('m6 9 6 6 6-6'),

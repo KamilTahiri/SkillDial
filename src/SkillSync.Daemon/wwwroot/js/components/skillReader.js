@@ -134,7 +134,7 @@ export function createReader(root, app) {
     const section = h('div', { class: 'stack' }, h('div', { class: 'actions' }, button('← Library', () => app.navigate('library'), 'quiet')),
       title,
       updateBanner(app, skill),
-      issues.length > 0 && h('div', { class: 'issue-banner stack' }, issues.map(issue => h('div', { class: 'spread' },
+      issues.length > 0 && h('div', { class: 'issue-banner stack' }, h('strong', {}, 'File sync'), issues.map(issue => h('div', { class: 'spread' },
         h('p', {}, issue.label + (issue.state === 'missing' ? ' copy is missing.' : ' needs review.')),
         button('Review ' + issue.label, () => app.review(skill.name, issue), 'small', { 'data-focus-key': 'review-' + issue.path })))),
       h('dl', { class: 'trigger-text' },

@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { Latest, rankByQuery, skillKey, tagSlug } from '../state.js';
 import { icon } from '../icons.js';
-import { h, button, heading, field, modal, busy, notify, errorText, confirmAction, copy, fill, relativeTime } from '../ui.js';
+import { h, button, heading, field, modal, busy, notify, errorText, confirmAction, copy, fill, helpButton, relativeTime } from '../ui.js';
 import { applyScope } from './libraryHealth.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
 
@@ -28,8 +28,7 @@ export function createWorkspaces(root, app) {
   const add = button([icon('plus'), 'Add project'], () => addProject(), 'primary');
   root.append(heading('Projects', h('div', { class: 'actions' }, add), [
     h('p', { class: 'muted page-subtitle', 'data-projects-subtitle': '' }, 'Folders that get their own skills: pick skills, or subscribe to tags so new ones arrive automatically.'),
-    h('p', { class: 'muted', 'data-umbrella-note': '' }, 'Tip: for a folder that groups several projects (such as client-projects), add the umbrella folder once and turn on ' +
-      'Umbrella folder: SkillDial then writes the skills into each project inside it, so IDE tools that stop at a project’s own .git still see them.')]),
+  ]),
   body);
 
   // Linked directories are records that follow a primary: the list shows projects, the detail lists their directories.
@@ -199,7 +198,7 @@ export function createWorkspaces(root, app) {
             ? button('Keep', keep, 'small', { 'data-keep-skill': key })
             : button([icon('close'), 'Remove'], remove, 'small workspace-remove',
               { 'aria-label': 'Remove ' + label(skill) + ' from ' + workspace.name, 'data-remove-skill': key })),
-        h('div', { class: 'workspace-card-meta' }, scopeChip(skill),
+        h('div', { class: 'workspace-card-meta' }, !(global && isActive(key)) && scopeChip(skill),
           viaTagNow && tags.map(tag => h('span', { class: 'via-badge', 'data-via-tag': tag,
             title: 'Synced automatically because this project follows #' + tag + '.' }, 'via #' + tag)),
           chosen.has(key) && h('span', { class: 'via-badge manual', 'data-manual': key, title: 'Added to this project by hand.' }, 'Added manually'),
@@ -316,8 +315,6 @@ export function createWorkspaces(root, app) {
               skill.is_catalog_only && h('small', { class: 'muted' }, ' · ' + (skill.origin_provider || 'Built-in'))),
               h('small', { class: 'muted' }, skill.description ?? ''))),
           h('div', { class: 'workspace-row-meta' }, scopeChip(skill),
-            global && h('span', { class: 'state-badge', 'data-state': 'global', 'data-already-global': key,
-              title: 'Global skills already load in every chat, including this project. Adding it here writes no copy.' }, 'Already active everywhere'),
             button(global ? 'Add anyway' : [icon('plus'), 'Add'], () => toggle(key, true), global ? 'small quiet' : 'small workspace-add-button',
               { 'aria-label': 'Add ' + label(skill) + ' to ' + workspace.name, 'data-add-skill': key })));
       };
@@ -341,7 +338,7 @@ export function createWorkspaces(root, app) {
       const dialog = modal('Add skills to ' + workspace.name, [
         bulk?.node ?? '',
         h('div', { class: 'workspace-add-filters' }, search, scopeFilter),
-        h('small', { class: 'field-help' }, 'Project-only skills are listed first. Global skills already load in every chat, so this project has them without adding.'),
+        h('small', { class: 'field-help' }, 'Project-only first. Global skills already load here.'),
         list], [summary, button('Done', () => dialog.close(), '', { 'data-add-done': '' }), saveNow]);
       dialog.classList.add('workspace-add-dialog');
       dialog.dataset.addSkillsDialog = '';
@@ -434,9 +431,8 @@ export function createWorkspaces(root, app) {
       issues.length > 0 && h('div', { class: 'workspace-issues' }, h('strong', {}, 'Needs attention'),
         h('ul', {}, issues.map(issue => h('li', {}, multi && h('strong', {}, folderName(issue.dir.path) + ': '),
           h('code', { class: 'path' }, issue.path), ' — ', issue.problem)))),
-      redundantAll.length > 0 && h('div', { class: 'workspace-note', 'data-redundant-summary': '' },
+      redundantAll.length > 0 && h('div', { class: 'spread global-note', 'data-redundant-summary': '' },
         h('strong', {}, redundantAll.length + (redundantAll.length === 1 ? ' skill is' : ' skills are') + ' served from Global'),
-        h('p', { class: 'muted' }, 'Global skills already load in every chat, so SkillDial writes no second copy here. Make them Project-only to load them only in projects that choose them, or remove them from this project.'),
         fixAll || ''),
       h('div', { class: 'settings-group workspace-skill-group', 'data-active-group': '' },
         h('div', { class: 'spread' }, h('h3', {}, 'Active in this project'), count),
@@ -643,7 +639,12 @@ export function createWorkspaces(root, app) {
         multi && missing && folderMissing(dir),
         multi && dir.moved_from && !missing && moveNote(dir),
         h('div', { class: 'directory-options' },
-          h('label', { class: 'checkbox-row' }, box, ' Umbrella folder (sync into each direct subfolder)'),
+          h('div', { class: 'actions wrap' },
+            h('label', { class: 'checkbox-row' }, box, ' Umbrella folder'),
+            helpButton('Umbrella mode', {
+              what: 'Sync to each direct subfolder, including new ones. The parent, hidden and tooling folders are skipped.',
+              when: 'To cover a group of projects, add the umbrella folder once. Linked directories share the same skills but each has its own switch.'
+            })),
           // Subfolders show as soon as the panel opens, in their own capped scroll area so dozens never push the skills down.
           // A single folder's bar already counts them; with several folders each row counts its own.
           dir.umbrella && (children.length
@@ -668,11 +669,7 @@ export function createWorkspaces(root, app) {
       ? directories.map(dir => folderName(dir.path)).join(', ')
       : umbrellaCount ? 'Umbrella · ' + plural(directories[0].children?.length ?? 0, 'subfolder', 'subfolders') : 'Single folder';
     const body = h('div', { class: 'directories-body', id: bodyId, hidden: !directoriesOpen },
-      h('ul', { class: 'directory-list' }, directories.map(row)),
-      h('small', { class: 'field-help' }, (multi
-        ? 'Every directory gets the same skills, followed tags and exclusions. Umbrella mode is set per folder. '
-        : 'Add a directory to give another folder exactly the same skills, followed tags and exclusions, managed here. ') +
-        'An umbrella folder, such as client-projects, also covers new subfolders as they appear; the folder itself and hidden or tooling folders such as .git and node_modules get nothing.'));
+      h('ul', { class: 'directory-list' }, directories.map(row)));
     const toggle = h('button', { type: 'button', class: 'directories-toggle', 'aria-expanded': String(directoriesOpen), 'aria-controls': bodyId,
       'data-directories-toggle': '', onclick: () => {
         directoriesOpen = !directoriesOpen;

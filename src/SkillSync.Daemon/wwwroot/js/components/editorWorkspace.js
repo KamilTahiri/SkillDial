@@ -15,7 +15,7 @@ const PANES = [['preview', 'Live preview'], ['output', 'Provider output'], ['doc
  * Editor 2.0: a Write pane with a formatting toolbar and budget meters, beside Live preview, Provider output and
  * Skill Doctor tabs. Wide windows show both panes with synchronised scrolling; narrow windows switch with tabs.
  */
-export function createEditorWorkspace({ instructions, description, trigger, title, getDraft, snapshot, concise, targets }) {
+export function createEditorWorkspace({ isNew, instructions, description, trigger, title, getDraft, snapshot, concise, targets }) {
   let pane = 'preview';
   let narrowView = 'write';
   let outputProvider = installedProviders(snapshot.providers)[0] ?? 'claude';
@@ -102,12 +102,13 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
   const bodies = { preview: previewBody, output: outputBody, doctor: doctorBody };
   const paneTabs = h('div', { class: 'editor-pane-tabs', role: 'tablist', 'aria-label': 'Editor views' });
   const writeTab = h('button', { type: 'button', role: 'tab', class: 'editor-pane-tab editor-write-tab', onclick: () => { narrowView = 'write'; layout(); } }, 'Write');
+  const scoreChip = h('span', { class: 'doctor-score-chip', hidden: true });
   function renderTabs() {
     paneTabs.replaceChildren(writeTab, ...PANES.map(([id, label]) => h('button', {
       type: 'button', role: 'tab', class: 'editor-pane-tab', 'data-pane': id,
       'aria-selected': String(pane === id && (!narrow.matches || narrowView !== 'write')),
       onclick: () => { pane = id; narrowView = 'side'; layout(); refresh(); }
-    }, id === 'doctor' ? [label, h('span', { class: 'doctor-score-chip', hidden: true })] : label)));
+    }, id === 'doctor' ? [label, scoreChip] : label)));
     writeTab.setAttribute('aria-selected', String(narrow.matches && narrowView === 'write'));
   }
   const side = h('div', { class: 'editor-side' });
@@ -139,12 +140,9 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
   });
 
   function renderDoctor(report) {
-    const chip = paneTabs.querySelector('.doctor-score-chip');
-    if (chip) {
-      chip.hidden = false;
-      chip.textContent = report.score;
-      chip.dataset.tone = report.score >= 85 ? 'ok' : report.score >= 60 ? 'near' : 'over';
-    }
+    scoreChip.hidden = false;
+    scoreChip.textContent = report.score;
+    scoreChip.dataset.tone = report.score >= 85 ? 'ok' : report.score >= 60 ? 'near' : 'over';
     const grouped = ['error', 'warning', 'info'].map(severity => report.findings.filter(finding => finding.severity === severity));
     doctorBody.replaceChildren(...[
       h('div', { class: 'doctor-score', 'data-tone': report.score >= 85 ? 'ok' : report.score >= 60 ? 'near' : 'over' },
@@ -164,6 +162,14 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
     const current = ++generation;
     request?.abort();
     updateMeters();
+    const empty = isNew && ![description, trigger, title, instructions, concise].some(input => input.value.trim());
+    if (empty) {
+      scoreChip.hidden = false;
+      scoreChip.textContent = 'Not assessed';
+      delete scoreChip.dataset.tone;
+      doctorBody.replaceChildren(h('p', { class: 'muted' }, 'Start writing to assess this skill.'));
+      if (pane === 'doctor') return;
+    }
     if (pane === 'preview') {
       previewBody.replaceChildren(renderMarkdown(instructions.value, { title: title.value }));
       if (!instructions.value.trim()) previewBody.append(h('p', { class: 'muted' }, 'Start writing to see the preview.'));
@@ -187,7 +193,7 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
           if (current !== generation) return;
           costs = report.provider_tokens;
           updateMeters();
-          if (!listingOnly) renderDoctor(report);
+          if (!listingOnly && !empty) renderDoctor(report);
         }
         if (pane === 'output') {
           const result = await api.preview(draft, request.signal);
@@ -203,12 +209,11 @@ export function createEditorWorkspace({ instructions, description, trigger, titl
         if (!costs) meters.replaceChildren(errorText('Provider estimates unavailable.'));
         if (pane !== 'preview') bodies[pane].replaceChildren(errorText(error.message));
       }
-    }, pane === 'doctor' ? 650 : 450);
+    }, current === 1 && !isNew ? 0 : pane === 'doctor' ? 650 : 450);
   }
 
   const refreshListing = () => { costs = null; refresh(); };
-  for (const input of [description, trigger, title, concise, ...targets]) input.addEventListener('input', refreshListing);
-  instructions.addEventListener('input', refresh);
+  for (const input of [description, trigger, title, instructions, concise, ...targets]) input.addEventListener('input', refreshListing);
   layout();
   refresh();
   return { element, refresh: refreshListing, focusWrite: () => instructions.focus() };

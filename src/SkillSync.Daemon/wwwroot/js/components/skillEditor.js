@@ -153,7 +153,7 @@ export function createEditor(root, app) {
       scope.textContent = targets.length ? 'Deploy to ' + targets.map(id => PROVIDERS[id]).join(', ') : 'Save to My Skills only';
     }
     updateScope();
-    const workspace = createEditorWorkspace({ instructions, description: summary, trigger, title: formTitle, snapshot, concise, targets: Object.values(deploy).map(item => item.control),
+    const workspace = createEditorWorkspace({ isNew: !detail, instructions, description: summary, trigger, title: formTitle, snapshot, concise, targets: Object.values(deploy).map(item => item.control),
       getDraft: (listingOnly = false) => readDraft(false, listingOnly) });
     const headingRow = h('div', { class: 'editor-actions stack' },
       h('div', { class: 'spread' }, field('Title', formTitle), h('div', { class: 'actions' }, saveButton, cancel)),
@@ -211,7 +211,10 @@ export function createEditor(root, app) {
       targetData.claude.allowed_tools = list(values.tools);
       return {
         ...baseline, name, title: values.title.trim(), description: values.description, when_to_use: values.when_to_use,
-        instructions_markdown: values.instructions_markdown, tags: [...new Set(list(values.tags).map(tagSlug))],
+        instructions_markdown: values.instructions_markdown,
+        // Existing reserved tags are valid input to the Doctor. Keep validation on edits and save.
+        tags: !validate && values.tags === (baseline.tags ?? []).join(', ')
+          ? baseline.tags ?? [] : [...new Set(list(values.tags).map(tagSlug))],
         summary_short: values.summary_short, targets: targetData, supporting_files: bundle
       };
     };

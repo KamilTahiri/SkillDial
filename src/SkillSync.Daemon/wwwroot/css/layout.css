@@ -316,10 +316,10 @@ body { min-height: 100vh; }
   position: sticky;
   top: var(--app-bar-height);
   z-index: 2;
-  padding: 10px 0;
-  margin-bottom: 14px;
+  padding: 5px 0 8px;
+  margin-bottom: 0;
   border-bottom: 1px solid var(--line);
-  gap: 7px;
+  gap: 5px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(10px);
   border-bottom-color: var(--hairline);

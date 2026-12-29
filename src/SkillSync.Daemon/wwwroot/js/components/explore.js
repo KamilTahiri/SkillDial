@@ -105,7 +105,7 @@ export function createExplore(root, app) {
       results.setAttribute('aria-busy', 'true');
       timer = setTimeout(load, 200);
     } });
-  responsivePlaceholder(search, 'Find skills, or paste owner/repo or a GitHub link', 'Search or paste a repo…');
+  responsivePlaceholder(search, 'Search or paste a repo', 'Search skills');
   const results = h('div', { class: 'explore-results', tabindex: '0', role: 'region', 'aria-label': 'Explore results' });
   const sourceField = field('Source', sourceChooser);
   const topicField = field('Topic', topicChooser);
@@ -653,11 +653,10 @@ export function createExplore(root, app) {
     // Script review: executable files and shell instructions are listed before anything is imported.
     const scripts = review.scripts ?? [];
     const risky = scripts.filter(script => script.concerns.length);
-    const scriptReview = scripts.length > 0 && h('div', { class: 'script-review', 'data-risk': String(risky.length > 0) },
-      icon('info'),
-      h('div', {}, h('strong', {}, risky.length ? 'Review warnings before importing' : 'Contains executable content'),
-        h('p', {}, scripts.length + (scripts.length === 1 ? ' item' : ' items') + ' to review (scripts, shell commands or hidden characters)' +
-          (risky.length ? ' · ' + risky.length + ' with warnings' : '') + '. Open each one below.'),
+    const scriptReview = scripts.length > 0 && h('details', { class: 'script-review', 'data-risk': String(risky.length > 0) },
+      h('summary', {}, 'Review executable or hidden content (' + scripts.length + ')' +
+        (risky.length ? ' · ' + risky.length + ' with warnings' : '')),
+      h('div', {},
         h('p', { class: 'script-trust' }, 'Source: ' + (review.repo ?? review.source ?? 'unknown') + ' · ' + (trust || 'no GitHub stars data')),
         h('ul', {}, scripts.map(script => h('li', {},
           button(script.path, () => script.path === 'SKILL.md' ? selectTab('') : openFile(script.path), 'quiet small script-link'),
@@ -751,8 +750,10 @@ export function createExplore(root, app) {
   function directImport() {
     if (isApplying) return;
     const input = h('input', { class: 'input', type: 'text', placeholder: 'GitHub link, skills.sh link or npx skills add …', autofocus: true });
-    const file = h('input', { class: 'input', type: 'file', accept: '.md,.mdc,.zip,text/markdown,text/plain,application/zip' });
+    const file = h('input', { hidden: true, type: 'file', accept: '.md,.mdc,.zip,text/markdown,text/plain,application/zip' });
     const feedback = h('div', { role: 'status' });
+    const filename = h('span', { class: 'muted path', role: 'status' }, 'No file selected');
+    file.addEventListener('change', () => { filename.textContent = file.files[0]?.name ?? 'No file selected'; });
     const review = button('Review skill', () => busy(review, async () => {
       const selectedFile = file.files[0];
       let selection;
@@ -780,7 +781,9 @@ export function createExplore(root, app) {
       openPreview(selection);
     }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
     const dialog = modal('Import from URL / File', [field('Link: GitHub URL, owner/repo, skills.sh or npx skills add', input),
-      field('Markdown file or skill pack', file, 'A SKILL.md, .mdc or .md file, or a .skillpack.zip exported from SkillDial.'), feedback], review);
+      h('div', { class: 'field' }, 'Markdown file or skill pack',
+        h('div', { class: 'actions wrap' }, file, button('Choose file', () => file.click(), 'small'), filename),
+        h('small', { class: 'field-help' }, 'SKILL.md, .mdc, .md or .skillpack.zip')), feedback], review);
   }
 
   resetPreview();

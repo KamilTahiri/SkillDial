@@ -55,9 +55,6 @@ const app = {
   newSkill: () => openEditor(),
   cancelEditor: key => key ? read(key) : navigate('library'),
   updateDetail,
-  applyTheme,
-  setTheme,
-  get theme() { return theme; },
   review: (skill, target) => showDestinationReview(app, skill, target),
   refreshDiagnostics: () => { if (route === 'settings') settings.refreshDiagnostics(); },
   exploreCatalog: () => navigate('explore', { catalog: true }),
@@ -367,11 +364,12 @@ function applyTheme(value) {
   document.documentElement.classList.add('theme-switching');
   document.documentElement.dataset.theme = effective;
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('theme-switching')));
-  const switchLabel = effective === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-  themeButton.replaceChildren(icon(effective === 'dark' ? 'sun' : 'moon'));
-  themeButton.setAttribute('aria-label', switchLabel);
-  themeButton.title = switchLabel;
-  settings.syncTheme(theme);
+  const label = effective === 'dark' ? 'Dark' : 'Light';
+  themeButton.title = 'Theme: ' + (theme === 'system' ? 'System (' + label + ')' : label);
+  themeButton.setAttribute('aria-label', themeButton.title);
+  themeButton.replaceChildren(icon(themeIcons[theme]));
+  for (const option of themeMenu.children)
+    option.setAttribute('aria-pressed', String(option.dataset.themeChoice === theme));
   window.chrome?.webview?.postMessage(JSON.stringify({ type: 'theme', theme: effective }));
 }
 systemTheme.addEventListener('change', () => { if (theme === 'system') applyTheme(theme); });
@@ -388,7 +386,7 @@ function paletteCommands() {
     { group: 'Actions', label: 'New skill', icon: 'plus', run: () => app.newSkill() },
     { group: 'Actions', label: 'Import from URL / File', hint: 'GitHub link, owner/repo, SKILL.md or .skillpack.zip', icon: 'download', run: () => navigate('explore').then(done => done && explore.directImport()) },
     { group: 'Actions', label: 'Search the library', icon: 'search', shortcut: '/', run: () => navigate('library', { focusSearch: true }) },
-    { group: 'Actions', label: dark ? 'Switch to light theme' : 'Switch to dark theme', icon: dark ? 'sun' : 'moon', run: () => themeButton.click() },
+    { group: 'Actions', label: dark ? 'Switch to light theme' : 'Switch to dark theme', icon: dark ? 'sun' : 'moon', run: () => setTheme(dark ? 'light' : 'dark').catch(error => notify(error.message)) },
     { group: 'Actions', label: 'Verify & Sync All Folders', hint: 'Check every AI tool folder and repair missing copies', icon: 'sync', run: reconcile },
     { group: 'Actions', label: 'Back up library', hint: 'Download every skill with tags, scope and badges', icon: 'download', run: () => import('./components/skillPacks.js').then(module => module.exportPack([])).catch(error => notify(error.message, { tone: 'error' })) },
     { group: 'Actions', label: 'Add a project workspace', icon: 'plus', run: () => navigate('projects').then(done => done && workspaces.addProject()) },
@@ -400,7 +398,7 @@ function paletteCommands() {
     { group: 'Go to', label: 'Explore community skills', icon: 'explore', run: () => navigate('explore') },
     { group: 'Go to', label: 'Projects', icon: 'projects', run: () => navigate('projects') },
     { group: 'Go to', label: 'Settings › Connections', icon: 'settings', run: () => navigate('settings', { section: 'Connections' }) },
-    { group: 'Go to', label: 'Settings › Appearance & Startup', icon: 'settings', run: () => navigate('settings', { section: 'Appearance & Startup' }) },
+    { group: 'Go to', label: 'Settings › General', icon: 'settings', run: () => navigate('settings', { section: 'General' }) },
     { group: 'Go to', label: 'Settings › Diagnostics', icon: 'settings', run: () => navigate('settings', { section: 'Diagnostics' }) }
   ].filter(Boolean);
 }
@@ -486,13 +484,21 @@ function setTheme(next) {
   themeQueue = operation.catch(() => {});
   return operation;
 }
-themeButton.addEventListener('click', async () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  themeButton.disabled = true;
-  try { await setTheme(next); }
-  catch (error) { notify(error.message); }
-  finally { themeButton.disabled = false; }
+const themeIcons = { system: 'monitor', light: 'sun', dark: 'moon' };
+const themeMenu = h('div', { popover: 'auto', class: 'theme-menu', role: 'group', 'aria-label': 'Theme' },
+  Object.entries(themeIcons).map(([value, glyph]) =>
+    button([icon(glyph), value[0].toUpperCase() + value.slice(1)], async () => {
+      themeMenu.hidePopover();
+      try { await setTheme(value); }
+      catch (error) { notify(error.message); }
+    }, 'quiet', { 'data-theme-choice': value })));
+themeMenu.addEventListener('beforetoggle', () => {
+  const box = themeButton.getBoundingClientRect();
+  themeMenu.style.top = box.bottom + 5 + 'px';
+  themeMenu.style.right = Math.max(8, innerWidth - box.right) + 'px';
 });
+document.body.append(themeMenu);
+themeButton.popoverTargetElement = themeMenu;
 applyTheme('system');
 api.preferences().then(data => {
   if (!themeWrites) applyTheme(confirmedTheme = data.theme);

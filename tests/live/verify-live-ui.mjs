@@ -113,6 +113,11 @@ try {
   await until('[...document.querySelectorAll("#explore-screen .result-path")].some(p => p.textContent === "skills/pdf/SKILL.md")', 'pdf row');
   await evaluate('[...document.querySelectorAll("#explore-screen .result-row")].find(r => r.querySelector(".result-path")?.textContent === "skills/pdf/SKILL.md").querySelector(".result-button").click()');
   await until('document.querySelector(".import-review .preview-header h2")', 'pdf preview');
+  await until('document.querySelector(".script-review summary")', 'executable content warning');
+  check(await evaluate('!document.querySelector(".script-review").open && document.querySelector(".script-review summary").innerText.includes("executable")'),
+    'Explore shows the executable content warning with paths collapsed');
+  await evaluate('document.querySelector(".script-review summary").click()');
+  await until('document.querySelector(".script-review[open] .script-link")?.offsetWidth > 0', 'visible script links');
   const review = await evaluate('document.querySelector(".script-review")?.innerText ?? ""');
   console.log('  Script review: ' + review.replace(/\s+/g, ' ').slice(0, 160));
   check(review.includes('.py'), 'Explore preview lists the Python scripts for review');

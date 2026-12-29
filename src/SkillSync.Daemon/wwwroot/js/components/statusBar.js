@@ -31,7 +31,6 @@ export function createSettings(root, app) {
   let tab = 'Connections';
   const jobs = new Latest();
   const diagnosticsJob = new Latest();
-  let themeInput;
   let diagnosticsTab = 'Needs Review';
   let diagnosticsFilter = 'all';
   let updateDiagnostics;
@@ -39,22 +38,21 @@ export function createSettings(root, app) {
   const content = h('div', { class: 'stack' });
   root.append(heading('Settings'), tabs, content);
   function renderTabs() {
-    tabs.replaceChildren(...['Connections', 'Appearance & Startup', 'Diagnostics'].map(name =>
+    tabs.replaceChildren(...['Connections', 'General', 'Diagnostics'].map(name =>
       button(name, () => { tab = name; renderTabs(); load(); }, '', { 'aria-pressed': String(name === tab) })));
   }
 
   async function load() {
     const job = jobs.begin();
     const current = tab;
-    themeInput = undefined;
     updateDiagnostics = undefined;
     content.replaceChildren(h('p', { role: 'status' }, 'Loading ' + current.toLowerCase() + '…'));
     try {
       const data = current === 'Connections' ? await api.status(job.signal)
-        : current === 'Appearance & Startup' ? await api.preferences(null, job.signal) : await api.diagnostics(job.signal);
+        : current === 'General' ? await api.preferences(null, job.signal) : await api.diagnostics(job.signal);
       if (!job.current()) return;
       if (current === 'Connections') renderConnections(data);
-      else if (current === 'Appearance & Startup') renderPreferences(data);
+      else if (current === 'General') renderPreferences(data);
       else renderDiagnostics(data);
     } catch (error) {
       if (job.current()) content.replaceChildren(panel(errorText(error.message), button('Retry', load)));
@@ -67,7 +65,7 @@ export function createSettings(root, app) {
     const skills = app.snapshot.skills.filter(skill => skill.source_category !== 'system').map(skill => deployment(skill, installed));
     const groups = Object.entries(LABELS).map(([id, label]) => {
       const items = clients.filter(client => CLIENT_PROVIDERS[client.client_id] === id).map(client => ({
-        client, available: Boolean(client.detected ?? (client.file_exists || client.parent_exists))
+        client, available: Boolean(client.app_running || (client.detected ?? (client.file_exists || client.parent_exists)))
       }));
       const provider = app.snapshot.providers.find(item => item.provider === id);
       // Cursor and Copilot load the Claude and Codex folders: a skill reaches them when it is synced to one of those.
@@ -132,9 +130,10 @@ export function createSettings(root, app) {
   }
 
   function groupState(group) {
-    if (group.items.some(item => item.client.error)) return ['Needs attention', 'warn'];
+    if (group.issues) return ['Sync needs review', 'warn'];
+    if (group.items.some(item => item.client.error)) return ['MCP needs review', 'warn'];
     if (group.items.some(item => item.client.restart_required)) return ['Restart required', 'warn'];
-    if (group.items.some(item => item.client.is_registered)) return ['Connected', 'ok'];
+    if (group.items.some(item => item.client.is_registered)) return ['MCP connected', 'ok'];
     if (group.synced > 0) return ['Skills synced', 'info'];
     return ['Detected', 'muted'];
   }
@@ -147,14 +146,14 @@ export function createSettings(root, app) {
     const evidence = group.items.map(item => item.client.install_evidence).find(Boolean);
     const folder = group.provider?.skills_root;
     const reader = group.id in READERS;
-    const skillsLine = h('li', { class: 'capability', 'data-state': group.synced > 0 ? 'ok' : 'muted' }, icon('library'),
-      h('span', {}, h('strong', {}, 'Skills folder'), ' ',
+    const skillsLine = h('li', { class: 'capability', 'data-state': group.issues ? 'warn' : group.synced > 0 ? 'ok' : 'muted' }, icon('library'),
+      h('span', {}, h('strong', {}, 'File sync'), ' ',
         reader ? (group.provider?.summary ?? '') + ' ' + group.synced + (group.synced === 1 ? ' skill reaches it.' : ' skills reach it.')
         : group.synced > 0
           ? group.synced + (group.synced === 1 ? ' skill synced' : ' skills synced') + (folder ? ' to ' + folder.replace(/\\/g, '/').replace(/^.*?\/(\.[^/]+)/, '~/$1') : '')
           : 'No skills synced yet',
         group.issues > 0 && h('span', { class: 'warning' }, ' · ' + group.issues + (group.issues === 1 ? ' needs' : ' need') + ' review')));
-    const mcpLine = h('li', { class: 'capability', 'data-state': registered.length ? 'ok' : 'muted' }, icon('plug'),
+    const mcpLine = h('li', { class: 'capability', 'data-state': group.items.some(item => item.client.error || item.client.restart_required) ? 'warn' : registered.length ? 'ok' : 'muted' }, icon('plug'),
       h('span', {}, h('strong', {}, 'SkillDial tools (MCP)'), ' ',
         MANUAL_MCP[group.id] ? MANUAL_MCP[group.id]
         : registered.length ? 'Connected in ' + registered.join(' and ')
@@ -271,13 +270,14 @@ export function createSettings(root, app) {
     const show = info => {
       const install = info.update_available && button([icon('download'), 'Update & Restart'], () => app.applyUpdate(info), 'primary');
       fill(status,
-        h('p', {}, 'You have SkillDial ', h('strong', {}, info.current_version), info.current_commit ? h('span', { class: 'muted', 'data-current-commit': '' },
-          ' (' + info.current_commit.slice(0, 7) + (info.current_dirty ? ' + uncommitted changes' : '') + ')') : null, '.'),
-        h('p', { class: info.update_available ? '' : 'muted' }, info.summary),
+        h('p', {}, h('strong', {}, 'SkillDial ' + info.current_version),
+          info.error ? '' : info.update_available ? ' · Update available' : ' · Up to date'),
         info.error && h('p', { class: 'warning' }, info.error),
-        h('p', { class: 'field-help' }, info.source === 'source-checkout' ? 'This build came from a source checkout, so updates follow origin/main (git pull + install.ps1).'
-          : info.source === 'gh-cli' ? 'Checked through the GitHub CLI because the repository is private.'
-          : 'Checked against GitHub Releases.'),
+        disclosure('Build details',
+          info.current_commit && h('p', { 'data-current-commit': '' }, 'Commit ' + info.current_commit + (info.current_dirty ? ' + uncommitted changes' : '')),
+          h('p', { class: 'muted' }, info.summary),
+          h('p', { class: 'field-help' }, info.source === 'source-checkout' ? 'Source checkout · updates follow origin/main (git pull + install.ps1).'
+            : info.source === 'gh-cli' ? 'Checked through the GitHub CLI.' : 'Checked against GitHub Releases.')),
         h('div', { class: 'actions wrap' }, install, button([icon('sync'), 'Check now'], event => busy(event.currentTarget, async () => show(await api.updateStatus(true)),
           error => status.append(errorText(error.message))), 'small')));
     };
@@ -286,21 +286,6 @@ export function createSettings(root, app) {
   }
 
   function renderPreferences(data) {
-    const feedback = h('span', { role: 'status', class: 'muted' });
-    let pending = 0;
-    const theme = select([['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], app.theme, {
-      onchange: async () => {
-        const current = ++pending;
-        feedback.textContent = 'Saving theme…';
-        try {
-          await app.setTheme(theme.value);
-          if (current === pending) feedback.textContent = 'Theme saved.';
-        } catch (error) {
-          if (current === pending) feedback.replaceChildren(errorText(error.message));
-        }
-      }
-    });
-    themeInput = theme;
     const backup = button([icon('download'), 'Back up library'], () => busy(backup, () => exportPack([]),
       error => notify(error.message, { tone: 'error' })), 'primary');
     const restoreFile = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, 'data-restore-file': '',
@@ -323,8 +308,7 @@ export function createSettings(root, app) {
       }) });
       return h('div', { class: 'settings-row spread' }, h('label', { class: 'actions' }, control, label), status);
     }
-    content.replaceChildren(h('section', { class: 'settings-group' }, h('h2', {}, 'Appearance'),
-      h('div', { class: 'settings-row spread' }, field('Theme', theme), feedback)),
+    content.replaceChildren(
       h('section', { class: 'settings-group' }, h('h2', {}, 'Startup and window behavior'),
         toggle('Start SkillDial when I sign in', 'startup', data.auto_start),
         toggle('Keep SkillDial running in the tray', 'tray', data.close_to_tray)),
@@ -591,7 +575,6 @@ export function createSettings(root, app) {
       }
       return load();
     },
-    syncTheme(value) { if (themeInput) themeInput.value = value; },
     refreshDiagnostics,
     leave() { jobs.cancel(); diagnosticsJob.cancel(); updateDiagnostics = undefined; }
   };

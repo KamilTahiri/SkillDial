@@ -147,7 +147,10 @@ async function fixtureServer() {
         fixture.theme = data.theme;
         return send({ theme: fixture.theme });
       }
-      if (route === '/status') return send({ install: { mcp_clients: [] } });
+      if (route === '/status') return send({ install: { mcp_clients: [
+        { client_id: 'claude-desktop', display_name: 'Claude Desktop', app_running: true, detected: false },
+        { client_id: 'gemini-cli', display_name: 'Gemini CLI', detected: true, is_registered: true }
+      ] } });
       if (route === '/github-auth' && req.method === 'GET') return send({ mode: 'anonymous', token_saved: false, use_gh_cli: false, can_store_token: true, rate_limit: 60, rate_remaining: 58 });
       if (route === '/github-auth' && req.method === 'POST') { fixture.githubAuth = data; return send({ mode: 'gh-cli', token_saved: false, use_gh_cli: true, can_store_token: true, rate_limit: 5000, rate_remaining: 4999 }); }
       if (route === '/diagnostics') return send({ watcher: { running: true, roots: 1, last_error: null,
@@ -474,6 +477,11 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await size(480, 600, 1.5);
       await wait('innerWidth === 480');
       await verifyContrast(evaluate);
+      await click('#new-skill');
+      await wait('document.querySelectorAll(".budget-meter").length === 3');
+      assert.equal(await evaluate('document.querySelector(".doctor-score-chip").textContent'), 'Not assessed');
+      await textButton('Cancel');
+      await wait('!document.querySelector("#library-screen").hidden');
       assert.match(await evaluate('document.querySelector(".library-row").textContent'), /Disabled/);
       assert.match(await evaluate('document.querySelector(".result-button").textContent'), /\+[1-9]/);
       const assertNoSerializedElements = async () =>
@@ -493,9 +501,11 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await key('Escape');
       await wait('!document.querySelector("dialog[open]")');
       await click('#quick-theme');
+      await click('[data-theme-choice=light]');
       await until(() => fixture.theme === 'light', 'Quick theme was not saved');
       await wait('!document.querySelector("#quick-theme").disabled');
       await click('#quick-theme');
+      await click('[data-theme-choice=dark]');
       await until(() => fixture.theme === 'dark', 'Quick theme was not restored');
 
       assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-control=row-mirrored] + div [data-synced-provider]")].map(e => e.textContent)'), ['Codex', 'Gemini']);
@@ -622,6 +632,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelector("#reader-screen .skill-badge-button .skill-glyph")?.dataset.badge === "initials"', 'reader badge did not return to initials');
       assert.ok(await evaluate('[...document.querySelectorAll("#reader-screen button")].some(b => b.textContent.includes("Copy skill prompt"))'));
       await textButton('Edit skill');
+      await wait('document.querySelector(".doctor-score-chip")?.textContent === "100"');
       // Editor 2.0: write pane with toolbar and budget meters beside the live preview.
       await wait('document.querySelector(".editor-workspace .editor-toolbar") && document.querySelectorAll(".budget-meter").length === 3');
       await wait('document.querySelector(".editor-side .markdown")?.textContent.length > 0');
@@ -810,9 +821,19 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await evaluate('scrollTo(0, 0)');
 
       await click('[data-route="settings"]');
-      await textButton('Appearance & Startup');
-      await wait('document.querySelector("#settings-screen select")');
-      await evaluate('const themeSelect = document.querySelector("#settings-screen select"); themeSelect.value = "light"; themeSelect.dispatchEvent(new Event("change"));');
+      await wait('document.querySelector(".connection-card[aria-label^=Gemini]")');
+      assert.equal(await evaluate('document.querySelector(".connection-card[aria-label^=Gemini] .status-badge").textContent'), 'Sync needs review');
+      assert.match(await evaluate('document.querySelector(".connection-card[aria-label^=Gemini] .capabilities").textContent'), /File sync.*MCP.*Connected/);
+      assert.doesNotMatch(await evaluate('document.querySelector(".connection-card[aria-label=Claude]").textContent'), /Not installed/);
+      await textButton('General');
+      await wait('document.querySelector("#settings-screen").textContent.includes("Build details")');
+      assert.equal(await evaluate('!!document.querySelector("#settings-screen select")'), false);
+      await click('#quick-theme');
+      await click('[data-theme-choice=system]');
+      await until(() => fixture.theme === 'system', 'System theme was not saved');
+      assert.match(await evaluate('document.querySelector("#quick-theme").title'), /^Theme: System \((Dark|Light)\)$/);
+      await click('#quick-theme');
+      await click('[data-theme-choice=light]');
       await wait('document.documentElement.dataset.theme === "light"');
       await verifyContrast(evaluate);
       assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
@@ -857,7 +878,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.equal(fixture.tray, true);
 
       // The Updates section; 2.0 removed the continuous skill learning toggle.
-      await textButton('Appearance & Startup');
+      await textButton('General');
       await wait('document.querySelector("#settings-screen").textContent.includes("Updates")');
       assert.equal(await evaluate('document.querySelector("#settings-screen").textContent.includes("Continuous skill learning")'), false);
       await wait('document.querySelector("#settings-screen").textContent.includes("SkillDial 1.4.1 is available")');
@@ -901,7 +922,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
 
       // Welcome guide: three steps, opened from Settings, marks onboarding done when closed.
       fixture.onboarded = false;
-      await textButton('Appearance & Startup');
+      await textButton('General');
       await wait('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Back up library"))');
       assert.equal(await evaluate('[...document.querySelectorAll("#settings-screen button")].some(b => b.textContent.includes("Restore from backup"))'), true);
       assert.equal(await evaluate('document.querySelector("#settings-screen [data-restore-file]")?.type'), 'file');
@@ -952,6 +973,9 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.deepEqual(fixture.scopeRequests[0], { scope: 'project', source: 'acme/storefront' });
       await evaluate('document.querySelector("dialog[open]").close()');
       await wait('!document.querySelector("dialog[open]")');
+      assert.equal(await evaluate('document.querySelector("#library-secondary").hidden'), true);
+      await click('[aria-controls=library-secondary]');
+      await wait('document.querySelector("#library-audit").offsetWidth > 0');
       await click('#library-audit');
       await wait('document.querySelector("dialog[open] .audit-score")');
       const audit = await evaluate('document.querySelector("dialog[open]").textContent');
@@ -1062,7 +1086,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelector("dialog[open][data-add-skills-dialog] [data-available-skills]")', 'the + Add skills dialog did not open for a new project');
       assert.match(await evaluate('document.querySelector("[data-active-skills]").textContent'), /No skills in this project yet/);
       assert.equal(await evaluate('document.querySelector("[data-available-skills] [data-row-skill=fixture] .scope-badge").textContent'), 'Global');
-      assert.equal(await evaluate('document.querySelector("[data-available-skills] [data-already-global=fixture]")?.textContent'), 'Already active everywhere');
+      assert.equal(await evaluate('document.querySelector("[data-available-skills] [data-row-skill=fixture] .state-badge")'), null);
       assert.equal(await evaluate('document.querySelector("[data-add-skill=fixture]").textContent'), 'Add anyway');
       await click('[data-add-skill="fixture"]');
       await wait('document.querySelector("[data-active-skills] [data-row-skill=fixture] [data-state=new]")', 'the chosen skill did not move to Active');
@@ -1094,7 +1118,8 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelector(".workspace-detail") && document.querySelector(".workspace-detail") !== window.__detailBeforeScope', 'project did not re-render after the scope switch');
       assert.deepEqual(fixture.scopeRequests[scopesBeforeProjects], { scope: 'project', names: ['fixture'] });
       assert.doesNotMatch(await evaluate('document.querySelector("main").textContent'), /github\/instructions/);
-      assert.match(await evaluate('document.querySelector("[data-umbrella-note]")?.textContent ?? ""'), /umbrella folder once/);
+      assert.equal(await evaluate('document.querySelector(".directory-options .help-popover").hidden'), true);
+      assert.match(await evaluate('document.querySelector(".directory-options .help-popover").textContent'), /umbrella folder once/);
       assert.equal(await evaluate('document.querySelector("#projects-screen .page-heading .actions .btn").hidden'), false);
       // Custom icons and initials appear on the project's skill cards.
       assert.ok(await evaluate('document.querySelector(".workspace-card .skill-glyph")'), 'project skill cards show badges');
@@ -1323,6 +1348,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await size(1280, 820, 1.25);
       await verifyContrast(evaluate);
       await click('#quick-theme');
+      await click('[data-theme-choice=dark]');
       await wait('document.documentElement.dataset.theme === "dark"');
       await verifyContrast(evaluate);
       const baseline = fixture.reads;

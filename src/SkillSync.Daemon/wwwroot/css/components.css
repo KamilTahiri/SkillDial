@@ -71,6 +71,21 @@ input[type="search"]::placeholder, .search-field input::placeholder { text-overf
 .collections .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
 .collection-count { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
 .library-body { gap: 8px; }
+.theme-menu {
+  inset: auto;
+  margin: 0;
+  min-width: 144px;
+  padding: 5px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 18%);
+}
+.theme-menu .btn { width: 100%; justify-content: flex-start; }
+.theme-menu .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.library-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.library-secondary .sort-select { flex: 1 1 auto; width: auto; }
 .library-search-row { display: flex; flex-wrap: wrap; gap: 7px; }
 .library-search-row .search-field { flex: 1 1 180px; }
 .library-filters, .filter-facets, .tag-options {
@@ -338,8 +353,11 @@ mark { background: var(--accent-soft); color: var(--text); border-radius: 2px; }
 .checks { display: grid; gap: 7px; }
 .checks label { display: flex; align-items: flex-start; gap: 8px; }
 .checks input { accent-color: var(--accent); margin-top: 5px; }
-.editor-form { display: grid; gap: 14px; }
-.editor-form textarea { min-height: 72px; }
+.editor-form { display: grid; gap: 9px; }
+.editor-form > [role="status"]:empty, .editor-actions > :empty { display: none; }
+.editor-form .columns { gap: 10px; }
+.global-note { color: var(--muted); font-size: .86rem; }
+.editor-form textarea { min-height: 56px; padding-block: 6px; }
 .editor-form .instructions { min-height: 230px; font-family: var(--mono); font-size: .9rem; }
 .settings-tabs {
   display: flex;
@@ -1637,6 +1655,7 @@ dialog.palette[open] { display: flex; flex-direction: column; max-height: min(56
   color: var(--tone);
   background: color-mix(in srgb, var(--tone) 15%, transparent);
 }
+.doctor-score-chip:not([data-tone]) { --tone: var(--muted); }
 .doctor-score-chip[data-tone="near"] { --tone: var(--warn); }
 .doctor-score-chip[data-tone="over"] { --tone: var(--error); }
 .doctor-report { display: grid; gap: 8px; }
@@ -1765,22 +1784,13 @@ dialog.palette[open] { display: flex; flex-direction: column; max-height: min(56
 dialog.wide-dialog { width: min(980px, calc(100% - 24px)); }
 .script-review {
   --tone: var(--accent);
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 8px;
-  margin-top: 8px;
-  padding: 9px 11px;
-  border-radius: 10px;
-  font-size: .8rem;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: .82rem;
   background: color-mix(in srgb, var(--tone) 10%, transparent);
 }
 .script-review[data-risk="true"] { --tone: var(--warn); }
-.script-review > .ui-icon {
-  width: 17px;
-  height: 17px;
-  color: var(--tone);
-  margin-top: 1px;
-}
+.script-review summary { font-weight: 600; cursor: pointer; color: var(--tone); }
 .frontmatter {
   margin-bottom: 10px;
   border-radius: 8px;
@@ -2136,6 +2146,17 @@ dialog.onboarding { width: min(640px, calc(100vw - 32px)); padding: 0; }
 /* Saved skill improvements. */
 
 /* Library health: always-loaded budget meter, scope badges, library audit and trigger tester. */
+@media (max-width: 600px) {
+  #reader-screen .page-heading.with-badge {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+  }
+  #reader-screen .with-badge .skill-glyph.large { width: 36px; height: 36px; border-radius: 10px; font-size: .9rem; }
+  #reader-screen .page-heading.with-badge > .actions { grid-column: 1 / -1; margin-left: 0; }
+  .library-search-row .search-field { flex-basis: 130px; }
+}
 .library-health-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 /* Split button: one shared frame, the main action and its "?" separated by a hairline divider.
    Each half keeps its own hover and focus ring; the frame lifts as one control. */
