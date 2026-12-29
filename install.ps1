@@ -1,6 +1,6 @@
 
 [CmdletBinding()]
-param([string]$Compiler = $env:SKILLDIAL_ISCC, [switch]$PurgeCache, [string]$OutputDirectory)
+param([string]$Compiler = $env:SKILLDIAL_ISCC, [switch]$PurgeCache, [string]$OutputDirectory, [switch]$NoLaunch)
 
 $ErrorActionPreference = 'Stop'
 $installed = Join-Path $env:LOCALAPPDATA 'SkillDial'
@@ -52,6 +52,12 @@ foreach ($file in Get-ChildItem -LiteralPath $source -File -Recurse) {
 
 # Record this checkout so the in-app updater follows origin/main here (git pull + install.ps1) instead of GitHub Releases.
 @{ path = $PSScriptRoot } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $installed 'source-checkout.json') -Encoding UTF8
+
+# Isolated verification starts the installed app separately with its own --home.
+if ($NoLaunch) {
+    Write-Host "Installed SkillDial $($manifest.version) ($($manifest.files.Count) files verified)."
+    return
+}
 
 $exe = Join-Path $installed 'SkillDial.exe'
 Start-Process -FilePath $exe -WorkingDirectory $installed
