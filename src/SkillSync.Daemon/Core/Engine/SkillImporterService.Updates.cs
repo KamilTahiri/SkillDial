@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using SkillSync.Daemon.Core.Models;
@@ -84,44 +85,91 @@ public sealed partial class SkillImporterService
         {
             if (!force && _updates is { } cached && DateTimeOffset.UtcNow - cached.At < UpdateCacheLifetime) return cached.Updates;
         }
-        // ListSkills returns summaries without passthrough metadata, so each candidate is loaded in full.
-        var imported = _engine.ListSkills().Where(skill => !skill.IsCatalogOnly)
-            .Select(skill => _engine.GetSkill(skill.Name)).OfType<CanonicalSkillModel>()
-            .Where(skill => ImportOrigin(skill) is not null).ToArray();
-        var results = new System.Collections.Concurrent.ConcurrentBag<UpstreamUpdate>();
-        await Parallel.ForEachAsync(imported, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (skill, token) =>
+        var results = new ConcurrentBag<UpstreamUpdate>();
+        await CheckImportsAsync(null, false, force, (_, check) =>
         {
-            try
-            {
-                if (await FindUpdateAsync(skill, token).ConfigureAwait(false) is { } update) results.Add(update);
-            }
-            catch (Exception error) when (!token.IsCancellationRequested && error is CommunitySourceException or InvalidDataException
-                or KeyNotFoundException or ArgumentException or IOException or HttpRequestException or OperationCanceledException)
-            {
-                var (repo, path, revision) = ImportOrigin(skill)!.Value;
-                results.Add(new UpstreamUpdate(skill.Name, skill.GetEffectiveTitle(), repo, path, revision, "", false,
-                    DateTimeOffset.UtcNow, error is OperationCanceledException ? "Source check timed out." : error.Message));
-            }
-        }).ConfigureAwait(false);
+            if (check.Change is not null || check.Info.CheckError is not null) results.Add(check.Info);
+        }, ct).ConfigureAwait(false);
         var list = results.OrderBy(update => update.Title, StringComparer.OrdinalIgnoreCase).ToArray();
         lock (_updatesGate) _updates = (DateTimeOffset.UtcNow, list);
         return list;
     }
 
-    private async Task<UpstreamUpdate?> FindUpdateAsync(CanonicalSkillModel skill, CancellationToken ct)
+    private sealed record UpdateCheck(UpstreamUpdate Info, UpstreamSkill? Change, bool Ignored);
+
+    // Keep only the result needed by each caller. Never retain all downloaded bundles in the inbox cache.
+    private async Task CheckImportsAsync(string? name, bool includeIgnored, bool revalidate, Action<CanonicalSkillModel, UpdateCheck> collect, CancellationToken ct)
     {
-        var (repo, path, revision) = ImportOrigin(skill)!.Value;
+        var imports = name is null
+            ? _engine.ListSkills().Where(item => !item.IsCatalogOnly).Select(item => _engine.GetSkill(item.Name))
+                .OfType<CanonicalSkillModel>().Where(item => ImportOrigin(item) is not null).ToArray()
+            : _engine.GetSkill(name) is { IsCatalogOnly: false } skill && ImportOrigin(skill) is not null
+                ? [skill] : throw new ArgumentException("Choose a skill imported from GitHub.");
+        // Refresh HEAD once per repository, even when a whole pack is inspected together.
+        var heads = new ConcurrentDictionary<string, Lazy<Task<string>>>(StringComparer.OrdinalIgnoreCase);
+        Task<string> Resolve(string repo) => heads.GetOrAdd(repo, key => new(() => ResolveHeadAsync(key, ct, revalidate))).Value;
+        await Parallel.ForEachAsync(imports, new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (item, token) =>
+        {
+            UpdateCheck check;
+            try { check = await ProbeUpdateAsync(item, includeIgnored, token, Resolve).ConfigureAwait(false); }
+            catch (Exception error) when (!token.IsCancellationRequested && error is CommunitySourceException or InvalidDataException
+                or KeyNotFoundException or ArgumentException or IOException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            {
+                var (repo, path, revision) = ImportOrigin(item)!.Value;
+                check = new(new UpstreamUpdate(item.Name, item.GetEffectiveTitle(), repo, path, revision, "", LocalModified(item) ?? true,
+                    DateTimeOffset.UtcNow, error is OperationCanceledException ? "Source check timed out." : error.Message), null, false);
+            }
+            collect(item, check);
+        }).ConfigureAwait(false);
+    }
+
+    private Task<string> ResolveHeadAsync(string repo, CancellationToken ct, bool revalidate)
+    {
         var parts = repo.Split('/');
-        var latest = await _indexer.ResolveCommitAsync(parts[0], parts[1], "HEAD", ct).ConfigureAwait(false);
-        if (latest == revision || skill.Passthrough.GetValueOrDefault("import_ignored_revision")?.ToString() == latest) return null;
+        return _indexer.ResolveCommitAsync(parts[0], parts[1], "HEAD", ct, revalidate);
+    }
+
+    private async Task<UpdateCheck> ProbeUpdateAsync(CanonicalSkillModel skill, bool includeIgnored, CancellationToken ct,
+        Func<string, Task<string>>? resolve = null)
+    {
+        var (repo, path, revision) = ImportOrigin(skill) ?? throw new ArgumentException("This skill was not imported from GitHub.");
+        var parts = repo.Split('/');
+        var latest = await (resolve?.Invoke(repo) ?? ResolveHeadAsync(repo, ct, false)).ConfigureAwait(false);
+        var ignored = skill.Passthrough.GetValueOrDefault("import_ignored_revision")?.ToString() == latest;
+        var info = new UpstreamUpdate(skill.Name, skill.GetEffectiveTitle(), repo, path, revision, latest,
+            LocalModified(skill) ?? true, DateTimeOffset.UtcNow);
+        if (latest == revision || (ignored && !includeIgnored)) return new(info, null, ignored);
         var index = await _indexer.GetIndexAsync(parts[0], parts[1], latest, ct).ConfigureAwait(false);
         var document = SelectDocument(index, path);
         var upstream = await ReadUpstreamSkillAsync(index, document, ct).ConfigureAwait(false);
         var importedHash = skill.Passthrough.GetValueOrDefault("import_hash")?.ToString();
-        if (importedHash is not null && importedHash == upstream.Hash) return null;
-        var localHash = skill.Passthrough.GetValueOrDefault("import_content_hash")?.ToString();
-        var localModified = localHash is null || localHash != ContentFingerprint(skill);
-        return new UpstreamUpdate(skill.Name, skill.GetEffectiveTitle(), repo, document.Path, revision, latest, localModified, DateTimeOffset.UtcNow);
+        return new(info with { Path = document.Path }, importedHash == upstream.Hash ? null : upstream, ignored);
+    }
+
+    internal static bool? LocalModified(CanonicalSkillModel skill) =>
+        skill.Passthrough.GetValueOrDefault("import_content_hash")?.ToString() is { Length: > 0 } hash
+            ? hash != ContentFingerprint(skill) : null;
+
+    internal sealed record ImportInspection(string Name, string Status, string CurrentRevision, string? LatestRevision,
+        bool? LocalModified, bool? UpdateAvailable, bool Ignored, IReadOnlyList<ScriptFinding> ChangedScripts,
+        IReadOnlyList<string> SkippedFiles, string? CheckError);
+
+    internal async Task<ImportInspection[]> InspectUpdatesAsync(string? name, CancellationToken ct)
+    {
+        var results = new ConcurrentBag<ImportInspection>();
+        await CheckImportsAsync(name, true, true, (skill, check) =>
+        {
+            var (info, change, ignored) = check;
+            var unavailable = info.CheckError is not null;
+            bool? local = skill.Passthrough.GetValueOrDefault("import_content_hash")?.ToString() is { Length: > 0 }
+                ? info.LocalModified : null;
+            var status = unavailable ? "Source unavailable" : local == true ? "Local changes"
+                : change is not null ? "Update available" : "Up to date";
+            results.Add(new(skill.Name, status, info.CurrentRevision, unavailable ? null : info.LatestRevision,
+                local, unavailable ? null : change is not null, ignored, change is null ? [] : ChangedScripts(skill, change.Model),
+                change?.Skipped ?? [], info.CheckError));
+        }, ct).ConfigureAwait(false);
+        return results.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
     }
 
     /// <summary>Fingerprint of the parts an update replaces, stored at import so later local edits can be recognised.</summary>
@@ -149,10 +197,9 @@ public sealed partial class SkillImporterService
     public async Task<UpstreamUpdateDiff> GetUpdateDiffAsync(string name, CancellationToken ct = default)
     {
         var skill = _engine.GetSkill(name) ?? throw new KeyNotFoundException("That skill was not found.");
-        var update = await FindUpdateAsync(skill, ct).ConfigureAwait(false) ?? throw new KeyNotFoundException("This skill is up to date.");
-        var parts = update.Repo.Split('/');
-        var index = await _indexer.GetIndexAsync(parts[0], parts[1], update.LatestRevision, ct).ConfigureAwait(false);
-        var upstream = await ReadUpstreamSkillAsync(index, SelectDocument(index, update.Path), ct).ConfigureAwait(false);
+        var check = await ProbeUpdateAsync(skill, false, ct).ConfigureAwait(false);
+        var update = check.Info;
+        var upstream = check.Change ?? throw new KeyNotFoundException("This skill is up to date.");
         var files = upstream.Model.SupportingFiles.Keys.Union(skill.SupportingFiles.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Select(path => new UpdateFileChange(path,
                 !skill.SupportingFiles.TryGetValue(path, out var local) ? "added"

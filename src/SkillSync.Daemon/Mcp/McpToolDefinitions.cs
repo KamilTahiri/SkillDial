@@ -10,7 +10,8 @@ public static class McpToolDefinitions
     /// <summary>Tools that only read: clients may auto-approve them (MCP readOnlyHint).</summary>
     internal static readonly IReadOnlySet<string> ReadOnlyTools = new HashSet<string>(StringComparer.Ordinal)
     {
-        "list_skills", "get_skill", "list_tags", "inspect_projects", "find_community_skills", "preview_community_skill", "audit", "test_skill_trigger"
+        "list_skills", "get_skill", "list_tags", "inspect_projects", "find_community_skills", "preview_community_skill", "audit", "test_skill_trigger",
+        "inspect_diagnostics", "inspect_skill_updates"
     };
 
     private static readonly JsonArray CachedToolsArray = BuildToolsArray();
@@ -99,7 +100,7 @@ public static class McpToolDefinitions
               },
               {
                 "name": "get_skill",
-                "description": "Reads one skill: metadata, Markdown body, companion file paths and content_hash (pass it to save_skill as expected_hash).",
+                "description": "Reads metadata, import origin, local edits, body, file paths and content_hash for save_skill.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {
@@ -112,7 +113,7 @@ public static class McpToolDefinitions
               },
               {
                 "name": "save_skill",
-                "description": "Creates a skill, or updates an existing one, and syncs it to every AI tool and project that uses it. Updating an existing skill requires expected_hash (content_hash from get_skill or your last save_skill); without it, or when the skill changed meanwhile, nothing is written: re-read, merge, retry. Omitted fields keep their values. New skills need description and instructions_markdown.",
+                "description": "Create and sync (needs description and instructions_markdown), or edit with expected_hash from get_skill. Omitted fields stay unchanged. On conflict re-read, merge and retry.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {
@@ -124,6 +125,15 @@ public static class McpToolDefinitions
                     "summary_short": { "type": "string", "maxLength": 1024, "description": "Short summary for Codex." },
                     "instructions_markdown": { "type": "string", "minLength": 1, "description": "Markdown body without frontmatter." },
                     "tags": { "type": "array", "items": { "type": "string" }, "description": "Replaces all tags: 1-3 existing lowercase tags (list_tags). Omit on minor edits." },
+                    "appearance": {
+                      "type": "object", "description": "One badge: initials or reset true, icon, or base64 PNG/JPEG/WebP up to 256 KiB.",
+                      "properties": {
+                        "initials": { "type": "boolean" }, "reset": { "type": "boolean" },
+                        "icon": { "type": "string", "enum": ["pencil", "terminal", "code", "git-branch", "cube", "gamepad", "globe", "shield", "database", "sparkles", "wrench", "book", "layers", "palette", "layout", "bug", "rocket", "folder", "chart", "cloud", "lock", "chat", "zap", "flask", "puzzle", "cpu", "image", "music", "compass", "robot", "mail", "calendar", "search", "heart", "star", "box"] },
+                        "image": { "type": "string", "maxLength": 350000 }
+                      },
+                      "additionalProperties": false
+                    },
                     "allowed_tools": { "type": "array", "items": { "type": "string" }, "description": "Claude allowed-tools patterns." },
                     "files": { "type": "object", "description": "Companion files keyed by path under scripts/, resources/, references/ or examples/; value is the text, or null to delete." }
                   },
@@ -280,6 +290,26 @@ public static class McpToolDefinitions
                     "confirm_scripts": { "type": "boolean", "description": "Only after the user agreed to import its scripts." },
                     "confirm_skipped": { "type": "boolean", "description": "User approved the listed omissions." }
                   },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "name": "inspect_diagnostics",
+                "description": "Read sync health, grouped activity, recovery copies or Trash. Defaults to health.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "sections": { "type": "array", "items": { "type": "string", "enum": ["health", "activity", "backups", "trash"] } }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "name": "inspect_skill_updates",
+                "description": "Check one or all GitHub imports for updates, local edits and changed scripts.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": { "name": { "type": "string", "minLength": 1 } },
                   "additionalProperties": false
                 }
               },

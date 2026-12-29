@@ -272,11 +272,11 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
     [
         "list_skills", "get_skill", "save_skill", "delete_skill", "set_skill_delivery", "list_tags", "manage_tags",
         "inspect_projects", "configure_project", "find_community_skills", "preview_community_skill", "import_skill",
-        "audit", "test_skill_trigger"
+        "audit", "test_skill_trigger", "inspect_diagnostics", "inspect_skill_updates"
     ];
 
     [Fact]
-    public async Task McpSurfaceIsFourteenToolsWithoutLegacyNamesOrSelfUpdate()
+    public async Task McpSurfaceIsSixteenToolsWithoutLegacyNamesOrSelfUpdate()
     {
         await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
         var rpc = new McpJsonRpcHandler(engine, null, engine.Discovery);
@@ -295,6 +295,9 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
         }
         Assert.Contains("list_tags", McpToolDefinitions.ReadOnlyTools);
         Assert.Contains("inspect_projects", McpToolDefinitions.ReadOnlyTools);
+        Assert.Contains("inspect_diagnostics", McpToolDefinitions.ReadOnlyTools);
+        Assert.Contains("inspect_skill_updates", McpToolDefinitions.ReadOnlyTools);
+        Assert.Equal(10, McpToolDefinitions.ReadOnlyTools.Count);
         Assert.DoesNotContain("manage_tags", McpToolDefinitions.ReadOnlyTools);
         Assert.DoesNotContain("configure_project", McpToolDefinitions.ReadOnlyTools);
 
@@ -306,9 +309,11 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
             Assert.Contains("Unknown tool", refused);
         }
 
-        // The bootstrap pre-approves exactly this surface and stays short.
+        // Advertising opt-in inspections must not expand the Claude bootstrap's existing permissions.
+        var preapproved = Surface.Except(["inspect_diagnostics", "inspect_skill_updates"]).ToArray();
+        Assert.Equal(14, preapproved.Length);
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
-        Assert.Equal(Surface.Select(name => "mcp__skilldial__" + name).OrderBy(name => name), bootstrap.Targets.Claude.AllowedTools.OrderBy(name => name));
+        Assert.Equal(preapproved.Select(name => "mcp__skilldial__" + name).OrderBy(name => name), bootstrap.Targets.Claude.AllowedTools.OrderBy(name => name));
         Assert.True(bootstrap.InstructionsMarkdown.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length < 500);
         Assert.DoesNotContain("propose_skill_improvement", bootstrap.InstructionsMarkdown);
         foreach (var tool in Surface.Where(tool => bootstrap.InstructionsMarkdown.Contains('`' + tool + '`')))

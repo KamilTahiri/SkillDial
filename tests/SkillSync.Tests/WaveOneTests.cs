@@ -202,9 +202,10 @@ public sealed class WaveOneTests : IDisposable
         Assert.Empty(failure.LatestRevision);
     }
 
-    private sealed class TwoCommitGitHub : HttpMessageHandler
+    internal sealed class TwoCommitGitHub : HttpMessageHandler
     {
         public bool Offline { get; set; }
+        public string Head { get; set; } = CommitB;
         public ConcurrentQueue<Uri> Requests { get; } = new();
 
         private static byte[] Tarball(string commit, Dictionary<string, string> files)
@@ -227,7 +228,7 @@ public sealed class WaveOneTests : IDisposable
             var path = Uri.UnescapeDataString(uri.AbsolutePath);
             HttpResponseMessage Ok(HttpContent content) => new(HttpStatusCode.OK) { Content = content };
             if (path == "/repos/fixture/repo/commits/HEAD")
-                return Task.FromResult(Ok(new StringContent(JsonSerializer.Serialize(new { sha = CommitB }))));
+                return Task.FromResult(Ok(new StringContent(JsonSerializer.Serialize(new { sha = Head }))));
             var commits = new Dictionary<string, Dictionary<string, string>>
             {
                 [CommitA] = new()

@@ -42,13 +42,13 @@ try {
   await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'skilldial-live-verify', version: '1' } });
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
 
-  // 0. The 2.0 surface: 14 tools, read-only ones annotated, about 3k tokens of schema, no legacy names.
+  // 0. The MCP surface: 16 tools, read-only ones annotated, about 3.5k tokens of schema, no legacy names.
   const expected = ['list_skills', 'get_skill', 'save_skill', 'delete_skill', 'set_skill_delivery', 'list_tags', 'manage_tags', 'inspect_projects',
-    'configure_project', 'find_community_skills', 'preview_community_skill', 'import_skill', 'audit', 'test_skill_trigger'];
-  const readOnly = ['list_skills', 'get_skill', 'list_tags', 'inspect_projects', 'find_community_skills', 'preview_community_skill', 'audit', 'test_skill_trigger'];
+    'configure_project', 'find_community_skills', 'preview_community_skill', 'import_skill', 'audit', 'test_skill_trigger', 'inspect_diagnostics', 'inspect_skill_updates'];
+  const readOnly = ['list_skills', 'get_skill', 'list_tags', 'inspect_projects', 'find_community_skills', 'preview_community_skill', 'audit', 'test_skill_trigger', 'inspect_diagnostics', 'inspect_skill_updates'];
   const listed = (await rpc('tools/list', {})).tools ?? [];
   const names = listed.map(item => item.name).sort();
-  check(JSON.stringify(names) === JSON.stringify([...expected].sort()), `tools/list has the 14 tools (${names.length}: ${names.join(', ')})`);
+  check(JSON.stringify(names) === JSON.stringify([...expected].sort()), `tools/list has the 16 tools (${names.length}: ${names.join(', ')})`);
   check(listed.every(item => (item.annotations?.readOnlyHint === true) === readOnly.includes(item.name)), 'readOnlyHint marks exactly the read-only tools');
   const schemaChars = JSON.stringify(listed).length;
   check(schemaChars < 13000, `tools/list is ${schemaChars} characters (~${Math.round(schemaChars / 3.6)} tokens)`);

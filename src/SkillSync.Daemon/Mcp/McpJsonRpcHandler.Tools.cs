@@ -78,6 +78,9 @@ public sealed partial class McpJsonRpcHandler
             tags = skill.Tags,
             scope = skill.Scope,
             import_source = skill.ImportSource,
+            import_path = skill.Passthrough.GetValueOrDefault("import_path")?.ToString(),
+            import_revision = skill.Passthrough.GetValueOrDefault("import_revision")?.ToString(),
+            local_modified = SkillImporterService.LocalModified(skill),
             always_loaded_tokens = ContextBudget.SkillTokens(skill),
             provider_tokens = ContextBudget.ForProviders(skill),
             targets = skill.Targets,
@@ -128,12 +131,18 @@ public sealed partial class McpJsonRpcHandler
         var slug = args["name"]?.GetValue<string>() ?? throw new ArgumentException("Parameter 'name' is required.");
         var expectedHash = args["expected_hash"]?.GetValue<string>();
         var files = ReadFileEdits(args);
+        var appearance = PrepareAppearance(args["appearance"] as JsonObject);
         var existing = _syncEngine.GetSkill(slug);
         if (existing is not null && !existing.IsCatalogOnly)
         {
             if (string.IsNullOrWhiteSpace(expectedHash))
                 throw new ArgumentException($"Skill '{slug}' already exists. Read it with get_skill and pass its content_hash as expected_hash to update it " +
                     "(or choose another name for a new skill). Nothing was written.");
+            if (appearance is not null && args.All(field => field.Key is "name" or "expected_hash" or "appearance"))
+            {
+                var current = await _syncEngine.EditAppearanceAsync(slug, expectedHash, appearance, ct).ConfigureAwait(false);
+                return SaveResult(current, "updated", "Badge updated. Skill content and delivery unchanged.", null);
+            }
             var saved = await _syncEngine.EditSkillAsync(slug, updated =>
             {
                 if (args["title"] is { } title) updated.Title = title.GetValue<string>().Trim();
@@ -149,14 +158,7 @@ public sealed partial class McpJsonRpcHandler
                     else updated.SupportingFiles[path] = content;
                 }
             }, "mcp:save_skill", ct, null, expectedHash).ConfigureAwait(false);
-            return JsonSerializer.Serialize(new
-            {
-                status = "updated",
-                name = saved.Name,
-                revision = saved.Revision,
-                content_hash = ContentHasher.ComputeContentHash(saved),
-                message = $"Skill '{saved.Name}' updated and synced."
-            }, IndentedJson);
+            return SaveResult(saved, "updated", $"Skill '{saved.Name}' updated and synced.", appearance);
         }
 
         var model = new CanonicalSkillModel
@@ -182,14 +184,39 @@ public sealed partial class McpJsonRpcHandler
         }
 
         var created = await _syncEngine.CreateSkillAsync(model, "mcp:save_skill", ct).ConfigureAwait(false);
+        return SaveResult(created, "created", $"Skill '{created.Name}' created and synced to every enabled AI tool.", appearance);
+    }
+
+    private static string SaveResult(CanonicalSkillModel skill, string status, string message, Action<string>? appearance)
+    {
+        try { appearance?.Invoke(skill.Name); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            // A sidecar failure cannot roll back a completed skill save. Return the new hash for a badge-only retry.
+            message += " The badge could not be saved. Retry with appearance and the returned content_hash.";
+            status = "appearance_failed";
+        }
         return JsonSerializer.Serialize(new
         {
-            status = "created",
-            name = created.Name,
-            revision = created.Revision,
-            content_hash = ContentHasher.ComputeContentHash(created),
-            message = $"Skill '{created.Name}' created and synced to every enabled AI tool."
+            status, name = skill.Name, revision = skill.Revision, content_hash = ContentHasher.ComputeContentHash(skill), message
         }, IndentedJson);
+    }
+
+    private Action<string>? PrepareAppearance(JsonObject? input)
+    {
+        if (input is null) return null;
+        if (input.Count == 1)
+        {
+            if (input["reset"]?.GetValue<bool>() == true || input["initials"]?.GetValue<bool>() == true)
+                return key => _appearance.Reset(key);
+            if (input["icon"]?.GetValue<string>() is { } icon) return key => _appearance.SetIcon(key, icon);
+            if (input["image"]?.GetValue<string>() is { } image)
+            {
+                SkillAppearanceService.DecodeImage(image, out _); // Validate before writing any skill content.
+                return key => _appearance.SetImage(key, image);
+            }
+        }
+        throw new ArgumentException("Choose exactly one appearance: icon, image, initials true or reset true.");
     }
 
     /// <summary>

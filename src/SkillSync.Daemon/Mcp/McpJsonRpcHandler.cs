@@ -24,17 +24,23 @@ public sealed partial class McpJsonRpcHandler
     private readonly SyncEngine _syncEngine;
     private readonly SkillImporterService _importer;
     private readonly ProviderDiscoveryService _discovery;
+    private readonly SkillAppearanceService _appearance;
+    private readonly MultiRootFileWatcher? _watcher;
 
     public McpJsonRpcHandler(
         SyncEngine syncEngine,
         SkillImporterService? importer = null,
         ProviderDiscoveryService? discovery = null,
-        WorkspaceService? workspaces = null)
+        WorkspaceService? workspaces = null,
+        SkillAppearanceService? appearance = null,
+        MultiRootFileWatcher? watcher = null)
     {
         _syncEngine = syncEngine;
         _importer = importer ?? new SkillImporterService(syncEngine);
         _discovery = discovery ?? syncEngine.Discovery;
         _workspaceService = workspaces;
+        _appearance = appearance ?? new SkillAppearanceService(_discovery);
+        _watcher = watcher;
     }
 
     private WorkspaceService? _workspaceService;
@@ -257,6 +263,8 @@ public sealed partial class McpJsonRpcHandler
                 "find_community_skills" => await ExecuteFindCommunitySkillsAsync(arguments, ct).ConfigureAwait(false),
                 "preview_community_skill" => await ExecutePreviewCommunitySkillAsync(arguments, ct).ConfigureAwait(false),
                 "import_skill" => await ExecuteImportSkillAsync(arguments, ct).ConfigureAwait(false),
+                "inspect_diagnostics" => await ExecuteDiagnosticsAsync(arguments, ct).ConfigureAwait(false),
+                "inspect_skill_updates" => await ExecuteSkillUpdatesAsync(arguments, ct).ConfigureAwait(false),
                 "audit" => ExecuteAudit(arguments),
                 "test_skill_trigger" => ExecuteTestSkillTrigger(arguments),
                 _ => throw new ArgumentException($"Unknown tool '{toolName}'.")

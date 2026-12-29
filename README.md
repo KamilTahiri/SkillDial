@@ -20,7 +20,7 @@ Built natively for Windows 11 · .NET 8 + WebView2 · local-first: no account, n
 - **Keeps projects in step with tags.** Subscribe a project to a tag such as `#backend`: every skill with that tag syncs there, including ones you tag later, and untagging withdraws them. Need the same set in several places? **+ Add directory** links more folders (umbrellas included) to one project. Moved or renamed a project folder? SkillDial follows it on the same drive; for another drive, **Relocate folder…** keeps its skills and settings.
 - **Reviews community skills before install.** Explore searches skills.sh and GitHub and flags scripts *before* anything is written.
 - **Syncs both ways safely.** Edit a skill in SkillDial or in any tool's folder; the others follow. SkillDial never overwrites a copy you edited: it becomes a side-by-side review.
-- **Works from chat.** A local MCP server (14 tools, about 3k tokens) lets your assistant search, preview, import, create and place skills.
+- **Works from chat.** A local MCP server (16 tools, about 3.5k tokens) lets your assistant search, preview, import, create and place skills.
 
 ## Why not just `npx skills` or symlinks?
 

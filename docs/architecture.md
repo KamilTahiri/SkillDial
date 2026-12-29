@@ -7,7 +7,7 @@ SkillDial is a single .NET 8 Windows process: a WinForms window hosting WebView2
         │  read/write their own folders            │  MCP over stdio
         ▼                                            ▼
  MultiRootFileWatcher ──► SyncEngine ◄── SkillDial.exe mcp-stdio ──named pipe──► McpJsonRpcHandler
-   (debounced saves,        │   ▲                                                 (14 tools, prompts,
+   (debounced saves,        │   ▲                                                 (16 tools, prompts,
     ignores *.skillsync-tmp)│   │ transpilers: Canonical · Claude · Gemini · Codex  resources)
                             ▼   │
              ~/.skilldial/skills/<name>/  ← single source of truth (SKILL.md + bundle files)

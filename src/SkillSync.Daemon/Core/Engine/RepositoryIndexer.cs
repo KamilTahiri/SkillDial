@@ -125,7 +125,7 @@ public sealed class RepositoryIndexer
     }
 
     /// <summary>Resolves a branch, tag or SHA to a commit, revalidating cached refs with ETags (304 responses cost no quota).</summary>
-    public async Task<string> ResolveCommitAsync(string owner, string repo, string gitRef, CancellationToken ct)
+    public async Task<string> ResolveCommitAsync(string owner, string repo, string gitRef, CancellationToken ct, bool revalidate = false)
     {
         if (Regex.IsMatch(gitRef, @"\A[0-9a-fA-F]{40}\z")) return gitRef.ToLowerInvariant();
         var directory = RepoDirectory(owner, repo);
@@ -135,7 +135,7 @@ public sealed class RepositoryIndexer
         {
             var refs = ReadRefs(directory);
             refs.TryGetValue(gitRef, out var cached);
-            if (cached is not null && DateTimeOffset.UtcNow - cached.CheckedAt < _refLifetime) return cached.Sha;
+            if (!revalidate && cached is not null && DateTimeOffset.UtcNow - cached.CheckedAt < _refLifetime) return cached.Sha;
 
             // Branch and tag names resolve through Git's own protocol (ls-refs), which does not count against the
             // GitHub REST quota. Short SHAs and anything ls-refs cannot answer fall back to the REST API below.

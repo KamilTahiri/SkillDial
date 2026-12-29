@@ -351,27 +351,44 @@ public sealed partial class SyncEngine : IAsyncDisposable
         var slug = RequireSlug(name);
         return RunAsync(async () =>
         {
-            ProtectSystemSkill(slug, originator);
-            // Runs on the single writer queue and reads the canonical files from disk, so the checks below compare against
-            // exactly what this edit replaces: no other SkillDial write can land between the check and the save.
-            var current = await LoadCurrentAsync(slug, GetEntry(slug)).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException($"Managed skill '{slug}' was not found.");
-            ProtectSystemCategory(current, originator);
-            if (expectedRevision is not null && expectedRevision != current.Revision)
-            {
-                throw new SkillConflictException($"Skill '{slug}' changed since it was opened.");
-            }
-            if (!string.IsNullOrWhiteSpace(expectedHash) && !ContentHasher.MatchesContentHash(current, expectedHash))
-            {
-                throw new SkillConflictException(
-                    $"Conflict: skill '{slug}' was changed by someone else since you read it (expected_hash '{expectedHash.Trim()}', " +
-                    $"current content_hash '{ContentHasher.ComputeContentHash(current)}'). Nothing was written. Call get_skill " +
-                    "again, merge your changes into the current content, then retry save_skill with the new content_hash as expected_hash.");
-            }
-
+            var current = await LoadForEditAsync(slug, originator, expectedRevision, expectedHash).ConfigureAwait(false);
             patch(current);
             return await SaveAndProjectAsync(slug, current, originator).ConfigureAwait(false);
         }, ct);
+    }
+
+    // Badge-only changes use the same permission and concurrency checks without projecting a new revision.
+    internal Task<CanonicalSkillModel> EditAppearanceAsync(string name, string expectedHash, Action<string> apply, CancellationToken ct)
+    {
+        var slug = RequireSlug(name);
+        return RunAsync(async () =>
+        {
+            var current = await LoadForEditAsync(slug, "mcp:save_skill", null, expectedHash).ConfigureAwait(false);
+            apply(slug);
+            return current;
+        }, ct);
+    }
+
+    private async Task<CanonicalSkillModel> LoadForEditAsync(string slug, string originator, long? expectedRevision, string? expectedHash)
+    {
+        ProtectSystemSkill(slug, originator);
+        // Runs on the single writer queue and reads the canonical files from disk, so the checks below compare against
+        // exactly what this edit replaces: no other SkillDial write can land between the check and the save.
+        var current = await LoadCurrentAsync(slug, GetEntry(slug)).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Managed skill '{slug}' was not found.");
+        ProtectSystemCategory(current, originator);
+        if (expectedRevision is not null && expectedRevision != current.Revision)
+        {
+            throw new SkillConflictException($"Skill '{slug}' changed since it was opened.");
+        }
+        if (!string.IsNullOrWhiteSpace(expectedHash) && !ContentHasher.MatchesContentHash(current, expectedHash))
+        {
+            throw new SkillConflictException(
+                $"Conflict: skill '{slug}' was changed by someone else since you read it (expected_hash '{expectedHash.Trim()}', " +
+                $"current content_hash '{ContentHasher.ComputeContentHash(current)}'). Nothing was written. Call get_skill " +
+                "again, merge your changes into the current content, then retry save_skill with the new content_hash as expected_hash.");
+        }
+        return current;
     }
 
     public Task<CanonicalSkillModel> SetProviderAsync(string name, ProviderType provider, bool enabled, string originator,

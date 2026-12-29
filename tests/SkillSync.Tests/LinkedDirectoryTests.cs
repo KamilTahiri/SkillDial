@@ -339,6 +339,6 @@ public sealed class LinkedDirectoryTests : IDisposable
 
         var error = await Call(rpc, "configure_project", new { path = Folder("Other"), join_project = "Nope" }, expectError: true);
         Assert.Contains("inspect_projects", error.GetValue<string>());
-        Assert.Equal(14, McpToolDefinitions.GetToolsJsonArray().Count);
+        Assert.Equal(16, McpToolDefinitions.GetToolsJsonArray().Count);
     }
 }

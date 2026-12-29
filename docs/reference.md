@@ -68,7 +68,7 @@ Skills you installed with `npx skills add` are linked to their upstream the firs
 
 ## Read the Library
 
-- **My Skills** (yours), **Active & Synced** (everything that reaches a tool), **Built-in & Templates** (OpenAI, Anthropic and Google built-ins found on disk, read-only; copy one to make it yours) and **System**. Tags, filters, instruction search (name matches first, then tags, descriptions and instructions) and a Ctrl+K command palette.
+- **My Skills** (yours), **Global skills** (global scope, including pending syncs, with delivery shown on each card), **Built-in & Templates** (OpenAI, Anthropic and Google built-ins found on disk, read-only; copy one to make it yours) and **System**. Tags, filters, instruction search (name matches first, then tags, descriptions and instructions) and a Ctrl+K command palette.
 - **Tool icons on a card** show where the skill is present. An icon with a dot is the tool the skill was adopted from: its *original copy*, which SkillDial keeps in step but never overwrites. Hover an icon for details.
 - **History**: 30 revisions per skill with diff and restore. Deleted skills go to a restorable trash.
 - **Library backup**: Settings › *Back up library* saves every personal skill with its tags, scope, sync choices and badge in one `.skillpack.zip`; *Restore from backup…* brings them back unchanged on any PC. Project folders, history and caches are not included.
@@ -77,13 +77,19 @@ Skills you installed with `npx skills add` are linked to their upstream the firs
 
 ## Use SkillDial from chat: MCP tools
 
-SkillDial connects to Claude, Codex, Gemini/Antigravity and Cursor automatically (Settings › Connections). Assistants get 14 tools, about 3k tokens of definitions; every skill is also an MCP prompt and resource.
+SkillDial connects to Claude, Codex, Gemini/Antigravity and Cursor automatically (Settings › Connections). Assistants get 16 tools with about 3.5k tokens of definitions. Every skill is also an MCP prompt and resource.
 
 | Read-only (clients may auto-approve) | Writing |
 |---|---|
-| `list_skills`, `get_skill`, `list_tags`, `inspect_projects`, `find_community_skills`, `preview_community_skill`, `audit`, `test_skill_trigger` | `save_skill`, `delete_skill`, `set_skill_delivery`, `manage_tags`, `configure_project`, `import_skill` |
+| `list_skills`, `get_skill`, `list_tags`, `inspect_projects`, `find_community_skills`, `preview_community_skill`, `audit`, `test_skill_trigger`, `inspect_diagnostics`, `inspect_skill_updates` | `save_skill`, `delete_skill`, `set_skill_delivery`, `manage_tags`, `configure_project`, `import_skill` |
 
 - `save_skill` needs the skill's current `expected_hash` to update it, so an assistant cannot overwrite an edit it has not seen.
+- To change a badge, pass one `appearance` field to `save_skill`. Use `{"icon":"book"}`, `{"image":"<base64>"}` (PNG, JPEG or WebP up to 256 KiB), or `{"initials":true}` or `{"reset":true}` to return to the title initials. Badge-only changes leave the revision and exports intact.
+- The `list_skills` filter `category=synced` still selects delivered skills. Use `scope=global` for the Library tab.
+- `get_skill` includes `import_source`, `import_path`, `import_revision` and `local_modified` (null without an import baseline).
+- `inspect_diagnostics` defaults to health. Request any combination with `{"sections":["health","activity","backups","trash"]}`. Activity groups destinations by operation. Check `can_restore` before recommending recovery.
+- `inspect_skill_updates` checks GitHub imports, optionally filtered by `name`. Check both `local_modified` and `update_available` when local edits and an upstream change coincide. Review `changed_scripts` before applying updates in the app.
+- The two inspections use the MCP client's permissions. The bootstrap keeps its existing Claude approvals. Applying updates and permanently deleting recovery copies or Trash require confirmation in the app.
 - `import_skill` asks for confirmation when a skill ships scripts and returns the exact commit (`revision`); calling it again with that `revision` imports exactly what was previewed.
 - The `00-skilldial-bootstrap` skill teaches assistants these rules and to use the tools instead of copying files between tool folders.
 

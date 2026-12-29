@@ -272,9 +272,9 @@ public sealed class TagFollowAndRelocateTests : IDisposable
         var follow = listed["projects"]!.AsArray().Single(item => item!["name"]!.GetValue<string>() == "follow")!;
         Assert.Equal(3, follow["from_tags"]!.AsObject().Count);
 
-        // A typo is never silently followed; the tool surface stays at 14 tools.
+        // A typo is never silently followed; the tool surface stays at 16 tools.
         var error = await Call(rpc, "configure_project", new { path = Project("typo"), tags = new[] { "infrx" } }, expectError: true);
         Assert.Contains("list_tags", error.GetValue<string>());
-        Assert.Equal(14, McpToolDefinitions.GetToolsJsonArray().Count);
+        Assert.Equal(16, McpToolDefinitions.GetToolsJsonArray().Count);
     }
 }
