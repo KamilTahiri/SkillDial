@@ -98,14 +98,21 @@ public static class ContextBudget
     // Estimate each exported listing once, regardless of how many client folders mirror it.
     public static ProviderTokens ForProviders(CanonicalSkillModel skill)
     {
-        if (!skill.IsGlobal || skill.IsCatalogOnly) return new(0, 0, 0);
+        return skill.IsGlobal ? ListingCosts(skill) : new(0, 0, 0);
+    }
+
+    // Projects choose their own providers independently of the global delivery switches.
+    public static ProviderTokens ListingCosts(CanonicalSkillModel skill)
+    {
+        if (skill.IsCatalogOnly) return new(0, 0, 0);
+        var project = skill.Scope == CanonicalSkillModel.ScopeProject;
         int Estimate(string description) => (int)Math.Ceiling((skill.Name.Length + 2 + description.Length) / 4.0);
         return new(
-            skill.Targets.Claude.Enabled
+            project || skill.Targets.Claude.Enabled
                 ? (int)Math.Ceiling(Math.Min(DescriptionCharacters(skill), skill.Name.Length + 2 + ClaudeTranspiler.ListingLimit) / 4.0)
                 : 0,
-            skill.Targets.Gemini.Enabled ? Estimate(GeminiTranspiler.BuildSingleLineDescription(skill.Description, skill.WhenToUse)) : 0,
-            skill.Targets.Codex.Enabled ? Estimate(CodexTranspiler.BuildConciseDescription(skill)) : 0);
+            project || skill.Targets.Gemini.Enabled ? Estimate(GeminiTranspiler.BuildSingleLineDescription(skill.Description, skill.WhenToUse)) : 0,
+            project || skill.Targets.Codex.Enabled ? Estimate(CodexTranspiler.BuildConciseDescription(skill)) : 0);
     }
 
     public static ContextBudgetReport Calculate(IEnumerable<CanonicalSkillModel> library)

@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { Latest, rankByQuery, skillKey, tagSlug } from '../state.js';
+import { byProvider, Latest, rankByQuery, skillKey, tagSlug } from '../state.js';
 import { icon } from '../icons.js';
 import { h, button, heading, field, modal, busy, notify, errorText, confirmAction, copy, fill, helpButton, relativeTime } from '../ui.js';
 import { applyScope } from './libraryHealth.js';
@@ -201,7 +201,6 @@ export function createWorkspaces(root, app) {
         h('div', { class: 'workspace-card-meta' }, !(global && isActive(key)) && scopeChip(skill),
           viaTagNow && tags.map(tag => h('span', { class: 'via-badge', 'data-via-tag': tag,
             title: 'Synced automatically because this project follows #' + tag + '.' }, 'via #' + tag)),
-          chosen.has(key) && h('span', { class: 'via-badge manual', 'data-manual': key, title: 'Added to this project by hand.' }, 'Added manually'),
           isNew && h('span', { class: 'state-badge', 'data-state': 'new' }, 'New · Save & sync to apply'),
           leaving && h('span', { class: 'state-badge', 'data-state': 'leaving' }, excluded.has(key) ? 'Excluded · will be removed' : 'Will be removed'),
           parent && h('span', { class: 'state-badge', 'data-state': 'inherited', 'data-served-umbrella': key,
@@ -351,7 +350,7 @@ export function createWorkspaces(root, app) {
     activeSearch.addEventListener('input', renderSkills);
     tagFilter.addEventListener('change', renderSkills);
     const targetBoxes = h('div', { class: 'workspace-targets', role: 'group', 'aria-label': 'Project folders to write' },
-      data.targets.map(target => h('label', { class: 'chip-toggle' },
+      byProvider(data.targets, target => target.id).map(target => h('label', { class: 'chip-toggle' },
         h('input', { type: 'checkbox', checked: targets.has(target.id), 'data-target': target.id,
           onchange: event => { if (event.target.checked) targets.add(target.id); else targets.delete(target.id); dirty(); } }),
         target.label)));
@@ -442,7 +441,7 @@ export function createWorkspaces(root, app) {
         h('div', { class: 'workspace-active-tools', role: 'search', 'aria-label': 'Active skills' }, activeSearch, tagFilter),
         activeList),
       h('div', { class: 'settings-group' }, h('h3', {}, 'Write skills to'), targetBoxes,
-        h('small', { class: 'field-help' }, 'Claude, Codex/Antigravity and Gemini are written by default. Cursor and Copilot read the Claude and agents folders.')),
+        h('small', { class: 'field-help' }, 'Codex, Gemini and Claude are written by default. Cursor and Copilot read the Claude and agents folders.')),
       h('div', { class: 'settings-group' }, h('h3', {}, 'Git'),
         h('label', { class: 'checkbox-row' }, keepLocalBox, ' Keep local (add generated skill folders to .git/info/exclude)'),
         h('small', { class: 'field-help' }, gitRepo

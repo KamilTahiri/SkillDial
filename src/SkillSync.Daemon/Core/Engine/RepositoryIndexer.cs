@@ -284,11 +284,12 @@ public sealed class RepositoryIndexer
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         Dictionary<string, IndexedFile> files;
+        Dictionary<string, string>? archiveText = null;
         string mode;
         bool truncated;
         try
         {
-            (files, truncated) = await DownloadTarballAsync(owner, repo, sha, timeout.Token).ConfigureAwait(false);
+            (files, truncated, archiveText) = await DownloadTarballAsync(owner, repo, sha, timeout.Token).ConfigureAwait(false);
             mode = "tarball";
         }
         catch (Exception error) when (error is CommunitySourceException or InvalidDataException or HttpRequestException ||
@@ -299,7 +300,7 @@ public sealed class RepositoryIndexer
         }
 
         var partial = new RepositoryIndex(owner, repo, sha, mode, DateTimeOffset.UtcNow, files, [], null, null, null, truncated);
-        var documents = await ClassifyAsync(partial, timeout.Token).ConfigureAwait(false);
+        var documents = await ClassifyAsync(partial, archiveText, timeout.Token).ConfigureAwait(false);
         var readme = files.Keys.Where(path => !path.Contains('/') && Path.GetFileNameWithoutExtension(path).Equals("README", StringComparison.OrdinalIgnoreCase))
             .OrderBy(path => path.Length).FirstOrDefault();
         string? excerpt = null;
@@ -318,7 +319,7 @@ public sealed class RepositoryIndexer
         return index;
     }
 
-    private async Task<(Dictionary<string, IndexedFile> Files, bool Truncated)> DownloadTarballAsync(string owner, string repo, string sha,
+    private async Task<(Dictionary<string, IndexedFile> Files, bool Truncated, Dictionary<string, string> Documents)> DownloadTarballAsync(string owner, string repo, string sha,
         CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get,
@@ -382,12 +383,15 @@ public sealed class RepositoryIndexer
         // downloaded when opened. The archive order is arbitrary, so this is decided once every skill folder is known.
         var skillFolders = files.Keys.Where(path => SkillDocumentClassifier.Classify(path) == "skill").Select(SkillDirectoryPrefix)
             .Where(prefix => prefix.Length > 0).ToHashSet(StringComparer.Ordinal);
-        foreach (var (path, content) in documents)
-        {
-            if (SkillDocumentClassifier.Classify(path) != "skill" && InsideAny(path, skillFolders)) continue;
-            await WriteBlobAsync(BlobPath(owner, repo, sha, path), content).ConfigureAwait(false);
-        }
-        return (files, truncated);
+        // Each blob is independent. Bound concurrent writes and publish the index only after they all finish.
+        await Parallel.ForEachAsync(documents, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct },
+            async (entry, _) =>
+            {
+                var (path, content) = entry;
+                if (SkillDocumentClassifier.Classify(path) != "skill" && InsideAny(path, skillFolders)) return;
+                await WriteBlobAsync(BlobPath(owner, repo, sha, path), content).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        return (files, truncated, documents);
     }
 
     private static bool InsideAny(string path, HashSet<string> folders)
@@ -421,7 +425,7 @@ public sealed class RepositoryIndexer
         return (files, truncated);
     }
 
-    private async Task<List<IndexedDocument>> ClassifyAsync(RepositoryIndex index, CancellationToken ct)
+    private async Task<List<IndexedDocument>> ClassifyAsync(RepositoryIndex index, IReadOnlyDictionary<string, string>? archiveText, CancellationToken ct)
     {
         var paths = index.Files.Keys.Order(StringComparer.Ordinal).ToArray();
         var skillDirectories = paths.Where(path => SkillDocumentClassifier.Classify(path) == "skill")
@@ -449,26 +453,35 @@ public sealed class RepositoryIndexer
                 var stored = index.Mode == "tarball" || Interlocked.Increment(ref reads) <= MaxFallbackMetadataReads;
                 if (stored && index.Files[path].Size <= MaxTextFileBytes)
                 {
-                    try { text = await ReadTextAsync(index, path, token).ConfigureAwait(false); }
+                    // The archive already yielded decoded UTF-8. Avoid reopening every blob we just wrote.
+                    try
+                    {
+                        text = archiveText is not null && archiveText.TryGetValue(path, out var decoded)
+                            ? decoded : await ReadTextAsync(index, path, token).ConfigureAwait(false);
+                    }
                     catch (Exception error) when (error is InvalidDataException or CommunitySourceException or KeyNotFoundException) { }
                 }
-                var (files, excluded) = kind == "skill" ? Bundle(index, path, skillDirectories) : ([], []);
+                var (files, excluded) = kind == "skill" ? Bundle(index, paths, path, skillDirectories) : ([], []);
                 documents[position] = SkillDocumentClassifier.Describe(path, kind, text, index.Repo, files, excluded);
             }).ConfigureAwait(false);
         return documents.OfType<IndexedDocument>().ToList();
     }
 
-    private static (IReadOnlyList<string> Files, IReadOnlyList<string> Excluded) Bundle(RepositoryIndex index, string skillPath,
+    private static (IReadOnlyList<string> Files, IReadOnlyList<string> Excluded) Bundle(RepositoryIndex index, string[] paths, string skillPath,
         HashSet<string> skillDirectories)
     {
         var prefix = SkillDirectoryPrefix(skillPath);
         var nested = skillDirectories.Where(other => other.Length > prefix.Length && other.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
         var files = new List<string>();
         var excluded = new List<string>();
-        foreach (var (path, file) in index.Files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        // Paths are already sorted for classification. Only scan this folder's contiguous range.
+        var start = Array.BinarySearch(paths, prefix, StringComparer.Ordinal);
+        for (var i = start < 0 ? ~start : start; i < paths.Length; i++)
         {
-            if (path == skillPath || !path.StartsWith(prefix, StringComparison.Ordinal) ||
-                nested.Any(other => path.StartsWith(other, StringComparison.Ordinal))) continue;
+            var path = paths[i];
+            if (!path.StartsWith(prefix, StringComparison.Ordinal)) break;
+            if (path == skillPath || nested.Any(other => path.StartsWith(other, StringComparison.Ordinal))) continue;
+            var file = index.Files[path];
             var relative = path[prefix.Length..];
             if (!file.Text || file.Size > MaxTextFileBytes || !IsBundlePath(relative)) { excluded.Add(relative); continue; }
             if (files.Count >= MaxBundleFiles) { excluded.Add(relative); continue; }

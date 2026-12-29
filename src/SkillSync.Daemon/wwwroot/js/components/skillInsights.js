@@ -20,7 +20,7 @@ export async function copySkillPrompt(app, key) {
 }
 
 const when = value => new Date(value).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-export const doctorTone = score => score >= 85 ? 'ok' : score >= 60 ? 'near' : 'over';
+export const doctorTone = score => score >= 80 ? 'ok' : score >= 60 ? 'near' : 'over';
 
 /** Compact Skill Doctor summary for the Reader inspector. */
 export function doctorPanel(skill) {

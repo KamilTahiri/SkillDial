@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { COLLECTIONS, PROVIDERS, Latest, deployment, syncPriority, originalLabel, installedProviders, matchesFilters, inCollection, isBuiltInProtocol, skillKey, targetIssues, slugify, tagSlug, rankByQuery } from '../state.js';
+import { COLLECTIONS, PROVIDERS, PROVIDER_ORDER, Latest, deployment, syncPriority, originalLabel, installedProviders, matchesFilters, inCollection, isBuiltInProtocol, skillKey, targetIssues, slugify, tagSlug, rankByQuery } from '../state.js';
 import { icon, PROVIDER_NAMES } from '../icons.js';
 import { highlighted } from '../markdown.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
@@ -33,12 +33,16 @@ export function createLibrary(root, app) {
   const search = h('input', { type: 'search', id: 'library-search', class: 'input', 'aria-label': 'Search skills',
     placeholder: 'Search skills, tags, and instructions', oninput: () => scheduleSearch() });
   responsivePlaceholder(search, 'Search skills, tags, and instructions', 'Search skills… (/)');
-  const filtersButton = button([icon('filters'), 'Tags & filters'], toggleFilters, '', {
-    id: 'library-filters-toggle', 'aria-expanded': 'false', 'aria-controls': 'library-filters'
-  });
+  const tagsButton = panelButton('tags', 'Tags', 'tag');
+  const filtersButton = panelButton('filters', 'Filters', 'filters');
+  function panelButton(id, label, glyph) {
+    return button([icon(glyph), label, h('span', { class: 'filter-count', hidden: true })],
+      () => togglePanel(id), '', { id: 'library-' + id + '-toggle', 'aria-expanded': 'false', 'aria-controls': 'library-' + id });
+  }
   const navigation = h('nav', { class: 'collections', 'aria-label': 'Skill collections' });
   const active = h('div', { class: 'chips active-filters', 'aria-label': 'Active filters' });
-  const filterPanel = h('section', { class: 'library-filters', id: 'library-filters', 'aria-label': 'Tags and filters', hidden: true });
+  const tagPanel = h('section', { class: 'library-filters', id: 'library-tags', 'aria-label': 'Tags', hidden: true });
+  const filterPanel = h('section', { class: 'library-filters', id: 'library-filters', 'aria-label': 'Filters', hidden: true });
   const tagOptions = h('div', { class: 'chips tag-options', role: 'group', 'aria-label': 'Filter by tags' });
   const tagMode = select([['all', 'Match all tags'], ['any', 'Match any tag']], 'all', {
     'aria-label': 'Tag matching', onchange: event => setFilter('tagMode', event.target.value)
@@ -73,24 +77,26 @@ export function createLibrary(root, app) {
     }
     toggleTag(tag);
   }), 'small');
-  filterPanel.append(h('div', { class: 'filter-tools' }, tagSearch, tagMode, manage), tagOptions, h('div', { class: 'filter-facets' },
+  tagPanel.append(h('div', { class: 'filter-tools' }, tagSearch, tagMode, manage), tagOptions);
+  filterPanel.append(h('div', { class: 'filter-facets' },
     h('label', {}, 'Origin', origin), h('label', {}, 'Provider', provider),
     h('label', {}, 'Sync status', status), h('label', {}, 'Scope', scope)));
-  filterPanel.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      toggleFilters();
-      filtersButton.focus();
-    }
-  });
+  const panels = { tags: [tagPanel, tagsButton], filters: [filterPanel, filtersButton] };
+  for (const [id, [panel, trigger]] of Object.entries(panels)) {
+    panel.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        togglePanel(id);
+        trigger.focus();
+      }
+    });
+  }
   const readSetting = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
   const writeSetting = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Preferences are optional. */ } };
   let sortOrder = readSetting('skilldial.library.sort', 'name');
   let scores = {};
   const scoring = new Latest();
   async function loadScores() {
-    scoring.cancel();
-    if (sortOrder !== 'issues') return;
     const job = scoring.begin();
     try {
       const result = await api.doctorScores(allScope || !['user', 'synced'].includes(collection), job.signal);
@@ -103,7 +109,6 @@ export function createLibrary(root, app) {
     sortOrder, { class: 'select sort-select', 'aria-label': 'Sort skills', title: 'Sort skills', onchange: event => {
       sortOrder = event.target.value;
       writeSetting('skilldial.library.sort', sortOrder);
-      loadScores();
       render();
     } });
   // Select mode: checkboxes stay hidden until the user clicks Select, so the library list stays clean.
@@ -204,9 +209,9 @@ export function createLibrary(root, app) {
   const more = button(icon('more'), () => showSecondary(secondary.hidden), 'icon-only',
     { 'aria-label': 'More library actions', title: 'More library actions', 'aria-controls': secondary.id });
   const searchRow = h('div', { class: 'library-search-row', role: 'search', 'aria-label': 'Library' },
-    h('div', { class: 'search-field' }, search), filtersButton, newSkill, more);
+    h('div', { class: 'search-field' }, search), tagsButton, filtersButton, newSkill, more);
   root.append(h('div', { class: 'stack library-body' }, count, searchRow, secondary,
-    healthRow, navigation, filterPanel, active, selectBar, collectionView));
+    healthRow, navigation, tagPanel, filterPanel, active, selectBar, collectionView));
 
   // Reparent the existing controls so selections, shortcuts and help keep their state.
   const smallWindow = matchMedia('(max-width: 600px)');
@@ -233,11 +238,13 @@ export function createLibrary(root, app) {
   smallWindow.addEventListener('change', fitActions);
   fitActions();
 
-  function toggleFilters() {
-    filterPanel.hidden = !filterPanel.hidden;
-    filtersButton.setAttribute('aria-expanded', String(!filterPanel.hidden));
-    if (!filterPanel.hidden) renderFilterPanel();
-    else tagSearch.value = '';
+  function togglePanel(id) {
+    for (const [key, [panel, trigger]] of Object.entries(panels)) {
+      panel.hidden = key !== id || !panel.hidden;
+      trigger.setAttribute('aria-expanded', String(!panel.hidden));
+    }
+    if (tagPanel.hidden) tagSearch.value = '';
+    renderFilterPanel();
   }
 
   function setFilter(key, value) {
@@ -395,14 +402,19 @@ export function createLibrary(root, app) {
       ...filters.tags.map(tag => h('button', { type: 'button', class: 'chip', 'aria-label': 'Remove filter #' + tag,
         'data-control': 'active-tag-' + tag, onclick: () => {
           toggleTag(tag);
-          (root.querySelector('[data-control="filter-tag-' + CSS.escape(tag) + '"]') ?? filtersButton).focus({ preventScroll: true });
+          (root.querySelector('[data-control="filter-tag-' + CSS.escape(tag) + '"]') ?? tagsButton).focus({ preventScroll: true });
         } }, '#' + tag, ' ×')),
       ...current.map(key => chip(labels[key], () => setFilter(key, ''))),
       query && button('Clear search', () => { search.value = ''; scheduleSearch(); search.focus(); }, 'quiet small'),
       ...(allScope ? [chip('All skills', () => { allScope = false; render(); })] : []),
       ...(allScope || current.length || filters.tags.length ? [button('Clear filters', clear, 'quiet small', { 'data-control': 'clear-filters' })] : [])
     );
-    if (!filterPanel.hidden) renderFilterPanel();
+    for (const [trigger, total] of [[tagsButton, filters.tags.length], [filtersButton, current.length + Number(allScope)]]) {
+      const badge = trigger.querySelector('.filter-count');
+      badge.hidden = !total;
+      badge.textContent = total ? String(total) : '';
+    }
+    if (!filterPanel.hidden || !tagPanel.hidden) renderFilterPanel();
     if (state === 'error') {
       results.replaceChildren(h('div', { class: 'empty' }, errorText(problem), button('Try again', loadMatches)));
     } else if (state === 'loading' || state === 'searching') {
@@ -429,7 +441,8 @@ export function createLibrary(root, app) {
         const companions = skill.file_count ?? Object.keys(skill.supporting_files ?? {}).length;
         const project = skill.scope === 'project';
         const metadata = h('span', { class: 'chips' }, builtInBadge(skill), projectScopeBadge(skill),
-          sortOrder === 'issues' && Number.isFinite(scores[key]) && h('span', { class: 'doctor-score-chip', 'data-tone': doctorTone(scores[key]) }, 'Doctor ' + scores[key]),
+          h('span', { class: 'doctor-score-chip', 'data-tone': Number.isFinite(scores[key]) ? doctorTone(scores[key]) : null },
+            Number.isFinite(scores[key]) ? 'Doctor ' + scores[key] : 'Doctor —'),
           tokenChip(skill),
           companions > 0 && bundleBadge(companions, { paths: skill.supporting_paths ?? Object.keys(skill.supporting_files ?? {}) }),
           tags.slice(0, 2).map(tag => h('span', { class: 'chip' }, '#' + tag)),
@@ -448,7 +461,8 @@ export function createLibrary(root, app) {
         const syncLabel = id => project ? SYNC_NAMES[id] + ' · Project-only in ' + skill.project_targets[id].join(', ')
           : sync.originals.includes(id) ? originalLabel(id, sync.original(id))
           : (sync.issues.includes(id) ? 'Partially synced to ' : 'Synced to ') + SYNC_NAMES[id];
-        const present = project ? Object.keys(skill.project_targets ?? {}) : [...sync.originals, ...sync.synced];
+        const present = PROVIDER_ORDER.filter(id => project ? skill.project_targets?.[id]?.length
+          : sync.originals.includes(id) || sync.synced.includes(id));
         const showPills = syncView && !project;
         const providers = h('div', { class: 'result-providers' },
           cappedList(present, { max: 3, title: project ? 'Project providers' : 'Synced to', noun: 'more AI tools',
@@ -646,10 +660,6 @@ function showTagManager(app, initialTags, onUsage) {
   render(initialTags);
   const manager = modal('Manage tags', body);
   manager.classList.add('tag-manager');
-  const close = manager.querySelector('.dialog-head button');
-  close.replaceChildren(icon('close'));
-  close.setAttribute('aria-label', 'Close');
-  close.title = 'Close';
 }
 
 /** Keep the first project visible and disclose the complete list on demand. */
@@ -665,13 +675,16 @@ export function projectScopeBadge(skill) {
 }
 
 function listingCost(skill) {
-  const costs = skill.provider_tokens;
+  const project = skill.scope === 'project';
+  const costs = project ? skill.project_provider_tokens : skill.provider_tokens;
   if (!costs) return skill.always_loaded_tokens > 0
     ? h('span', { class: 'chip token-chip' }, '~' + skill.always_loaded_tokens + ' tokens before formatting') : null;
   if (!(costs.claude || costs.gemini || costs.codex)) return null;
-  return h('span', { class: 'token-chip', title: 'Estimated global tokens per chat. Gemini includes Antigravity.' },
-    ...[['Claude', costs.claude], ['Gemini', costs.gemini], ['Codex', costs.codex]]
-      .map(([name, count]) => h('span', { class: 'chip' }, name + ' ' + (count ? '~' + count : '0'))));
+  return h('span', { class: 'token-chip', 'data-project-cost': project, title: project
+    ? 'Estimated description tokens per chat only in linked projects using each provider. Zero global cost.'
+    : 'Estimated global tokens per chat. Gemini includes Antigravity.' },
+    project && h('small', {}, 'In project'),
+    PROVIDER_ORDER.map(id => h('span', { class: 'chip' }, PROVIDER_NAMES[id] + ' ' + (costs[id] ? '~' + costs[id] : '0'))));
 }
 function tokenChip(skill) {
   return isBuiltInProtocol(skill) ? null : listingCost(skill);

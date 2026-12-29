@@ -127,6 +127,9 @@ public sealed class LibraryScopeAndProjectsTests : IDisposable
         Assert.Equal(new ProviderTokens(14, 2, 2), budget.ProviderTokens);
         Assert.Equal(new ProviderTokens(14, 0, 2), budget.Packs.Single().Skills.First().ProviderTokens);
         Assert.Equal(new ProviderTokens(0, 0, 0), ContextBudget.ForProviders(project));
+        project.Targets.Claude.Enabled = false;
+        Assert.Equal(new ProviderTokens(4, 4, 4), ContextBudget.ListingCosts(project));
+        Assert.Equal(budget.ProviderTokens, ContextBudget.Calculate([item, other, project]).ProviderTokens);
     }
 
     [Fact]

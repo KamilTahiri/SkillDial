@@ -1,3 +1,4 @@
+import { doctorTone } from './skillInsights.js';
 import { providerBreakdown } from './libraryHealth.js';
 import { api } from '../api.js';
 import { renderMarkdown } from '../markdown.js';
@@ -142,11 +143,11 @@ export function createEditorWorkspace({ isNew, instructions, description, trigge
   function renderDoctor(report) {
     scoreChip.hidden = false;
     scoreChip.textContent = report.score;
-    scoreChip.dataset.tone = report.score >= 85 ? 'ok' : report.score >= 60 ? 'near' : 'over';
+    scoreChip.dataset.tone = doctorTone(report.score);
     const grouped = ['error', 'warning', 'info'].map(severity => report.findings.filter(finding => finding.severity === severity));
     doctorBody.replaceChildren(...[
-      h('div', { class: 'doctor-score', 'data-tone': report.score >= 85 ? 'ok' : report.score >= 60 ? 'near' : 'over' },
-        h('strong', {}, report.score), h('span', {}, report.score >= 85 ? 'Looks healthy' : report.score >= 60 ? 'A few things to fix' : 'Needs work')),
+      h('div', { class: 'doctor-score', 'data-tone': doctorTone(report.score) },
+        h('strong', {}, report.score), h('span', {}, { ok: 'Looks healthy', near: 'A few things to fix', over: 'Needs work' }[doctorTone(report.score)])),
       report.findings.length === 0 && h('p', { class: 'muted' }, 'No problems found: provider rules, links, overlap, secrets and scripts all check out.'),
       ...grouped.flat().map(finding => h('div', { class: 'doctor-finding', 'data-severity': finding.severity },
         icon(finding.severity === 'error' ? 'close' : finding.severity === 'warning' ? 'info' : 'check'),

@@ -260,6 +260,7 @@ async function fixtureServer() {
       if (route === '/community/preview') {
         const path = url.searchParams.get('path');
         fixture.prefetched.set(path, (fixture.prefetched.get(path) ?? 0) + 1);
+        if (path === 'remote-0') await delay(700);
         if (path.startsWith('Slow')) { await slowPreview; fixture.slowFinished = true; }
         if (path.startsWith('Broken')) { await delay(200); return send({ error: 'Upstream unavailable' }, 503); }
         const title = path.split('/')[0];
@@ -479,7 +480,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await verifyContrast(evaluate);
       await click('#new-skill');
       await wait('document.querySelectorAll(".budget-meter").length === 3');
-      assert.equal(await evaluate('document.querySelector(".doctor-score-chip").textContent'), 'Not assessed');
+      assert.equal(await evaluate('document.querySelector(".editor-workspace .doctor-score-chip").textContent'), 'Not assessed');
       await textButton('Cancel');
       await wait('!document.querySelector("#library-screen").hidden');
       assert.match(await evaluate('document.querySelector(".library-row").textContent'), /Disabled/);
@@ -488,6 +489,8 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         assert.equal(await evaluate('document.body.textContent.includes("[object HTML")'), false);
       const rowCount = () => evaluate('document.querySelectorAll("#library-results .result-button").length');
       await assertNoSerializedElements();
+      await wait('document.querySelectorAll(".library-row .doctor-score-chip[data-tone]").length === 3');
+      assert.equal(await evaluate('document.querySelector(".library-row .doctor-score-chip[data-tone=ok]") !== null'), true);
       assert.equal(await evaluate('document.querySelectorAll(".collections button").length'), 4);
       assert.ok(await evaluate('[...document.querySelectorAll(".collections button")].every(tab => tab.getBoundingClientRect().width > 0)'));
       assert.equal(await evaluate('document.querySelectorAll("[data-route] svg").length'), 4);
@@ -529,9 +532,9 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelectorAll(".library-row .result-button")[1].dataset.control === "row-fixture"');
       await evaluate('const sortBack = document.querySelector(".sort-select"); sortBack.value="name"; sortBack.dispatchEvent(new Event("change"))');
 
-      await textButton('Tags & filters');
+      await click('#library-tags-toggle');
       assert.equal(await evaluate('document.querySelector("dialog[open]")'), null);
-      assert.equal(await evaluate('document.querySelectorAll("#library-filters .tag-options").length'), 1);
+      assert.equal(await evaluate('document.querySelectorAll("#library-tags .tag-options").length'), 1);
       assert.equal(await evaluate('document.querySelector("[data-tag=system], [data-tag=skilldial], [data-tag=meta-skill]")'), null);
       await click('[data-tag="one"]');
       assert.equal(await rowCount(), 1);
@@ -541,11 +544,16 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await evaluate('const mode = document.querySelector("[aria-label=\\"Tag matching\\"]"); mode.value = "any"; mode.dispatchEvent(new Event("change"));');
       assert.equal(await rowCount(), 3);
       await assertNoSerializedElements();
+      assert.equal(await evaluate('document.querySelector("#library-tags-toggle .filter-count").textContent'), '2');
+      await click('#library-filters-toggle');
+      await evaluate('const facet = document.querySelector(".filter-facets select"); facet.selectedIndex = 1; facet.dispatchEvent(new Event("change"))');
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".filter-count")].map(e => e.textContent)'), ['2', '1']);
+      await click('#library-tags-toggle');
       await textButton('Clear filters');
       assert.equal(await evaluate('document.querySelectorAll(".active-filters button.chip").length'), 0);
       await evaluate('document.querySelector("[data-tag=one]").focus()');
       await key('Escape');
-      await wait('document.querySelector("#library-filters").hidden && document.activeElement.id === "library-filters-toggle"');
+      await wait('document.querySelector("#library-tags").hidden && document.activeElement.id === "library-tags-toggle"');
 
       await evaluate('document.querySelector(".result-button").focus()');
       await key('Enter');
@@ -630,7 +638,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelector("#reader-screen .skill-badge-button .skill-glyph")?.dataset.badge === "initials"', 'reader badge did not return to initials');
       assert.ok(await evaluate('[...document.querySelectorAll("#reader-screen button")].some(b => b.textContent.includes("Copy skill prompt"))'));
       await textButton('Edit skill');
-      await wait('document.querySelector(".doctor-score-chip")?.textContent === "100"');
+      await wait('document.querySelector(".editor-workspace .doctor-score-chip")?.textContent === "100"');
       // Editor 2.0: write pane with toolbar and budget meters beside the live preview.
       await wait('document.querySelector(".editor-workspace .editor-toolbar") && document.querySelectorAll(".budget-meter").length === 3');
       await wait('document.querySelector(".editor-side .markdown")?.textContent.length > 0');
@@ -649,7 +657,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('!document.querySelector("dialog.palette")');
       await key('k', 2, 'KeyK');
       await wait('document.querySelector("dialog.palette[open]")');
-      await click('.palette-close');
+      await click('.palette [aria-label=Close]');
       await wait('!document.querySelector("dialog.palette")');
       await key('k', 2, 'KeyK');
       await wait('document.querySelector("dialog.palette[open]") && document.activeElement.classList.contains("palette-input")');
@@ -814,6 +822,12 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         return document.querySelectorAll("#explore-screen .result-row").length === 95 && !document.querySelector(".load-more-sentinel"); })()`, 'skills.sh pages did not load on scroll');
       assert.equal(await evaluate('document.querySelector(".explore-count-text").textContent'), '95 featured skills from skills.sh — type to search the full directory');
       assert.deepEqual(fixture.skillsShPages, [0, 40, 80]);
+      await click('.explore-results .result-button');
+      await wait('document.querySelector(".preview-skeleton .skeleton-tabs")');
+      await evaluate('document.querySelectorAll(".explore-results .result-button")[1].click()');
+      await wait('document.querySelector("#explore-preview h2")?.textContent === "remote-1 review"');
+      await delay(750);
+      assert.equal(await evaluate('document.querySelector("#explore-preview h2").textContent'), 'remote-1 review');
       await click('[data-mode="curated"]');
       await wait('document.querySelector(".repo-card") && !document.querySelector(".explore-results.is-stale")', 'curated sources did not come back');
       await evaluate('scrollTo(0, 0)');
@@ -962,13 +976,13 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await size(480, 600, 1);
       await wait('innerHeight === 600');
       await click('#context-budget-meter');
-      await wait('document.querySelector("dialog[open] .budget-pack[data-pack=\'acme/storefront\'] [data-pack-action=project]")');
-      assert.match(await evaluate('document.querySelector("dialog[open] .budget-summary").textContent'), /6\.0k tokens before provider formatting/);
-      assert.match(await evaluate('document.querySelector(".budget-summary .provider-costs").textContent'), /Codex ~1200/);
-      assert.match(await evaluate('document.querySelector(".budget-skills .provider-costs").textContent'), /Antigravity 0Codex ~400/);
-      await click('dialog[open] .budget-pack[data-pack="acme/storefront"] [data-pack-action=project]');
-      await until(() => fixture.scopeRequests.length === 1, 'Pack scope was not sent');
-      assert.deepEqual(fixture.scopeRequests[0], { scope: 'project', source: 'acme/storefront' });
+      await wait('document.querySelector("dialog[open] .budget-skills")');
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".provider-gauge [role=meter]")].map(e => e.ariaValueNow)'), ['1200', '3000', '6000']);
+      assert.match(await evaluate('document.querySelector(".gauge-scale").textContent'), /2\.0k comfortable4\.0k limit/);
+      assert.match(await evaluate('document.querySelector(".budget-skills .provider-costs").textContent'), /Codex ~400Gemini and Antigravity 0Claude ~1600/);
+      assert.equal(await evaluate('document.querySelector(".budget-skills button").ariaLabel'), 'Edit storefront-ui');
+      assert.equal(await evaluate('document.querySelector("[data-pack-action]")'), null);
+      assert.equal(await evaluate('document.querySelector(".dialog-head [title=Close]").textContent'), '');
       await evaluate('document.querySelector("dialog[open]").close()');
       await wait('!document.querySelector("dialog[open]")');
       assert.equal(await evaluate('document.querySelector("#library-secondary").hidden'), true);
@@ -1225,7 +1239,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await until(() => fixture.workspaceUpdate?.tags?.join() === 'three', 'the followed tag was not saved: ' + JSON.stringify(fixture.workspaceUpdate));
       assert.deepEqual(fixture.workspaceUpdate.skills, ['conflicted']);
       await wait('document.querySelector("[data-autosync] [data-followed-tag=three]") && document.querySelector("[data-row-skill=mirrored] [data-via-tag=three]")', 'auto-sync chip or via badge missing');
-      assert.ok(await evaluate('!!document.querySelector("[data-row-skill=conflicted] [data-manual=conflicted]")'), 'hand-picked skills say Added manually');
+      assert.ok(await evaluate('!document.querySelector("[data-row-skill=conflicted] [data-manual=conflicted]")'), 'direct additions have no redundant provenance badge');
       // The project list refreshes after the detail, so wait for its summary instead of reading it once.
       await wait('/#three/.test(document.querySelector(".workspace-tab.active, .workspace-tab[aria-current=true], .workspace-tab")?.textContent ?? "")',
         'the project tab does not show #three');
@@ -1316,7 +1330,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         state.inCollection({ name: "00-skilldial-bootstrap", source_category: "system" }, "user", { synced: [] }),
         state.inCollection({ name: "other-system", source_category: "system" }, "user", { synced: [] })])`), [true, false]);
       assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => list.builtInBadge({ name: "00-skilldial-bootstrap", source_category: "system", always_loaded_tokens: 120, provider_tokens: { claude: 120, gemini: 123, codex: 40 } })
-        .filter(Boolean).map(node => node.textContent))`), ['Built-in', 'Claude ~120Gemini ~123Codex ~40']);
+        .filter(Boolean).map(node => node.textContent))`), ['Built-in', 'Codex ~40Gemini ~123Claude ~120']);
       // skills.sh commands and links.
       assert.deepEqual(await evaluate('import("/js/skillsCli.js").then(cli => ["npx skills add vercel-labs/agent-skills --skill frontend-design", "pnpm dlx skills add a/b@pdf", "https://skills.sh/acme/kit/lint", "npx skills add acme/kit", "react hooks", "owner/repo"].map(cli.parseSkillsCommand))'),
         [{ repo: 'vercel-labs/agent-skills', skill: 'frontend-design' }, { repo: 'a/b', skill: 'pdf' }, { repo: 'acme/kit', skill: 'lint' }, { repo: 'acme/kit', skill: null }, null, null]);
@@ -1382,7 +1396,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         return { icons: [...status.querySelectorAll('[data-synced-provider]')].map(e => e.dataset.syncedProvider),
           original: [...status.querySelectorAll('[data-original-provider]')].map(e => e.title), pending: status.querySelector('.result-status')?.textContent ?? null };
       })()`);
-      assert.deepEqual(adoptedRow, { icons: ['claude', 'codex', 'gemini'], original: ['Claude — original copy (kept untouched by SkillDial)'], pending: null });
+      assert.deepEqual(adoptedRow, { icons: ['codex', 'gemini', 'claude'], original: ['Claude — original copy (kept untouched by SkillDial)'], pending: null });
 
       // Inspect-only first launch: the sheet shows the budget, findings and the sync preview; nothing is written until Enable sync.
       fixture.manyProviders = false;

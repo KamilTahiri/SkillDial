@@ -75,8 +75,7 @@ export function createSettings(root, app) {
       const rank = items.some(item => item.client.is_registered) ? 0
         : items.some(item => item.available) || provider?.is_installed ? 1 : 2;
       return { id, label, items, provider, synced, issues, rank };
-    }).filter(group => group.items.length || group.provider)
-      .sort((a, b) => a.rank - b.rank || b.synced - a.synced);
+    }).filter(group => group.items.length || group.provider);
     const active = groups.filter(group => group.rank < 2);
     const missing = groups.filter(group => group.rank === 2);
     fill(content,

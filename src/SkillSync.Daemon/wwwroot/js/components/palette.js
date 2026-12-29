@@ -1,4 +1,4 @@
-import { h } from '../ui.js';
+import { h, closeButton } from '../ui.js';
 import { icon } from '../icons.js';
 import { skillKey, isBuiltInProtocol } from '../state.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
@@ -38,8 +38,7 @@ export function openPalette(app, commands) {
   const list = h('ul', { class: 'palette-list', id: 'palette-list', role: 'listbox', 'aria-label': 'Results' });
   const dialog = h('dialog', { class: 'palette', 'aria-label': 'Command palette' },
     h('div', { class: 'palette-search' }, icon('search'), input,
-      h('button', { type: 'button', class: 'palette-close', 'aria-label': 'Close command palette', title: 'Close (Esc)',
-        onclick: () => dialog.close() }, h('kbd', {}, 'Esc'), icon('close'))),
+      closeButton()),
     list,
     h('footer', { class: 'palette-foot' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' to move'),
       h('span', {}, h('kbd', {}, '↵'), ' to run'), h('span', {}, h('kbd', {}, 'Ctrl'), h('kbd', {}, 'K'), ' to toggle')));

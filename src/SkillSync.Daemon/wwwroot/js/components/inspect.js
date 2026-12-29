@@ -1,6 +1,7 @@
+import { byProvider } from '../state.js';
 import { api } from '../api.js';
 import { icon } from '../icons.js';
-import { h, button, busy, notify, errorText, dismissible } from '../ui.js';
+import { h, button, closeButton, busy, notify, errorText, dismissible } from '../ui.js';
 
 const KIND = {
   differs: { label: 'Different text', tone: 'warn' },
@@ -45,7 +46,7 @@ export async function showInspection(app, { onEnabled } = {}) {
     h('header', { class: 'onboarding-head' },
       h('img', { class: 'brand-logo', src: '/img/skilldial-logo.svg', alt: '', width: 28, height: 28 }),
       h('h2', { id: 'inspect-title', tabindex: '-1' }, 'Inspect-only: nothing has been written'),
-      h('span', { class: 'mode-badge' }, icon('info'), 'Read-only')),
+      h('span', { class: 'mode-badge' }, icon('info'), 'Read-only'), closeButton()),
     body, h('footer', { class: 'onboarding-foot' }, feedback, stay, enable));
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dismissible(dialog));
@@ -64,7 +65,7 @@ export async function showInspection(app, { onEnabled } = {}) {
 
 function render(report) {
   const preview = report.enable_sync;
-  const tools = report.tools.filter(tool => tool.installed || tool.skills_found);
+  const tools = byProvider(report.tools).filter(tool => tool.installed || tool.skills_found);
   const findings = report.findings.filter(item => item.kind !== 'shared');
   const shared = report.findings.length - findings.length;
   return [
@@ -112,7 +113,7 @@ export function promptEnableSync(app) {
     dialog.close();
   }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
   dialog.append(h('form', { method: 'dialog', class: 'dialog-body stack' },
-    h('h2', { id: 'inspect-prompt-title' }, 'Enable sync to make changes'),
+    h('div', { class: 'spread' }, h('h2', { id: 'inspect-prompt-title' }, 'Enable sync to make changes'), closeButton()),
     h('p', {}, 'SkillDial is in Inspect-only mode, so it has not written to your AI tool folders. ' +
       'Turn on sync to edit, import or place skills; SkillDial then adopts the skills it found and keeps every tool in step.'),
     feedback,

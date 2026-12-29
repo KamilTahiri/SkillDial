@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { icon } from '../icons.js';
-import { h, button, busy, notify, errorText, copy, dismissible } from '../ui.js';
-import { PROVIDER_LABELS } from '../state.js';
+import { h, button, closeButton, busy, notify, errorText, copy, dismissible } from '../ui.js';
+import { byProvider, PROVIDER_LABELS } from '../state.js';
 
 const EXAMPLES = [
   'Use SkillDial to find or create a skill for writing Playwright tests in this project.',
@@ -24,8 +24,7 @@ export async function showOnboarding(app) {
   const content = h('div', { class: 'onboarding-body' });
   const back = button('Back', () => go(step - 1), 'quiet');
   const next = button('Next', undefined, 'primary');
-  const skip = button('Skip guide', () => dialog.close(), 'quiet');
-  dialog.append(h('header', { class: 'onboarding-head' }, h('img', { class: 'brand-logo', src: '/img/skilldial-logo.svg', alt: '', width: 28, height: 28 }), title, skip),
+  dialog.append(h('header', { class: 'onboarding-head' }, h('img', { class: 'brand-logo', src: '/img/skilldial-logo.svg', alt: '', width: 28, height: 28 }), title, closeButton()),
     dots, content, h('footer', { class: 'onboarding-foot' }, back, next));
   dialog.addEventListener('close', () => {
     dialog.remove();
@@ -40,7 +39,7 @@ export async function showOnboarding(app) {
   ];
 
   function tools() {
-    const installed = app.snapshot.providers.filter(item => item.is_installed && item.provider !== 'canonical');
+    const installed = byProvider(app.snapshot.providers).filter(item => item.is_installed && item.provider !== 'canonical');
     const clients = status.install?.mcp_clients ?? [];
     const rows = clients.filter(client => client.detected ?? (client.file_exists || client.parent_exists));
     const feedback = h('div', { role: 'status' });

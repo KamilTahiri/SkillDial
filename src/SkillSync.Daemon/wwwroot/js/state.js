@@ -20,7 +20,17 @@ export class Latest {
 export const PROVIDERS = { codex: 'Codex', gemini: 'Gemini and Antigravity', claude: 'Claude' };
 // Tools that load those folders themselves, so they never get a copy of their own.
 export const READERS = { cursor: 'Cursor', copilot: 'GitHub Copilot' };
-export const PROVIDER_LABELS = { codex: 'ChatGPT / Codex', gemini: 'Gemini & Antigravity', claude: 'Claude', ...READERS };
+export const PROVIDER_ORDER = Object.keys(PROVIDERS);
+export const PROVIDER_LABELS = { ...PROVIDERS, codex: 'ChatGPT / Codex', gemini: 'Gemini & Antigravity', ...READERS };
+
+export function byProvider(items, key = item => item.provider) {
+  const order = Object.keys(PROVIDER_LABELS);
+  const rank = item => {
+    const index = order.indexOf(key(item));
+    return index < 0 ? order.length : index;
+  };
+  return [...items].sort((a, b) => rank(a) - rank(b));
+}
 export const COLLECTIONS = { user: 'My Skills', synced: 'Global skills', template: 'Built-in & Templates', system: 'System' };
 export const skillKey = skill => skill.is_catalog_only ? skill.catalog_id ?? skill.name : skill.name;
 
@@ -49,7 +59,7 @@ export const destinationText = target => target.state === 'external'
   : destinationLabel(target.state);
 
 export function installedProviders(providers) {
-  return Object.keys(PROVIDERS).filter(id => providers.some(provider => provider.provider === id && provider.is_installed));
+  return PROVIDER_ORDER.filter(id => providers.some(provider => provider.provider === id && provider.is_installed));
 }
 
 export const isTargetEnabled = (skill, id) => skill.targets?.[id]?.enabled ?? true;

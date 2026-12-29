@@ -25,7 +25,7 @@ const compactNumber = value => new Intl.NumberFormat('en-US', { notation: 'compa
 const trustLine = (stars, installs) => [stars != null && '★ ' + compactNumber(stars) + (stars === 1 ? ' star' : ' stars'),
   installs > 0 && compactNumber(installs) + ' installs'].filter(Boolean).join(' · ');
 // Imports sync to these detected AI tools unless the user unticks them (Tier 1, live-verified).
-const DEFAULT_SYNC = new Set(['claude', 'gemini', 'codex']);
+const DEFAULT_SYNC = new Set(Object.keys(PROVIDERS));
 
 /** Markdown files render with their YAML frontmatter folded into a small block; other files show as code. */
 function renderFile(path, text, openFile) {
@@ -159,12 +159,14 @@ export function createExplore(root, app) {
     return bundleBadge(paths.length, { paths, main: mainFile(value.path ?? skill.path) });
   };
 
-  function fetchPreview(selection) {
+  function fetchPreview(selection, signal) {
     const cached = cachedPreview(selection);
     if (cached) return Promise.resolve(cached);
     const key = cacheKey(selection);
-    if (previewRequests.has(key)) return previewRequests.get(key);
-    const pending = api.communityPreview(selection).then(value => {
+    // Curated prefetches are shared. Directory clicks belong to one selection and can be aborted.
+    if (!signal && previewRequests.has(key)) return previewRequests.get(key);
+    const pending = api.communityPreview(selection, signal).then(value => {
+      signal?.throwIfAborted();
       if (items.includes(selection)) {
         const row = resultRows.get(selection);
         row?.querySelector('.result-title').replaceChildren(value.title);
@@ -183,8 +185,8 @@ export function createExplore(root, app) {
         cacheSize += size;
       }
       return value;
-    }).finally(() => previewRequests.delete(key));
-    previewRequests.set(key, pending);
+    }).finally(() => { if (!signal) previewRequests.delete(key); });
+    if (!signal) previewRequests.set(key, pending);
     return pending;
   }
 
@@ -550,15 +552,19 @@ export function createExplore(root, app) {
       if (!job.current()) return;
       reveal();
       preview.inert = false;
-      preview.replaceChildren(h('div', { class: 'preview-loading', role: 'status' },
-        h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Opening preview…'));
+      const line = width => h('span', { style: 'width:' + width + '%', 'aria-hidden': 'true' });
+      preview.replaceChildren(h('div', { class: 'preview-loading preview-skeleton', role: 'status', 'aria-label': 'Loading preview' },
+        h('div', { class: 'skeleton-heading' }, line(62), h('i', { class: 'spinner', 'aria-hidden': 'true' })),
+        line(43), h('div', { class: 'skeleton-badges' }, line(19), line(15)),
+        h('div', { class: 'skeleton-tabs' }, line(21), line(18), line(14)),
+        [45, 98, 91, 73, 38, 94, 86, 97, 61].map(line)));
       if (narrow.matches) {
         window.scrollTo(0, 0);
         layout.querySelector('.explore-back').focus({ preventScroll: true });
       }
     }, 150);
     try {
-      const value = skill ? await fetchPreview(selection) : await api.prepare(selection, job.signal);
+      const value = skill ? await fetchPreview(selection, skill.source === 'skills.sh' ? job.signal : undefined) : await api.prepare(selection, job.signal);
       if (!job.current()) return;
       renderPreview(value);
       finish();

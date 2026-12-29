@@ -218,7 +218,7 @@ export function openReader(title, { files = [''], active = '', label = path => p
   const dialog = h('dialog', { class: 'reader-dialog', 'aria-labelledby': titleId, 'aria-modal': 'true' },
     h('header', { class: 'dialog-head reader-head' },
       h('h2', { id: titleId }, title), picker,
-      button([icon('close'), 'Close'], () => dialog.close(), 'small', { 'aria-label': 'Close the reader', 'data-control': 'reader-close' })),
+      closeButton({ 'data-control': 'reader-close' })),
     body);
   let current;
   async function show(path) {
@@ -347,12 +347,16 @@ function returnFocus(dialog, opener) {
   if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
 }
 
+export function closeButton(attributes = {}) {
+  return button(icon('close'), event => event.currentTarget.closest('dialog').close(), 'quiet icon-only', { 'aria-label': 'Close', title: 'Close', ...attributes });
+}
+
 let dialogNumber = 0;
 export function modal(title, body, footer) {
   const opener = document.activeElement;
   const titleId = 'dialog-title-' + (++dialogNumber);
   const dialog = h('dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId });
-  const close = button('Close', () => dialog.close(), 'quiet', { 'aria-label': 'Close ' + title });
+  const close = closeButton();
   dialog.append(h('header', { class: 'dialog-head spread' }, h('h2', { id: titleId }, title), close),
     h('div', { class: 'dialog-body stack' }, body));
   if (footer) dialog.append(h('footer', { class: 'dialog-foot actions' }, footer));

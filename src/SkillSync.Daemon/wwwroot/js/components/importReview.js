@@ -1,3 +1,4 @@
+import { byProvider } from '../state.js';
 import { PROVIDER_NAMES } from '../icons.js';
 import { confirmAction, h, modal, notify } from '../ui.js';
 
@@ -12,7 +13,7 @@ export async function reviewFiles(plan, targets, updating = false) {
     const files = scripts.map(script => h('li', { class: 'path' }, script.path,
       script.concerns?.length ? ' (' + script.concerns.join(', ') + ')' : ''));
     const placement = updating ? 'This replaces the current files.' : targets.length
-      ? 'Sync to ' + targets.map(id => PROVIDER_NAMES[id] ?? id).join(', ') + '.' : 'Save in your library only.';
+      ? 'Sync to ' + byProvider(targets, id => id).map(id => PROVIDER_NAMES[id] ?? id).join(', ') + '.' : 'Save in your library only.';
     if (!await confirmAction(updating ? 'Review changed scripts and warnings' : 'Review scripts and warnings',
       [source, h('ul', {}, files), placement], skipped.length ? 'Continue review' : action, risk)) return null;
     approvals.confirm_scripts = true;

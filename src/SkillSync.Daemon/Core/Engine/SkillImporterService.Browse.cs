@@ -287,6 +287,8 @@ public sealed partial class SkillImporterService
 
         var (owner, repo, sha, _) = await ResolveSelectionAsync(new SkillImportSelection(Repo: repoInput, GitRef: gitRef), ct).ConfigureAwait(false);
         var fullRepo = $"{owner}/{repo}";
+        // Stars are optional. Refresh alongside the index, never hold the preview open for GitHub metadata.
+        var stars = GetStarsAsync(fullRepo, ct);
         var index = await _indexer.GetIndexAsync(owner, repo, sha, ct).ConfigureAwait(false);
         var document = SelectDocument(index, path);
         var raw = await _indexer.ReadTextAsync(index, document.Path, ct).ConfigureAwait(false);
@@ -302,7 +304,7 @@ public sealed partial class SkillImporterService
             // Script review: content is checked when the file is already cached locally (tarball mode), otherwise by name.
             SkillDoctor.InspectScripts(document.Files.ToDictionary(file => file,
                 file => _indexer.TryReadCachedText(index, RepositoryIndexer.SkillDirectoryPrefix(document.Path) + file)), model.InstructionsMarkdown),
-            await GetStarsAsync(fullRepo, ct).ConfigureAwait(false));
+            stars.IsCompletedSuccessfully ? stars.Result : CachedStars(fullRepo));
     }
 
     private static string License(RepositoryIndex index, IndexedDocument document, string raw)

@@ -1,6 +1,7 @@
 import { api } from '../api.js';
+import { PROVIDERS, PROVIDER_ORDER } from '../state.js';
 import { icon } from '../icons.js';
-import { h, button, field, select, modal, busy, notify, errorText } from '../ui.js';
+import { h, button, field, modal, busy, notify, errorText } from '../ui.js';
 
 /**
  * Library health: the always-loaded token meter, scope (Global / Project-only / Off) with bulk actions,
@@ -21,7 +22,7 @@ export function scopeBadge(skill) {
 
 function peak(budget) {
   const values = budget.provider_tokens;
-  return values ? Math.max(values.claude, values.gemini, values.codex) : budget.tokens;
+  return values ? Math.max(...PROVIDER_ORDER.map(id => values[id])) : budget.tokens;
 }
 
 /** Changes scope for names, a tag or a source, then refreshes the app and reports the new budget. */
@@ -65,84 +66,53 @@ export function createBudgetMeter(app) {
 export function providerBreakdown(costs) {
   if (!costs) return null;
   return h('div', { class: 'provider-costs' },
-    ...[['Claude', costs.claude], ['Gemini / Antigravity', costs.gemini], ['Codex', costs.codex]]
-      .map(([label, count]) => h('span', {}, label + ' ', h('strong', {}, count ? '~' + count : '0'))));
+    PROVIDER_ORDER.map(id => h('span', {}, PROVIDERS[id] + ' ', h('strong', {}, costs[id] ? '~' + costs[id] : '0'))));
+}
+
+function providerGauge(data, id) {
+  const count = data.provider_tokens[id];
+  const limit = data.limit_tokens;
+  const safe = data.safe_tokens;
+  const tone = count > limit ? 'over' : count >= safe ? 'near' : 'ok';
+  const label = PROVIDERS[id];
+  return h('div', { class: 'provider-gauge', 'data-tone': tone },
+    h('div', { class: 'spread' }, h('strong', {}, icon(id), label),
+      h('strong', {}, '~' + count.toLocaleString('en-US') + ' tokens')),
+    h('div', { class: 'gauge-track', role: 'meter', 'aria-label': label + ' global tokens',
+      'aria-valuemin': 0, 'aria-valuemax': Math.max(limit, count), 'aria-valuenow': count,
+      'aria-valuetext': count + ' tokens, recommended limit ' + limit },
+      h('span', { style: 'width:' + Math.min(100, count / limit * 100) + '%' })));
 }
 
 export async function showBudget(app) {
   const body = h('div', { class: 'stack' }, h('p', { role: 'status' }, 'Measuring…'));
   const dialog = modal('Always-loaded context budget', body);
   dialog.classList.add('wide-dialog');
-  let data;
-  const selected = new Set();
-  const render = () => {
-    const state = h('div', { class: 'budget-summary', 'data-state': data.state },
-      h('strong', {}, '~' + formatTokens(data.tokens) + ' tokens before provider formatting'),
-      h('span', {}, data.global_skills + ' global · ' + data.project_only_skills + ' Project-only · ' + data.off_skills + ' Off'),
-      h('h3', {}, 'Estimated tokens per chat'),
-      providerBreakdown(data.provider_tokens),
-      h('small', { class: 'muted' }, 'Each tool counts its own enabled global listings, including shorter Codex summaries. Estimates use 4 characters per token. Project skills and instruction bodies are excluded.'),
-      h('small', { class: 'muted' }, 'Comfortable below ' + formatTokens(data.safe_tokens) + '; above ' + formatTokens(data.limit_tokens) +
-        ' many AI agents shorten or drop skill descriptions, so skills stop triggering reliably.'));
-    const bulk = h('div', { class: 'actions budget-bulk' },
-      h('span', { class: 'muted' }, 'Selected skills:'),
-      ...Object.entries(SCOPES).map(([scope, label]) => button(label, event => busy(event.currentTarget, async () => {
-        if (!selected.size) { notify('Select skills first.'); return; }
-        await applyScope(app, { names: [...selected] }, scope);
-        selected.clear();
-        await load();
-      }), 'small', { 'data-bulk-scope': scope })));
-    const tags = [...new Set(app.snapshot.skills.filter(skill => !skill.is_catalog_only).flatMap(skill => skill.tags ?? []))].sort();
-    const tagPick = select([['', 'Choose a tag'], ...tags.map(tag => [tag, '#' + tag])], '', { 'aria-label': 'Tag to change' });
-    const tagScope = select(Object.entries(SCOPES), 'project', { 'aria-label': 'Scope for the tag' });
-    const byTag = tags.length > 0 && h('div', { class: 'actions budget-bulk' }, h('span', { class: 'muted' }, 'By tag:'), tagPick, tagScope,
-      button('Apply', event => busy(event.currentTarget, async () => {
-        if (!tagPick.value) { notify('Choose a tag.'); return; }
-        await applyScope(app, { tag: tagPick.value }, tagScope.value);
-        await load();
-      }), 'small'));
-    const packs = h('ul', { class: 'budget-packs' }, data.packs.map(pack => {
-      const share = data.tokens ? Math.round(pack.tokens / data.tokens * 100) : 0;
-      const canMove = pack.kind !== 'system';
-      const packSelection = pack.kind === 'personal' ? { source: 'personal' } : { source: pack.pack };
-      const list = h('ul', { class: 'budget-skills' }, pack.skills.map(skill => h('li', {},
-        h('label', {}, h('input', { type: 'checkbox', disabled: !canMove, checked: selected.has(skill.name), 'data-skill': skill.name,
-          onchange: event => { if (event.target.checked) selected.add(skill.name); else selected.delete(skill.name); } }),
-          h('span', {}, skill.name)),
-        h('span', { class: 'scope-badge', 'data-scope': skill.scope }, SCOPES[skill.scope]),
-        h('span', { class: 'muted budget-tokens' }, skill.tokens ? '~' + skill.tokens : '0'),
-        skill.tokens > 0 && providerBreakdown(skill.provider_tokens))));
-      return h('li', { class: 'budget-pack', 'data-pack': pack.pack },
-        h('div', { class: 'spread' },
-          h('div', {}, h('strong', {}, pack.label),
-            h('small', { class: 'muted' }, ' ' + pack.skills.length + (pack.skills.length === 1 ? ' skill' : ' skills') +
-              ' · ' + pack.global_skills + ' global' + (pack.project_only_skills ? ' · ' + pack.project_only_skills + ' Project-only' : '') +
-              (pack.off_skills ? ' · ' + pack.off_skills + ' Off' : '')),
-            // SkillDial's own bootstrap skill is counted like any other, so the app never hides its own cost.
-            !canMove && h('small', { class: 'muted budget-system-note' }, 'SkillDial’s own skill, counted in this budget. It stays Global so agents use SkillDial’s tools instead of copying files.')),
-          h('div', { class: 'actions' },
-            h('span', { class: 'budget-share' }, pack.tokens > 0 || pack.global_skills > 0 ? '~' + formatTokens(pack.tokens) + ' (' + share + '%)'
-              : pack.off_skills === pack.skills.length ? 'Off' : 'Project-only'),
-            canMove && pack.global_skills > 0 && button('Set pack to Project-only', event => busy(event.currentTarget, async () => {
-              await applyScope(app, packSelection, 'project');
-              await load();
-            }), 'small outline', { 'data-pack-action': 'project' }),
-            canMove && pack.global_skills < pack.skills.length && button('Set pack to Global', event => busy(event.currentTarget, async () => {
-              await applyScope(app, packSelection, 'global');
-              await load();
-            }), 'small', { 'data-pack-action': 'global' }))),
-        h('details', {}, h('summary', {}, 'Skills'), list));
-    }));
-    body.replaceChildren(state, h('h3', {}, 'By source · before provider formatting'), packs, bulk, byTag || '',
-      h('p', { class: 'muted' }, 'Project-only skills are written into a project only when you tick them in the Projects tab, or ask your assistant to use them in a repository (configure_project).'));
-  };
-  async function load() {
-    try {
-      data = await api.contextBudget();
-      if (dialog.open) render();
-    } catch (error) { body.replaceChildren(errorText(error.message)); }
-  }
-  await load();
+  try {
+    const data = await api.contextBudget();
+    if (!dialog.open) return;
+    const summary = h('div', { class: 'budget-summary', style: '--safe:' + data.safe_tokens / data.limit_tokens * 100 + '%' },
+      h('div', { class: 'spread' }, h('h3', {}, 'Global tokens per chat'),
+        h('small', { class: 'muted' }, data.global_skills + ' global skills')),
+      PROVIDER_ORDER.map(id => providerGauge(data, id)),
+      h('div', { class: 'gauge-scale' }, '0', h('span', {}, formatTokens(data.safe_tokens) + ' comfortable'),
+        h('span', {}, formatTokens(data.limit_tokens) + ' limit')),
+      h('small', { class: 'muted' }, 'Above the limit, tools may shorten or drop descriptions. Estimates exclude project skills and instruction bodies.'));
+    const largest = data.packs.filter(pack => pack.kind !== 'system').flatMap(pack => pack.skills)
+      .filter(skill => skill.scope === 'global' && peak(skill) > 0)
+      .sort((a, b) => peak(b) - peak(a)).slice(0, 5);
+    const list = h('ol', { class: 'budget-skills' }, largest.map(skill => h('li', {},
+      h('div', {}, h('strong', {}, skill.title || skill.name), providerBreakdown(skill.provider_tokens)),
+      button([icon('edit'), 'Edit'], event => busy(event.currentTarget, async () => {
+        const detail = await api.detail(skill.name);
+        if (!dialog.open) return;
+        dialog.close();
+        app.edit(detail);
+      }), 'small', { 'aria-label': 'Edit ' + skill.name }))));
+    body.replaceChildren(summary, h('h3', {}, 'Largest global descriptions'),
+      largest.length ? list : h('p', { class: 'muted' }, 'No editable global descriptions.'),
+      h('small', { class: 'muted' }, 'Ranked by highest provider estimate. Shorten a description in the editor to reduce its cost.'));
+  } catch (error) { body.replaceChildren(errorText(error.message)); }
 }
 
 export async function showLibraryAudit(app) {

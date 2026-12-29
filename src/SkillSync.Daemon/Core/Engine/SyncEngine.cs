@@ -229,7 +229,8 @@ public sealed partial class SyncEngine : IAsyncDisposable
                 metadata.WhenToUse, metadata.SummaryShort, metadata.SourceCategory, metadata.OriginProvider,
                 metadata.IsCatalogOnly, metadata.CatalogId, metadata.Revision, metadata.Tags, metadata.Targets, metadata.Destinations,
                 FindInstructionExcerpt(skill.InstructionsMarkdown, query), files.Count, files,
-                metadata.Scope, metadata.ImportSource, ContextBudget.SkillTokens(metadata), ProviderTokens: ContextBudget.ForProviders(metadata));
+                metadata.Scope, metadata.ImportSource, ContextBudget.SkillTokens(metadata), ProviderTokens: ContextBudget.ForProviders(metadata),
+                ProjectProviderTokens: metadata.Scope == CanonicalSkillModel.ScopeProject ? ContextBudget.ListingCosts(metadata) : null);
         }).ToList();
 
     public IReadOnlyDictionary<string, int> CountSkills() => SelectSkills(null, null, true, null)
