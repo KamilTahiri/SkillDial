@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { deployment, installedProviders, destinationLabel, destinationText, targetIssues, PROVIDERS, skillKey, tagSlug, isTargetEnabled } from '../state.js';
+import { bundleBrowser } from './bundleBrowser.js';
 import { renderMarkdown, outline } from '../markdown.js';
 import { h, button, heading, panel, disclosure, copy, download, busy, notify, modal, confirmAction, field, errorText, bundleBadge, openReader } from '../ui.js';
 import { showProviderPreview } from './transpilerPreview.js';
@@ -61,7 +62,7 @@ export function createReader(root, app) {
     const copyPrompt = button([icon('copy'), 'Copy skill prompt'], event => busy(event.currentTarget, () => copySkillPrompt(app, skillKey(skill))), '',
       { 'data-focus-key': 'copy-prompt', title: 'Copy the instructions as a prompt for any chat' });
     const title = heading(skill.title || skill.name, h('div', { class: 'actions' }, primary, copyPrompt, copyNpx, actions),
-      h('p', { class: 'result-count' }, builtInBadge(skill), skill.origin_provider || 'Personal', ' · ',
+      h('p', { class: 'result-count' }, builtInBadge(skill), 'Source · ', skill.origin_provider || 'Personal', ' · ',
         h('span', { class: 'muted' }, sync.key === 'issue' ? 'Managed skill' : sync.label), ' · ',
         bundleBadge(Object.keys(files).length, { paths: Object.keys(files).sort(), verbose: true })));
     // The badge doubles as the "change icon" control; the choice lives in SkillDial only, never in the skill files.
@@ -83,30 +84,20 @@ export function createReader(root, app) {
     const article = h('article', { class: 'markdown reader-document', 'aria-label': 'Skill instructions' },
       renderMarkdown(skill.instructions_markdown, { title: skill.title, query, openFile }));
     const headings = outline(article);
-    // Bundles show every file right above the instructions so nothing looks missing.
     let activeFile = '';
     const filePaths = Object.keys(files).sort();
-    const fileView = h('div', { class: 'reader-file-view' });
-    const switcher = filePaths.length > 0 && h('div', { class: 'file-tabs reader-file-tabs', role: 'tablist', 'aria-label': 'Files in this skill' },
-      [['', 'SKILL.md'], ...filePaths.map(path => [path, path])].map(([path, label]) => h('button', {
-        type: 'button', role: 'tab', class: 'file-tab', 'data-file': path, 'aria-selected': String(path === activeFile), title: label,
-        onclick: () => { activeFile = path; showFileView(); } }, label)));
-    function showFileView() {
-      for (const tab of switcher?.querySelectorAll('.file-tab') ?? []) tab.setAttribute('aria-selected', String(tab.dataset.file === activeFile));
-      fileView.replaceChildren(activeFile ? h('div', { class: 'stack' }, h('div', { class: 'spread' }, h('p', { class: 'path' }, activeFile),
-        button([icon('copy'), 'Copy file'], () => copy(files[activeFile]), 'quiet small')),
-        h('pre', { class: 'file-code', tabindex: '0' }, files[activeFile])) : article);
-    }
     const sections = {
-      Instructions: () => { if (!switcher) return article; showFileView(); return h('div', { class: 'stack' }, switcher, fileView); },
-      Files: () => Object.keys(files).length ? h('div', { class: 'stack' },
-        Object.keys(files).sort().map(path => button(path, () => openFile(path), 'quiet')))
-        : h('p', { class: 'muted' }, 'This skill has no supporting files.'),
+      Instructions: () => article,
+      Files: () => bundleBrowser(files, path => { activeFile = path; }),
       Destinations: () => destinations(skill, snapshot, changes, readOnly),
       ...(skill.is_catalog_only ? {} : { History: () => historySection(app, detail) })
     };
     function showSection() {
       for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.section === activeSection));
+      activeFile = '';
+      grid.dataset.section = activeSection;
+      inspector.hidden = activeSection !== 'Instructions';
+      expand.hidden = !['Instructions', 'Files'].includes(activeSection);
       content.replaceChildren(sections[activeSection]());
     }
     tabs.append(...Object.keys(sections).map(name => button(name, event => {
@@ -115,7 +106,6 @@ export function createReader(root, app) {
       if (tabs.getBoundingClientRect().top <= 61) tabs.scrollIntoView({ block: 'start' });
       event.currentTarget.focus({ preventScroll: true });
     }, 'quiet small', { 'data-section': name, 'data-focus-key': 'section-' + name })));
-    showSection();
     // Full-window reading for long instructions and bundle files.
     const expand = button([icon('expand'), 'Expand'], () => openReader(skill.title || skill.name, {
       files: ['', ...filePaths], active: activeFile, label: path => path || 'SKILL.md',
@@ -130,7 +120,6 @@ export function createReader(root, app) {
       h('ul', {}, headings.map(item => h('li', { class: 'outline-level-' + item.level },
         h('button', { type: 'button', class: 'outline-link', onclick: () => {
           if (activeSection !== 'Instructions') { activeSection = 'Instructions'; showSection(); }
-          if (activeFile) { activeFile = ''; showFileView(); }
           const target = document.getElementById(item.id);
           target?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
           target?.setAttribute('tabindex', '-1');
@@ -140,16 +129,18 @@ export function createReader(root, app) {
       h('div', { class: 'stack' }, tags, !skill.is_catalog_only && doctorPanel(skill), contents, source));
     inspector.open = !narrow.matches || narrowDetailsOpen;
     inspector.addEventListener('toggle', () => { if (narrow.matches) narrowDetailsOpen = inspector.open; });
+    const grid = h('div', { class: 'reader-grid' }, content, inspector);
+    showSection();
     const section = h('div', { class: 'stack' }, h('div', { class: 'actions' }, button('← Library', () => app.navigate('library'), 'quiet')),
       title,
       updateBanner(app, skill),
       issues.length > 0 && h('div', { class: 'issue-banner stack' }, issues.map(issue => h('div', { class: 'spread' },
         h('p', {}, issue.label + (issue.state === 'missing' ? ' copy is missing.' : ' needs review.')),
         button('Review ' + issue.label, () => app.review(skill.name, issue), 'small', { 'data-focus-key': 'review-' + issue.path })))),
-      h('div', { class: 'summary' },
-        skill.description && h('p', {}, skill.description),
-        skill.when_to_use && h('p', {}, h('strong', {}, 'When to use '), skill.when_to_use)),
-      h('div', { class: 'reader-tabs-row' }, tabs, expand), h('div', { class: 'reader-grid' }, content, inspector));
+      h('dl', { class: 'trigger-text' },
+        skill.description && [h('dt', {}, 'Description'), h('dd', {}, skill.description)],
+        skill.when_to_use?.trim() && [h('dt', {}, 'When to use'), h('dd', {}, skill.when_to_use)]),
+      h('div', { class: 'reader-tabs-row' }, tabs, expand), grid);
     for (const details of section.querySelectorAll('details')) {
       if (details === inspector) continue;
       const label = details.firstElementChild.textContent;

@@ -48,6 +48,8 @@ public static class SkillInsightEndpoints
             var result = await engine.SetScopeAsync(names, request.Scope, "webui:scope", ct).ConfigureAwait(false);
             return Results.Ok(new { result, budget = ContextBudget.Calculate(engine.ListLibraryWithContents()) });
         });
+        api.MapGet("/doctor/scores", (bool? catalog, SyncEngine engine, CancellationToken ct) =>
+            Results.Ok(engine.DoctorScores(catalog == true, ct)));
         api.MapGet("/doctor/library", (SyncEngine engine) => Results.Ok(LibraryDoctor.Audit(engine.ListLibraryWithContents())));
         api.MapPost("/trigger-test", (TriggerTestRequest request, SyncEngine engine) =>
             Results.Ok(TriggerTester.Rank(request.Prompt, engine.ListLibraryWithContents(), request.IncludeProjectOnly ?? false)));

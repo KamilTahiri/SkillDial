@@ -279,16 +279,6 @@ body { min-height: 100vh; }
   .app-tools { gap: 4px; }
 }
 .screen:not([hidden]) { animation: screen-in 200ms var(--ease); }
-#library-screen[data-density="compact"] .library-row .result-button { padding-block: 5px; grid-template-columns: 26px minmax(0, 1fr); }
-#library-screen[data-density="compact"] .skill-glyph {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  font-size: .68rem;
-  grid-row: 1 / span 2;
-}
-#library-screen[data-density="compact"] .library-row .result-description { -webkit-line-clamp: 1; font-size: .84rem; }
-#library-screen[data-density="compact"] .library-row .chips { display: none; }
 .explore-results { padding: 3px; transition: opacity 160ms var(--ease); }
 .explore-results.is-stale { opacity: .5; pointer-events: none; }
 .explore-results .results {

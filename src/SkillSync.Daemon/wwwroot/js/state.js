@@ -21,7 +21,7 @@ export const PROVIDERS = { codex: 'Codex', gemini: 'Gemini and Antigravity', cla
 // Tools that load those folders themselves, so they never get a copy of their own.
 export const READERS = { cursor: 'Cursor', copilot: 'GitHub Copilot' };
 export const PROVIDER_LABELS = { codex: 'ChatGPT / Codex', gemini: 'Gemini & Antigravity', claude: 'Claude', ...READERS };
-export const COLLECTIONS = { user: 'My Skills', synced: 'Active & Synced', template: 'Built-in & Templates', system: 'System' };
+export const COLLECTIONS = { user: 'My Skills', synced: 'Global skills', template: 'Built-in & Templates', system: 'System' };
 export const skillKey = skill => skill.is_catalog_only ? skill.catalog_id ?? skill.name : skill.name;
 
 export function slugify(value) {
@@ -102,9 +102,21 @@ export const isBuiltInProtocol = skill => skill.source_category === 'system' && 
 
 export function inCollection(skill, collection, sync) {
   if (collection === 'all') return skill.source_category !== 'system' || isBuiltInProtocol(skill);
-  if (collection === 'synced') return (skill.source_category !== 'system' || isBuiltInProtocol(skill)) && (sync.synced.length > 0 || sync.originals?.length > 0);
+  if (collection === 'synced') return !skill.is_catalog_only && skill.scope === 'global';
   if (collection === 'user') return skill.source_category === 'user' || isBuiltInProtocol(skill);
   return skill.source_category === collection;
+}
+
+// Errors and conflicts outrank missing, stale and still-pending destinations.
+export function syncPriority(skill, installed) {
+  if (skill.is_catalog_only) return 2;
+  const enabled = installed.filter(id => isTargetEnabled(skill, id));
+  const targets = (skill.destinations ?? []).filter(target => enabled.includes(target.provider));
+  if (targets.some(target => ['error', 'conflict'].includes(target.state))) return 0;
+  if (skill.scope === 'project' || skill.scope === 'off') return 2;
+  return enabled.some(id => !targets.some(target => target.provider === id)) ||
+    targets.some(target => ['missing', 'pending'].includes(target.state) ||
+      target.state === 'synced' && target.applied_revision !== skill.revision) ? 1 : 2;
 }
 
 export function matchesFilters(skill, filters, sync) {

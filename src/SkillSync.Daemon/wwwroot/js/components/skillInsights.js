@@ -47,6 +47,7 @@ export function historySection(app, detail) {
   const current = detail.transpiled_previews?.canonical ?? skill.instructions_markdown ?? '';
   const list = h('div', { class: 'history-list' }, h('p', { class: 'muted' }, 'Loading history…'));
   const viewer = h('div', { class: 'history-viewer' });
+  let request = 0;
   const readOnly = skill.is_catalog_only || skill.source_category === 'system';
   api.history(skill.name).then(({ revisions }) => {
     if (!revisions.length) {
@@ -56,7 +57,7 @@ export function historySection(app, detail) {
     list.replaceChildren(...revisions.map((revision, index) => {
       const row = h('button', { type: 'button', class: 'history-row', 'aria-pressed': 'false', onclick: () => open(revision, row) },
         h('strong', {}, index === 0 ? 'Current version' : when(revision.saved_at)),
-        h('span', { class: 'muted' }, 'Revision ' + revision.revision + ' · ' + revision.file_count + (revision.file_count === 1 ? ' file' : ' files') +
+        h('span', { class: 'muted' }, 'Revision ' + revision.revision + ' · ' + (revision.file_count + 1) + (revision.file_count === 0 ? ' file' : ' files') +
           (index === 0 ? ' · ' + when(revision.saved_at) : '')));
       return row;
     }));
@@ -65,14 +66,17 @@ export function historySection(app, detail) {
   }).catch(error => list.replaceChildren(errorText(error.message)));
 
   async function open(revision, row) {
+    const id = ++request;
     for (const other of list.querySelectorAll('.history-row')) other.setAttribute('aria-pressed', String(other === row));
     viewer.replaceChildren(h('p', { class: 'muted' }, 'Loading revision…'));
     try {
       const snapshot = await api.revision(skill.name, revision.id);
+      if (id !== request) return;
       const currentFiles = skill.supporting_files ?? {};
       const paths = [...new Set([...Object.keys(snapshot.files), ...Object.keys(currentFiles)])].sort();
       const fileChanges = paths.filter(path => snapshot.files[path] !== currentFiles[path]);
-      const restore = !readOnly && button([icon('undo'), 'Restore this version'], async event => {
+      const different = snapshot.markdown.replaceAll('\r\n', '\n') !== current.replaceAll('\r\n', '\n') || fileChanges.length > 0;
+      const restore = !readOnly && revision.revision < skill.revision && different && button([icon('undo'), 'Restore this version'], async event => {
         const control = event.currentTarget;
         if (!await confirmAction('Restore this version', 'Replace the current skill with the version from ' + when(revision.saved_at) +
           '? The current version stays in history, so you can undo this.', 'Restore', false)) return;
@@ -89,7 +93,7 @@ export function historySection(app, detail) {
           h('div', { class: 'stack' }, fileChanges.map(path => disclosure(path,
             renderDiff(snapshot.files[path] ?? '', currentFiles[path] ?? '', { labels: ['This version', 'Current'] }))))));
     } catch (error) {
-      viewer.replaceChildren(errorText(error.message));
+      if (id === request) viewer.replaceChildren(errorText(error.message));
     }
   }
   return h('div', { class: 'history-section' }, list, viewer);

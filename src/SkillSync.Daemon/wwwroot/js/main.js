@@ -178,10 +178,11 @@ function activate(next, focus = true) {
 
 async function navigate(next, { focusSearch = false, catalog = false, section } = {}) {
   if (!await canLeave()) return false;
+  const returning = route === 'reader' && next === 'library';
   if (next !== route) activate(next);
   if (next === 'library') {
     if (focusSearch) library.focusSearch();
-    else library.restore();
+    else if (returning) library.restore(selectedKey);
   }
   if (next === 'settings') settings.show(section);
   if (next === 'explore') explore.show(catalog);
@@ -191,6 +192,7 @@ async function navigate(next, { focusSearch = false, catalog = false, section } 
 
 async function read(key, preloaded) {
   if (!await canLeave()) return false;
+  if (route === 'library') library.remember(key);
   selectedKey = key;
   detail = undefined;
   reader.loading();

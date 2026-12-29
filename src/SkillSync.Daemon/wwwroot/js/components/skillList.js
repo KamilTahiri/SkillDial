@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { COLLECTIONS, PROVIDERS, Latest, deployment, originalLabel, installedProviders, matchesFilters, inCollection, isBuiltInProtocol, skillKey, targetIssues, slugify, tagSlug, rankByQuery } from '../state.js';
+import { COLLECTIONS, PROVIDERS, Latest, deployment, syncPriority, originalLabel, installedProviders, matchesFilters, inCollection, isBuiltInProtocol, skillKey, targetIssues, slugify, tagSlug, rankByQuery } from '../state.js';
 import { icon, PROVIDER_NAMES } from '../icons.js';
 import { highlighted } from '../markdown.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
@@ -48,6 +48,7 @@ export function createLibrary(root, app) {
   const scope = select([['collection', 'This collection'], ['all', 'All skills']], 'collection', {
     onchange: event => {
       allScope = event.target.value === 'all';
+      loadScores();
       filters.tags = filters.tags.filter(tag => tagsForCollection().includes(tag));
       limit = 50;
       render();
@@ -71,6 +72,7 @@ export function createLibrary(root, app) {
       }
       if (next === 'system') collection = 'system';
       allScope = next === 'all';
+      loadScores();
       filters = { ...EMPTY_FILTERS };
     }
     toggleTag(tag);
@@ -88,26 +90,26 @@ export function createLibrary(root, app) {
   const readSetting = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
   const writeSetting = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Preferences are optional. */ } };
   let sortOrder = readSetting('skilldial.library.sort', 'name');
-  let density = readSetting('skilldial.library.density', 'comfortable');
-  const sorter = select([['name', 'Name'], ['issues', 'Needs attention first'], ['synced', 'Most synced'], ['recent', 'Recently changed']],
+  let scores = {};
+  const scoring = new Latest();
+  async function loadScores() {
+    scoring.cancel();
+    if (sortOrder !== 'issues') return;
+    const job = scoring.begin();
+    try {
+      const result = await api.doctorScores(allScope || !['user', 'synced'].includes(collection), job.signal);
+      if (job.current()) { scores = result; render(); }
+    } catch (error) {
+      if (job.current()) notify('Could not load Skill Doctor scores. ' + error.message, { tone: 'warning' });
+    }
+  }
+  const sorter = select([['name', 'Name'], ['issues', 'Sync issues & lowest scores'], ['synced', 'Most synced'], ['recent', 'Recently changed']],
     sortOrder, { class: 'select sort-select', 'aria-label': 'Sort skills', title: 'Sort skills', onchange: event => {
       sortOrder = event.target.value;
       writeSetting('skilldial.library.sort', sortOrder);
+      loadScores();
       render();
     } });
-  const densityButton = button([icon(density === 'compact' ? 'rows-comfortable' : 'rows-compact')], () => {
-    density = density === 'compact' ? 'comfortable' : 'compact';
-    writeSetting('skilldial.library.density', density);
-    applyDensity();
-  }, 'icon-only', { id: 'library-density' });
-  function applyDensity() {
-    root.dataset.density = density;
-    densityButton.replaceChildren(icon(density === 'compact' ? 'rows-comfortable' : 'rows-compact'));
-    const label = density === 'compact' ? 'Use comfortable rows' : 'Use compact rows';
-    densityButton.setAttribute('aria-label', label);
-    densityButton.title = label;
-  }
-  applyDensity();
   // Select mode: checkboxes stay hidden until the user clicks Select, so the library list stays clean.
   let selecting = false;
   const selected = new Set();
@@ -203,7 +205,7 @@ export function createLibrary(root, app) {
       })));
   root.append(h('div', { class: 'stack library-body' }, count,
     h('div', { class: 'library-search-row', role: 'search', 'aria-label': 'Library' },
-      h('div', { class: 'search-field' }, search), filtersButton, sorter, densityButton, selectButton,
+      h('div', { class: 'search-field' }, search), filtersButton, sorter, selectButton,
       button([icon('plus'), 'New skill'], () => app.newSkill(), 'primary', { id: 'new-skill' })),
     healthRow, navigation, filterPanel, active, selectBar, collectionView));
 
@@ -284,6 +286,7 @@ export function createLibrary(root, app) {
     if (collection === next && !allScope) return;
     collection = next;
     allScope = false;
+    loadScores();
     filters.tags = filters.tags.filter(tag => tagsForCollection().includes(tag));
     if (filters.origin && !snapshot.skills.some(skill => inCollection(skill, collection, syncFor(skill)) &&
       skill.origin_provider === filters.origin)) filters.origin = '';
@@ -346,12 +349,14 @@ export function createLibrary(root, app) {
     const syncView = collection === 'synced' && !allScope;
     summary.hidden = !syncView || state !== 'ready';
     if (!summary.hidden) {
-      const activeProviders = installed.filter(provider => visible.some(skill => syncFor(skill).synced.includes(provider) || syncFor(skill).originals.includes(provider)));
-      const personal = visible.filter(skill => skill.source_category === 'user').length;
-      const templates = visible.filter(skill => skill.source_category === 'template').length;
-      const enabled = visible.length ? count.textContent + ' actively synced to ' + activeProviders.map(id => SYNC_NAMES[id]).join(', ')
-        : 'No skills actively synced';
-      summary.replaceChildren(h('div', {}, h('strong', {}, enabled), h('span', {}, personal + ' Personal · ' + templates + ' Templates')),
+      const categories = new Map();
+      for (const skill of visible) {
+        const label = isBuiltInProtocol(skill) ? 'Bootstrap' : ({ user: 'Personal', template: 'Templates', system: 'System',
+          plugin: 'Plugins' })[skill.source_category] ?? 'Other';
+        categories.set(label, 1 + (categories.get(label) ?? 0));
+      }
+      summary.replaceChildren(h('div', {}, h('strong', {}, count.textContent + ' with global scope'),
+        h('span', {}, [...categories].map(([label, total]) => total + ' ' + label).join(' · '))),
         button('+ Enable a template', () => {
           filters = { ...EMPTY_FILTERS };
           search.value = '';
@@ -396,12 +401,13 @@ export function createLibrary(root, app) {
         h('h2', {}, hasFilters ? 'No matching skills' : 'No skills in this collection'),
         h('div', { class: 'actions' }, button('Browse Plugin Catalog', () => app.exploreCatalog()))));
     } else {
-      const severity = skill => syncFor(skill).issues.length ? 0 : syncFor(skill).key === 'pending' ? 1 : 2;
+      const severity = skill => syncPriority(skill, installed);
+      const score = skill => scores[skillKey(skill)] ?? 101;
       const serverOrder = new Map(visible.map((skill, index) => [skill, index]));
       // A search puts name matches first (searchRank); the chosen sort only orders skills within the same tier.
       const ordered = rankByQuery(visible, query, (a, b) =>
         sortOrder === 'name' ? serverOrder.get(a) - serverOrder.get(b)
-          : sortOrder === 'issues' ? severity(a) - severity(b) || (a.title || a.name).localeCompare(b.title || b.name)
+          : sortOrder === 'issues' ? severity(a) - severity(b) || score(a) - score(b) || (a.title || a.name).localeCompare(b.title || b.name)
             : sortOrder === 'synced' ? reach(syncFor(b)) - reach(syncFor(a)) || (a.title || a.name).localeCompare(b.title || b.name)
               : (b.revision ?? 0) - (a.revision ?? 0) || (a.title || a.name).localeCompare(b.title || b.name));
       const libraryRow = skill => {
@@ -409,23 +415,24 @@ export function createLibrary(root, app) {
         const sync = syncFor(skill);
         const tags = (skill.tags ?? []).filter(tag => collection === 'system' && !allScope || !RESERVED_TAGS.has(slugify(tag)));
         const issues = targetIssues(skill, installed);
-        const origin = skill.origin_provider;
+        const companions = skill.file_count ?? Object.keys(skill.supporting_files ?? {}).length;
+        const project = skill.scope === 'project';
+        const metadata = h('span', { class: 'chips' }, builtInBadge(skill), projectScopeBadge(skill),
+          sortOrder === 'issues' && Number.isFinite(scores[key]) && h('span', { class: 'chip' }, 'Doctor ' + scores[key]),
+          tokenChip(skill),
+          companions > 0 && bundleBadge(companions, { paths: skill.supporting_paths ?? Object.keys(skill.supporting_files ?? {}) }),
+          tags.slice(0, 2).map(tag => h('span', { class: 'chip' }, '#' + tag)),
+          tags.length > 2 && h('span', { class: 'chip', title: tags.slice(2).join(', ') }, '+' + (tags.length - 2)));
         const row = h('button', { type: 'button', class: 'result-button', 'data-control': 'row-' + key,
           'aria-label': skill.title || skill.name, onclick: () => {
-            selectedKey = key;
-            savedScroll = window.scrollY;
             app.read(key);
           } },
           skillBadge(skill, appearanceFor(skill, snapshot.appearance),
             { tint: sync.synced[0] ?? sync.originals[0] ?? (skill.is_catalog_only ? 'catalog' : skill.source_category) }),
           h('span', { class: 'result-title' }, highlighted(skill.title || skill.name, query)),
           h('span', { class: 'result-description' }, highlighted(skill.instruction_match ?? skill.description ?? '', query)),
-          h('span', { class: 'result-files' }, bundleBadge(skill.file_count ?? Object.keys(skill.supporting_files ?? {}).length,
-            { paths: skill.supporting_paths ?? Object.keys(skill.supporting_files ?? {}) })),
-          !syncView && h('span', { class: 'chips' }, builtInBadge(skill), projectScopeBadge(skill), tokenChip(skill), origin && !['My Skill', 'Personal', 'SkillDial'].includes(origin) &&
-            h('span', { class: 'result-meta', title: origin }, origin),
-            tags.slice(0, 2).map(tag => h('span', { class: 'chip' }, '#' + tag)),
-            tags.length > 2 && h('span', { class: 'chip', title: tags.slice(2).join(', ') }, '+' + (tags.length - 2))));
+          !project && metadata);
+        const primary = project ? h('div', { class: 'library-primary' }, row, metadata) : row;
         // The tool a skill was adopted from keeps its original copy: shown as present, with a tooltip saying SkillDial leaves it alone.
         const syncLabel = id => sync.originals.includes(id) ? originalLabel(id, sync.original(id))
           : (sync.issues.includes(id) ? 'Partially synced to ' : 'Synced to ') + SYNC_NAMES[id];
@@ -440,7 +447,7 @@ export function createLibrary(root, app) {
               h('span', { class: syncView ? '' : 'sr-only' }, PROVIDER_NAMES[id])),
             detail: id => [icon(id), h('span', {}, SYNC_NAMES[id]), sync.issues.includes(id) && h('span', { class: 'warning' }, ' · needs review'),
               sync.originals.includes(id) && h('span', { class: 'muted' }, sync.original(id) ? ' · original copy' : ' · own copy')] }),
-          !present.length && !issues.length && h('span', { class: 'result-status muted' }, sync.label));
+          !project && !present.length && !issues.length && h('span', { class: 'result-status muted' }, sync.label));
         const exceptions = issues.map(issue => button(issue.label + (issue.state === 'missing' ? ' copy missing' : ' needs review') + ' →',
           () => app.review(skill.name, issue), 'quiet small warning', { 'data-control': 'review-' + issue.path }));
         const readOnly = skill.source_category === 'system';
@@ -464,7 +471,7 @@ export function createLibrary(root, app) {
         const quick = h('div', { class: 'row-actions' },
           button([icon('copy')], event => busy(event.currentTarget, () => copySkillPrompt(app, key)), 'small icon-only',
             { 'aria-label': 'Copy skill prompt for ' + (skill.title || skill.name), title: 'Copy skill prompt' }),
-          button([icon('open')], () => { selectedKey = key; savedScroll = window.scrollY; app.read(key); }, 'small icon-only',
+          button([icon('open')], () => app.read(key), 'small icon-only',
             { 'aria-label': 'Open ' + (skill.title || skill.name), title: 'Open' }),
           !readOnly && button([icon('edit')], event => detailThen(event.currentTarget, detail => app.edit(detail, { clone: skill.is_catalog_only })),
             'small icon-only', { 'aria-label': (skill.is_catalog_only ? 'Clone ' : 'Edit ') + (skill.title || skill.name),
@@ -480,8 +487,8 @@ export function createLibrary(root, app) {
               renderSelectBar();
             } })
           : h('span', { class: 'row-pick row-pick-spacer', 'aria-hidden': 'true', title: 'SkillDial’s own and built-in skills are not part of bulk actions' }));
-        return h('li', { class: 'result-row library-row' + (selecting ? ' selecting' : '') }, pick, row,
-          h('div', { class: 'library-row-status' }, updateBadge, providers, exceptions), quick);
+        return h('li', { class: 'result-row library-row' + (selecting ? ' selecting' : '') }, pick, primary,
+          h('div', { class: 'library-row-status' }, updateBadge, !project && providers, exceptions), quick);
       };
       selectableVisible = ordered.filter(selectable).map(skill => skill.name);
       const list = h('ul', { class: 'results library-cards' }, ordered.slice(0, limit).map(libraryRow));
@@ -506,6 +513,7 @@ export function createLibrary(root, app) {
   return {
     update(data) {
       snapshot = data;
+      loadScores();
       budget.refresh();
       for (const name of [...selected]) if (!data.skills.some(skill => skill.name === name && selectable(skill))) selected.delete(name);
       installed = installedProviders(data.providers);
@@ -516,9 +524,12 @@ export function createLibrary(root, app) {
     },
     error(message) { state = 'error'; problem = message; render(); },
     focusSearch() { search.focus(); search.select(); },
-    restore() {
+    remember(key) { selectedKey = key; savedScroll = window.scrollY; },
+    restore(key) {
+      if (!selectedKey || key !== selectedKey) return;
       window.scrollTo(0, savedScroll);
       root.querySelector('[data-control="' + CSS.escape('row-' + selectedKey) + '"]')?.focus({ preventScroll: true });
+      selectedKey = undefined;
     },
     get query() { return query; }
   };
@@ -623,18 +634,16 @@ function showTagManager(app, initialTags, onUsage) {
   const manager = modal('Manage tags', body);
 }
 
-/**
- * Scope label for a library card: "Project-only · billing-api, SkillDial" names the projects that chose the skill
- * ("Unassigned" when none has yet), and "Off" for skills that are not delivered anywhere. Global skills need no label.
- */
+/** Keep the first project visible and disclose the complete list on demand. */
 export function projectScopeBadge(skill) {
   if (skill.is_catalog_only || !skill.scope || skill.scope === 'global') return null;
   if (skill.scope === 'off') return scopeBadge(skill);
   const projects = skill.projects ?? [];
-  const names = projects.length ? projects.join(', ') : 'Unassigned';
-  return h('span', { class: 'scope-badge project-scope-badge', 'data-scope': 'project', 'data-project-scope': '', 'data-unassigned': projects.length ? null : '',
-    title: projects.length ? 'Only written into ' + (projects.length === 1 ? 'the project ' : 'the projects ') + names + '. Costs nothing in other chats.'
-      : 'Project-only, but no project uses it yet. Add it to a project in the Projects tab.' }, 'Project-only · ' + names);
+  return h('span', { class: 'project-identity' },
+    cappedList(projects.length ? projects : ['Unassigned'], { max: 1, title: 'Projects', noun: 'more projects',
+      render: name => h('span', { class: 'scope-badge project-scope-badge', 'data-scope': 'project',
+        'data-project-scope': '', 'data-unassigned': projects.length ? null : '', title: name }, 'Project-only · ' + name),
+      detail: name => name }));
 }
 
 function listingCost(skill) {

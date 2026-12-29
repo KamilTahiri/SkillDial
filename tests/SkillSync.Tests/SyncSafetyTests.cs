@@ -433,6 +433,19 @@ public sealed class SyncSafetyTests : IDisposable
     }
 
     [Fact]
+    public async Task QualitySortScoresFollowTheLiveDoctorAcrossEdits()
+    {
+        await using var engine = new SyncEngine(CreateDiscovery());
+        var saved = await engine.CreateSkillAsync(Fixture(), "test");
+        var before = engine.DoctorScores(false)[saved.Name];
+        Assert.Equal(SkillDoctor.Lint(saved, engine.ListSkills()).Score, before);
+        var changed = await engine.EditSkillAsync(saved.Name, skill => skill.InstructionsMarkdown = "", "test");
+        var scores = engine.DoctorScores(false);
+        Assert.NotEqual(before, scores[saved.Name]);
+        Assert.Equal(SkillDoctor.Lint(changed, engine.ListSkills()).Score, scores[saved.Name]);
+    }
+
+    [Fact]
     public async Task MissingTrashFolderOnlyAllowsRemovingTheReviewedEntry()
     {
         var discovery = CreateDiscovery();

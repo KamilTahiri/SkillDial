@@ -98,6 +98,11 @@ async function fixtureServer() {
         return send({ key: data.key });
       }
       if (route === '/skill-appearance') return send({ skills: fixture.appearance });
+      if (route === '/doctor/scores') return send({ fixture: 20, mirrored: 88, conflicted: 96 });
+      if (route === '/skills/fixture/history') return send({ revisions: [1, 0].map(revision =>
+        ({ id: 'v' + revision, revision, file_count: 1, saved_at: '2026-01-01T10:00:00Z' })) });
+      if (route.startsWith('/skills/fixture/history/')) return send({
+        markdown: route.endsWith('v1') ? sample.instructions_markdown : 'Prior text', files: sample.supporting_files });
       if (route === '/skills/fixture') return send({ skill: sample });
       if (route === '/skills/conflicted') return send({ skill: needsAttention });
       if (route === '/skills/conflicted/destination-review') {
@@ -480,7 +485,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.equal(await evaluate('document.querySelectorAll("[data-route] svg").length'), 4);
       assert.equal(await evaluate('document.querySelector("#provider-overview .provider-overview-count").textContent'), '2 tools');
       assert.match(await evaluate('document.querySelector("#provider-overview").title'), /2 AI Providers Connected: ChatGPT \/ Codex, Gemini & Antigravity/);
-      assert.deepEqual(await evaluate('[...document.querySelectorAll(".collection-count")].map(tab => tab.textContent)'), ['3', '2', '1', '1']);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".collection-count")].map(tab => tab.textContent)'), ['3', '4', '1', '1']);
       assert.equal(await evaluate('document.querySelectorAll("#provider-overview svg").length'), 2);
       await click('#provider-overview');
       await wait('document.querySelector("dialog[open]")?.getAttribute("aria-modal") === "true"');
@@ -503,13 +508,18 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.deepEqual(fixture.reviewed, { path: '/gemini', version: 'review-hash', action: 'leave' });
       await wait('!document.querySelector("dialog[open]")');
       await click('[data-control="category-synced"]');
-      assert.equal(await rowCount(), 2);
+      assert.equal(await rowCount(), 4);
       assert.equal(await evaluate('document.querySelector(".sync-summary").hidden'), false);
-      assert.match(await evaluate('document.querySelector(".sync-summary").textContent'), /2 Personal · 0 Templates/);
+      assert.match(await evaluate('document.querySelector(".sync-summary").textContent'), /3 Personal · 1 System/);
+      assert.match(await evaluate('document.querySelector("[data-control=category-synced]").textContent'), /Global skills/);
       assert.ok(await evaluate('document.querySelectorAll(".sync-pill").length >= 3'));
       await click('[data-control="category-user"]');
       assert.equal(await evaluate('document.querySelector(".sync-summary").hidden'), true);
       assert.equal(await rowCount(), 3);
+      await evaluate('const sort = document.querySelector(".sort-select"); sort.value="issues"; sort.dispatchEvent(new Event("change"))');
+      await wait('document.querySelector(".library-row .result-button").dataset.control === "row-conflicted"');
+      await wait('document.querySelectorAll(".library-row .result-button")[1].dataset.control === "row-fixture"');
+      await evaluate('const sortBack = document.querySelector(".sort-select"); sortBack.value="name"; sortBack.dispatchEvent(new Event("change"))');
 
       await textButton('Tags & filters');
       assert.equal(await evaluate('document.querySelector("dialog[open]")'), null);
@@ -540,11 +550,19 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
 
       // 2.0 removed the proposals inbox: the reader shows no proposal banner.
       assert.equal(await evaluate('document.querySelector("#reader-screen .proposal-banner")'), null);
+      assert.equal(await evaluate('document.querySelector(".trigger-text dt").textContent'), 'Description');
+      assert.equal(await evaluate('document.querySelector(".reader-file-tabs")'), null);
+      await textButton('History');
+      await wait('document.querySelector(".history-viewer")?.textContent.includes("Restore this version")');
+      assert.equal(await evaluate('document.querySelector(".reader-inspector").hidden'), true);
+      assert.match(await evaluate('document.querySelector(".history-row").textContent'), /2 files/);
+      await click('.history-row');
+      await wait('!document.querySelector(".history-viewer").textContent.includes("Loading")');
+      assert.doesNotMatch(await evaluate('document.querySelector(".history-viewer").textContent'), /Restore this version/);
       await textButton('Files');
-      await textButton('references/notes.md');
-      await wait('document.querySelector("dialog[open]")?.textContent.includes("Supporting notes")');
-      await key('Escape');
-      await wait('!document.querySelector("dialog[open]")');
+      await textButton('notes.md');
+      await wait('document.querySelector(".bundle-preview")?.textContent.includes("Supporting notes")');
+      assert.equal(await evaluate('document.querySelector(".bundle-file").title'), 'references/notes.md');
       await textButton('Destinations');
       await textButton('Instructions');
       await click('.reader-inspector summary');
@@ -994,11 +1012,14 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         return { border: row.borderTopStyle, gap: getComputedStyle(document.querySelector("#library-screen .results")).rowGap, filled: row.backgroundColor !== "rgba(0, 0, 0, 0)" }; })()`),
         { border: 'solid', gap: '8px', filled: true });
       assert.deepEqual(await evaluate(`import("/js/components/skillList.js").then(list => [
-        list.projectScopeBadge({ scope: "project", projects: ["Clientwork", "SkillDial"] }).textContent,
+        (() => { const badge = list.projectScopeBadge({ scope: "project", projects: ["Clientwork", "SkillDial"] });
+          const more = badge.querySelector("button");
+          more.click();
+          return [badge.firstElementChild.textContent, more.textContent, more.getAttribute("aria-expanded")]; })(),
         list.projectScopeBadge({ scope: "project" }).textContent,
         list.projectScopeBadge({ scope: "off" }).textContent,
         list.projectScopeBadge({ scope: "global", projects: ["SkillDial"] })])`),
-        ['Project-only · Clientwork, SkillDial', 'Project-only · Unassigned', 'Off', null]);
+        [['Project-only · Clientwork', '+1', 'true'], 'Project-only · Unassigned', 'Off', null]);
       await click('[data-control="category-template"]');
       await wait('document.querySelector("[data-template-note]")', 'the Built-in & Templates note is missing');
       assert.match(await evaluate('document.querySelector("[data-template-note]").textContent'), /starter blueprints.*not synced/);

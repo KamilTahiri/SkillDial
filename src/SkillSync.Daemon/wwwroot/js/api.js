@@ -37,6 +37,7 @@ export const api = {
   save: (draft, cloneId) => request(cloneId ? '/catalog/' + encode(cloneId) + '/clone'
     : draft.revision ? pathFor(draft.name) : '/skills', { method: draft.revision && !cloneId ? 'PUT' : 'POST', data: draft }),
   preview: (draft, signal) => request('/preview', { method: 'POST', data: draft, signal }),
+  doctorScores: (catalog, signal) => request('/doctor/scores?catalog=' + catalog, { signal }),
   doctor: (draft, signal) => request('/doctor', { method: 'POST', data: draft, signal }),
   skillDoctor: (name, signal) => request(pathFor(name) + '/doctor', { signal }),
   history: (name, signal) => request(pathFor(name) + '/history', { signal }),
