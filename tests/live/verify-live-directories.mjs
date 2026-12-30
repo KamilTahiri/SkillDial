@@ -74,9 +74,9 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await until('!!document.querySelector("[data-route=projects]")', 'the app shell');
   // A fresh profile opens the onboarding guide: skip it, as a first-time user would.
-  await delay(1500);
-  await evaluate('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent.trim() === "Skip guide")?.click()');
-  await until('![...document.querySelectorAll("dialog[open]")].some(d => d.textContent.includes("Skip guide"))', 'the onboarding guide to close');
+  await until('document.querySelector("dialog.onboarding[open] [aria-label=Close]")', 'the onboarding guide');
+  await evaluate('document.querySelector("dialog.onboarding[open] [aria-label=Close]").click()');
+  await until('!document.querySelector("dialog.onboarding[open]")', 'the onboarding guide to close');
   // A Project-only skill in a project folder, set up through the app's own API module.
   await evaluate(`(async () => {
     const { api } = await import('/js/api.js');
