@@ -5,12 +5,12 @@ namespace SkillSync.Daemon.Core.Engine;
 
 public static class BootstrapManager
 {
-    /// <summary>Claude pre-approvals while the bootstrap is active. Optional diagnostics and source checks use client permissions.</summary>
+    /// <summary>Claude pre-approvals while the bootstrap is active.</summary>
     public static readonly string[] McpToolNames =
     [
         "list_skills", "get_skill", "save_skill", "delete_skill", "set_skill_delivery", "list_tags", "manage_tags",
         "inspect_projects", "configure_project", "find_community_skills", "preview_community_skill", "import_skill",
-        "audit", "test_skill_trigger"
+        "audit", "test_skill_trigger", "inspect_diagnostics", "inspect_skill_updates"
     ];
 
     public static CanonicalSkillModel CreateBootstrapSkillModel()

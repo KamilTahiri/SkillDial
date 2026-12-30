@@ -52,10 +52,15 @@ try {
     $exe = Join-Path $install 'SkillDial.exe'
     $marker = Join-Path $install 'user-data-marker.txt'
     Set-Content -LiteralPath $marker -Value 'Keep user files'
+    $symbols = 'SkillDial.pdb', 'SkillDial.Core.pdb'
+    foreach ($symbol in $symbols) { Set-Content -LiteralPath (Join-Path $install $symbol) -Value 'Legacy symbols' }
     $damaged = Join-Path $install 'wwwroot\index.html'
     Set-Content -LiteralPath $damaged -Value 'Simulate a damaged earlier web asset'
     Run-Setup $setupPath $flags
     Assert-Payload
+    foreach ($symbol in $symbols) {
+        if (Test-Path -LiteralPath (Join-Path $install $symbol)) { throw "Upgrade left $symbol behind." }
+    }
     if (-not (Test-Path -LiteralPath $marker)) { throw 'Upgrade lost an unowned file.' }
 
     $daemon = Start-Process -FilePath $exe -ArgumentList 'daemon','--background','--port','0','--home',('"' + $testHome + '"') -WindowStyle Hidden -PassThru

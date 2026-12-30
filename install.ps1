@@ -32,6 +32,12 @@ $setup = Join-Path $directory 'SkillDial-Setup.exe'
 $process = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru -WindowStyle Hidden
 if ($process.ExitCode -ne 0) { throw "SkillDial setup exited with code $($process.ExitCode)." }
 
+# Remove only the two legacy symbols left by older developer installs.
+foreach ($symbol in 'SkillDial.pdb', 'SkillDial.Core.pdb') {
+    $path = Join-Path $installed $symbol
+    if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
+}
+
 $manifest = Get-Content -LiteralPath (Join-Path $installed 'install-manifest.json') -Raw | ConvertFrom-Json
 $root = [IO.Path]::GetFullPath($installed) + '\'
 foreach ($file in $manifest.files) {

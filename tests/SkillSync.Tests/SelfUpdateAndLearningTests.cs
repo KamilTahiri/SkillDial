@@ -309,11 +309,10 @@ public sealed class SelfUpdateAndLearningTests : IDisposable
             Assert.Contains("Unknown tool", refused);
         }
 
-        // Advertising opt-in inspections must not expand the Claude bootstrap's existing permissions.
-        var preapproved = Surface.Except(["inspect_diagnostics", "inspect_skill_updates"]).ToArray();
-        Assert.Equal(14, preapproved.Length);
+        // The two read-only inspection tools are also available while the bootstrap is active.
+        Assert.Equal(16, Surface.Length);
         var bootstrap = BootstrapManager.CreateBootstrapSkillModel();
-        Assert.Equal(preapproved.Select(name => "mcp__skilldial__" + name).OrderBy(name => name), bootstrap.Targets.Claude.AllowedTools.OrderBy(name => name));
+        Assert.Equal(Surface.Select(name => "mcp__skilldial__" + name).OrderBy(name => name), bootstrap.Targets.Claude.AllowedTools.OrderBy(name => name));
         Assert.True(bootstrap.InstructionsMarkdown.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length < 500);
         Assert.DoesNotContain("propose_skill_improvement", bootstrap.InstructionsMarkdown);
         foreach (var tool in Surface.Where(tool => bootstrap.InstructionsMarkdown.Contains('`' + tool + '`')))

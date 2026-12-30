@@ -54,6 +54,11 @@ SignTool=skilldial
 SignedUninstaller=yes
 #endif
 
+[InstallDelete]
+; Older releases shipped these symbols. Preserve all unrelated files.
+Type: files; Name: "{app}\SkillDial.pdb"
+Type: files; Name: "{app}\SkillDial.Core.pdb"
+
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
