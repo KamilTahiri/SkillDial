@@ -519,7 +519,7 @@ export function createExplore(root, app) {
     }
   }
 
-  async function openPreview(selection, skill, force = false) {
+  async function openPreview(selection, skill, force = false, variants) {
     if (isApplying) return;
     const job = previewJob.begin();
     selected = skill;
@@ -541,7 +541,7 @@ export function createExplore(root, app) {
     }
     const cached = skill && cachedPreview(selection);
     if (cached) {
-      renderPreview(cached);
+      renderPreview(cached, variants);
       finish();
       return;
     }
@@ -566,19 +566,19 @@ export function createExplore(root, app) {
     try {
       const value = skill ? await fetchPreview(selection, skill.source === 'skills.sh' ? job.signal : undefined) : await api.prepare(selection, job.signal);
       if (!job.current()) return;
-      renderPreview(value);
+      renderPreview(value, variants);
       finish();
     } catch (error) {
       if (!job.current()) return;
       preview.replaceChildren(panel(h('h2', { tabindex: '-1' }, 'Preview unavailable'), errorText(error.message),
-        button('Retry preview', () => openPreview(selection, skill, true))));
+        button('Retry preview', () => openPreview(selection, skill, true, variants))));
       finish();
     } finally {
       clearTimeout(slow);
     }
   }
 
-  function renderPreview(review) {
+  function renderPreview(review, variants = review.variants) {
     const proposedName = review.name_exists ? slugify(review.slug ?? review.name).slice(0, 59).replace(/-$/, '') + '-copy' : review.slug ?? review.name;
     const nameHint = h('small', { class: 'field-help', id: 'import-name-hint', 'aria-live': 'polite' });
     const name = h('input', { class: 'input', value: proposedName, maxlength: '64', spellcheck: 'false',
@@ -646,13 +646,16 @@ export function createExplore(root, app) {
     const existing = review.existing_name ?? (review.name_exists ? review.slug ?? review.name : null);
     const row = selected && selected.repo === review.repo ? selected : null;
     const installs = row?.installs ?? null;
-    const trust = trustLine(review.stars ?? row?.stars ?? null, installs);
+    const stars = review.stars ?? row?.stars ?? null;
+    const trust = trustLine(stars, installs);
     const metadata = h('div', { class: 'preview-metadata' },
       h('h2', { tabindex: '-1', title: review.title }, review.title),
       h('p', { class: 'muted', title: [review.source, review.license].filter(Boolean).join(' · ') },
         review.kind && review.kind !== 'skill' ? (KIND_LABELS[review.kind] ?? review.kind) + ' · ' : '',
         review.source, review.license && ' · ' + review.license),
-      trust && h('p', { class: 'preview-trust', title: 'GitHub stars of ' + (review.repo ?? 'the repository') + (installs > 0 ? ' and installs on skills.sh' : '') }, trust),
+      trust && h('p', { class: 'preview-trust', title: 'GitHub stars of ' + (review.repo ?? 'the repository') + (installs > 0 ? ' and installs on skills.sh' : '') },
+        stars != null && h('span', { class: 'stars-badge' }, trustLine(stars, null)),
+        installs > 0 && h('span', { class: 'installs-badge' }, icon('download'), trustLine(null, installs))),
       h('p', { class: 'preview-files' }, bundleBadge(files.length, { paths: files, verbose: true, main: mainFile(review.path) }),
         excluded.length > 0 && h('span', { class: 'muted' }, ' · ' + excluded.length + ' excluded from import'),
         review.name_exists && h('span', { class: 'muted' }, ' · Name in use')));
@@ -668,7 +671,11 @@ export function createExplore(root, app) {
           button(script.path, () => script.path === 'SKILL.md' ? selectTab('') : openFile(script.path), 'quiet small script-link'),
           h('span', { class: 'muted' }, ' ' + script.language),
           script.concerns.length > 0 && h('span', { class: 'warning' }, ' · ' + script.concerns.join(', ')))))));
-    const header = h('header', { class: 'preview-header' }, metadata, scriptReview);
+    const paths = variants?.length > 1 && h('div', { class: 'variant-paths', role: 'group', 'aria-label': 'Skill paths' },
+      variants.map(path => button(path, () => {
+        if (path !== review.path) openPreview({ repo: review.repo, path, git_ref: review.revision }, selected, false, variants);
+      }, 'small', { 'aria-pressed': String(path === review.path) })));
+    const header = h('header', { class: 'preview-header' }, paths, metadata, scriptReview);
     const footer = h('footer', { class: 'review-footer', hidden: chosen.size > 0, 'aria-label': 'Import options' },
       h('div', { class: 'review-footer-options' }, h('label', { class: 'field' }, h('span', {}, 'Save as'), name, nameHint), deploy.node),
       h('div', { class: 'preview-actions' }, h('div', { class: 'preview-feedback' }, feedback,

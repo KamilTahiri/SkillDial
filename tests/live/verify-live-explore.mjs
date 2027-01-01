@@ -1,4 +1,4 @@
-// Verifies Explore against the RUNNING SkillDial daemon (real profile, real ~/.skilldial/cache) through its MCP channel:
+// Verifies Explore over MCP. The hidden harness sets SKILLDIAL_LIVE_HOME to target its own isolated pipe.
 // SkillDial.exe mcp-stdio forwards JSON-RPC over the named pipe to the live process. Only read-only tools are called:
 // nothing is imported or changed.
 //
@@ -7,7 +7,8 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
 const exe = process.env.SKILLDIAL_EXE ?? join(process.env.LOCALAPPDATA, 'SkillDial', 'SkillDial.exe');
-const child = spawn(exe, ['mcp-stdio'], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+const home = process.env.SKILLDIAL_LIVE_HOME;
+const child = spawn(exe, ['mcp-stdio', ...(home ? ['--home', home] : [])], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
 let buffer = '';
 const waiting = new Map();
 child.stdout.on('data', chunk => {

@@ -2,12 +2,12 @@ import { byProvider } from '../state.js';
 import { PROVIDER_NAMES } from '../icons.js';
 import { confirmAction, h, modal, notify } from '../ui.js';
 
-export async function reviewFiles(plan, targets, updating = false) {
+export async function reviewFiles(plan, targets, updating = false, selecting = false) {
   const approvals = {};
   const scripts = plan.scripts ?? [];
   const skipped = plan.skipped_files ?? [];
   const source = [plan.title ?? plan.update?.title ?? plan.name, plan.repository ?? plan.update?.repo ?? plan.source].filter(Boolean).join(' · ');
-  const action = updating ? 'Apply update' : targets.length ? 'Confirm, Import & Sync Now' : 'Confirm & Import';
+  const action = selecting ? 'Include in update' : updating ? 'Apply update' : targets.length ? 'Confirm, Import & Sync Now' : 'Confirm & Import';
   if (scripts.length) {
     const risk = scripts.some(script => script.concerns?.length);
     const files = scripts.map(script => h('li', { class: 'path' }, script.path,
@@ -15,7 +15,7 @@ export async function reviewFiles(plan, targets, updating = false) {
     const placement = updating ? 'This replaces the current files.' : targets.length
       ? 'Sync to ' + byProvider(targets, id => id).map(id => PROVIDER_NAMES[id] ?? id).join(', ') + '.' : 'Save in your library only.';
     if (!await confirmAction(updating ? 'Review changed scripts and warnings' : 'Review scripts and warnings',
-      [source, h('ul', {}, files), placement], skipped.length ? 'Continue review' : action, risk)) return null;
+      [source, h('ul', {}, files), placement], skipped.length ? 'Continue review' : action, risk ? 'warning' : false)) return null;
     approvals.confirm_scripts = true;
   }
   if (skipped.length) {

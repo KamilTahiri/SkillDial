@@ -18,6 +18,7 @@ export function createReader(root, app) {
   let metadataObserver;
   let activeSection = 'Instructions';
   let narrowDetailsOpen = false;
+  let historyRevision;
   const narrow = matchMedia('(max-width: 600px)');
   narrow.addEventListener('change', () => {
     const details = root.querySelector('.reader-inspector');
@@ -26,10 +27,15 @@ export function createReader(root, app) {
   const openDisclosures = new Set();
   root.classList.add('reading');
 
+  function backButton() {
+    return app.fromProject ? button('← Projects', () => app.navigate('projects'), 'quiet')
+      : button('← Library', () => app.navigate('library'), 'quiet');
+  }
+
   function loading() {
     metadataObserver?.disconnect();
     lastRender = undefined;
-    root.replaceChildren(heading('Skill', button('Back to Library', () => app.navigate('library'))), h('p', { role: 'status' }, 'Loading skill…'));
+    root.replaceChildren(heading('Skill', backButton()), h('p', { role: 'status' }, 'Loading skill…'));
   }
 
   function render(detail, snapshot, query = '') {
@@ -37,7 +43,7 @@ export function createReader(root, app) {
     const id = skillKey(skill);
     const identity = JSON.stringify([id, skill.revision, skill.title, skill.description, skill.when_to_use,
       skill.tags, skill.targets, skill.destinations, skill.is_catalog_only, query, snapshot.providers,
-      skill.is_catalog_only ? skill.instructions_markdown : undefined, app.updates?.get(skill.name)?.latest_revision,
+      skill.is_catalog_only ? skill.instructions_markdown : undefined, app.updates?.get(skill.name),
       appearanceFor(skill, snapshot.appearance)]);
     if (identity === lastRender) return;
     const sameSkill = modelKey === id;
@@ -95,7 +101,7 @@ export function createReader(root, app) {
         expand.hidden = !path;
       }),
       Destinations: () => destinations(skill, snapshot, changes, readOnly),
-      ...(skill.is_catalog_only ? {} : { History: () => historySection(app, detail) })
+      ...(skill.is_catalog_only ? {} : { History: () => historySection(app, detail, historyRevision) })
     };
     function showSection() {
       for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.section === activeSection));
@@ -150,9 +156,9 @@ export function createReader(root, app) {
       more.setAttribute('aria-expanded', String(expanded));
       more.textContent = expanded ? 'Show less' : 'Show more';
     }, 'quiet small', { hidden: true, 'aria-expanded': 'false' });
-    const section = h('div', { class: 'stack reader-layout' }, h('div', { class: 'actions' }, button('← Library', () => app.navigate('library'), 'quiet')),
+    const section = h('div', { class: 'stack reader-layout' }, h('div', { class: 'actions' }, backButton()),
       title,
-      updateBanner(app, skill),
+      !readOnly && updateBanner(app, skill),
       issues.length > 0 && h('div', { class: 'issue-banner stack' }, h('strong', {}, 'File sync'), issues.map(issue => h('div', { class: 'spread' },
         h('p', {}, issue.label + (issue.state === 'missing' ? ' copy is missing.' : ' needs review.')),
         button('Review ' + issue.label, () => app.review(skill.name, issue), 'small', { 'data-focus-key': 'review-' + issue.path })))),
@@ -221,7 +227,13 @@ export function createReader(root, app) {
     }
   }
 
-  return { loading, render, failure: message => root.replaceChildren(heading('Skill unavailable', button('Back to Library', () => app.navigate('library'))), errorText(message)) };
+  function openHistory(revision) {
+    historyRevision = revision;
+    root.querySelector('[data-section=History]')?.click();
+    historyRevision = undefined;
+  }
+
+  return { loading, render, openHistory, failure: message => root.replaceChildren(heading('Skill unavailable', backButton()), errorText(message)) };
 }
 
 function destinations(skill, snapshot, change, readOnly) {
@@ -233,7 +245,7 @@ function destinations(skill, snapshot, change, readOnly) {
     const actions = [];
     if (!readOnly && provider?.is_installed) {
       const toggle = button(enabled ? 'Disable' : 'Enable', async () => {
-        if (enabled && !(await confirmAction('Disable ' + label, 'Withdraw this skill’s owned files from ' + label + '?', 'Disable'))) return;
+        if (enabled && !(await confirmAction('Disable ' + label, 'Withdraw this skill’s owned files from ' + label + '?', 'Disable', false))) return;
         busy(toggle, async () => change(await api.provider(skill.name, key, !enabled)));
       }, 'small', { 'aria-label': (enabled ? 'Disable ' : 'Enable ') + label, 'data-focus-key': 'toggle-' + key });
       actions.push(toggle);

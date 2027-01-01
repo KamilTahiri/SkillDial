@@ -28,7 +28,8 @@ public sealed record IndexedDocument(
 
 public sealed record IndexedFile(
     [property: JsonPropertyName("size")] long Size,
-    [property: JsonPropertyName("text")] bool Text);
+    [property: JsonPropertyName("text")] bool Text,
+    [property: JsonPropertyName("executable")] bool Executable = false);
 
 /// <summary>An immutable view of one repository commit. It is written once per SHA and never invalidated.</summary>
 public sealed record RepositoryIndex(
@@ -45,7 +46,7 @@ public sealed record RepositoryIndex(
     [property: JsonPropertyName("truncated")] bool Truncated)
 {
     // Bump whenever classification or bundling changes so cached indexes on disk are rebuilt.
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
     [JsonPropertyName("schema")] public int Schema { get; init; } = SchemaVersion;
 }
 
@@ -377,7 +378,8 @@ public sealed class RepositoryIndexer
                 }
                 else if (!keep) text = LooksLikeText(buffer.AsSpan(0, read));
             }
-            files[path] = new IndexedFile(size, text);
+            files[path] = new IndexedFile(size, text,
+                (entry.Mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0);
         }
         // Markdown inside a skill folder (references, rules/*.md) is a companion file, not a listed document: it is
         // downloaded when opened. The archive order is arbitrary, so this is decided once every skill folder is known.
@@ -419,7 +421,8 @@ public sealed class RepositoryIndexer
             var path = entry.GetProperty("path").GetString()!;
             if (!IsIndexablePath(path)) continue;
             var size = entry.TryGetProperty("size", out var value) && value.TryGetInt64(out var bytes) ? bytes : 0;
-            files[path] = new IndexedFile(size, !BinaryExtensions.Contains(Path.GetExtension(path)));
+            files[path] = new IndexedFile(size, !BinaryExtensions.Contains(Path.GetExtension(path)),
+                mode.ValueKind != JsonValueKind.String || mode.GetString() != "100644");
             if (files.Count >= MaxEntries) { truncated = true; break; }
         }
         return (files, truncated);

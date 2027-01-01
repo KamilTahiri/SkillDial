@@ -16,6 +16,7 @@ const PROVIDER_ICONS = { codex: 'codex', gemini: 'gemini', claude: 'claude', can
 const ACTIVITY = {
   synced: { label: 'Synced', icon: 'sync', tone: 'ok' },
   ingested: { label: 'Imported', icon: 'download', tone: 'info' },
+  auto_updated: { label: 'Auto-updated', icon: 'sync', tone: 'ok' },
   updated: { label: 'Updated', icon: 'edit', tone: 'info' },
   conflict: { label: 'Copy saved', icon: 'info', tone: 'muted' },
   review: { label: 'Reviewed', icon: 'check', tone: 'ok' },
@@ -121,7 +122,11 @@ export function createSettings(root, app) {
             'A fine-grained token with no permissions is enough. It is stored encrypted for your Windows account and only sent to api.github.com.'),
           h('div', { class: 'row' },
             button('Save token', event => busy(event.currentTarget, () => save({ token: token.value })), 'small', { id: 'github-token-save' }),
-            status.token_saved && button('Remove token', event => busy(event.currentTarget, () => save({ clear_token: true })), 'small danger'))));
+            status.token_saved && button('Remove token', async event => {
+              const control = event.currentTarget;
+              if (await confirmAction('Remove token?', 'Delete the saved GitHub token from this device?', 'Remove token'))
+                busy(control, () => save({ clear_token: true }));
+            }, 'small danger'))));
       cli.addEventListener('change', () => busy(cli, () => save({ use_gh_cli: cli.checked })));
     };
     api.githubAuth().then(render).catch(error => fill(body, errorText(error.message)));
@@ -212,7 +217,7 @@ export function createSettings(root, app) {
         client.is_registered && button([icon('unplug'), 'Disconnect'], () => {
           menu.open = false;
           updateClient(client, 'remove', update, feedback);
-        }, 'quiet small danger')));
+        }, 'quiet small')));
     menu.addEventListener('keydown', event => {
       if (event.key === 'Escape' && menu.open) { event.stopPropagation(); menu.open = false; menu.firstElementChild.focus(); }
     });
@@ -254,7 +259,7 @@ export function createSettings(root, app) {
     const text = action === 'remove'
       ? 'Remove SkillDial from the ' + client.display_name + ' configuration? Your skills stay in place. The file is backed up first.'
       : label + ' SkillDial in the ' + client.display_name + ' configuration? An existing file is backed up before a change.';
-    if (!(await confirmAction(label + ' ' + client.display_name, text, label, action === 'remove'))) return;
+    if (!(await confirmAction(label + ' ' + client.display_name, text, label, false))) return;
     busy(control, async () => {
       const result = await api.client(client.client_id, action);
       if (result.error) throw new Error(result.error);
@@ -338,11 +343,12 @@ export function createSettings(root, app) {
     const protectedCopy = entry => entry.protected || entry.can_undo;
     const selection = () => (current.conflicts ?? []).filter(entry =>
       !protectedCopy(entry) && selectedCopies.get(entry.id) === entry.revision);
-    const cleanup = button('Delete selected', event => removeEntries(event.currentTarget, selection(), false), 'small');
+    const cleanupLabel = h('span', {}, 'Delete selected');
+    const cleanup = button(cleanupLabel, event => removeEntries(event.currentTarget, selection(), false), 'small danger');
     function updateSelection() {
       const count = selection().length;
       cleanup.disabled = !count;
-      cleanup.textContent = count ? 'Delete selected (' + count + ')' : 'Delete selected';
+      cleanupLabel.textContent = count ? 'Delete selected (' + count + ')' : 'Delete selected';
     }
     async function removeEntries(control, entries, trash, empty = false) {
       if (!entries.length) return;
@@ -406,7 +412,7 @@ export function createSettings(root, app) {
         const control = event.currentTarget;
         if (!await confirmAction('Restore & replace ' + entry.skill,
           'Replace ' + entry.skill + ' with this copy? Your current sync settings apply. The previous version stays in History.',
-          'Restore & replace')) return;
+          'Restore & replace', false)) return;
         busy(control, async () => {
           await api.restoreConflict(entry.id, entry.revision);
           notify('Restored the backup over ' + entry.skill + '.');
@@ -425,7 +431,7 @@ export function createSettings(root, app) {
       }, 'small');
       const undo = entry.can_undo && button('Undo last replacement', async event => {
         const control = event.currentTarget;
-        if (!await confirmAction('Undo replacement', 'Put this tool’s saved files back and stop SkillDial from overwriting this copy?', 'Undo replacement')) return;
+        if (!await confirmAction('Undo replacement', 'Put this tool’s saved files back and stop SkillDial from overwriting this copy?', 'Undo replacement', false)) return;
         busy(control, async () => {
           await api.undoConflict(entry.id, entry.revision);
           notify('Restored the tool’s saved files.');
@@ -479,6 +485,7 @@ export function createSettings(root, app) {
           h('div', { class: 'activity-head' },
             h('span', { class: 'status-badge small ' + kind.tone }, kind.label),
             slug ? (skill ? button(skill.title || slug, () => app.read(slug), 'link small') : h('strong', {}, slug)) : null,
+            skill && event.action === 'auto_updated' && button([icon('undo'), 'History & restore'], () => app.openHistory(slug, event.revision - 1), 'small'),
             provider && h('span', { class: 'muted' }, (kind.label === 'Imported' ? 'from ' : '→ ') + provider)),
           event.destinations?.length > 1 ? h('details', { class: 'operation-paths' },
             h('summary', {}, event.details, h('small', { class: 'muted' }, ' · Revision ' + event.revision)),
@@ -547,11 +554,11 @@ export function createSettings(root, app) {
             h('p', { class: 'muted' }, [item.origin, item.deleted_at && new Date(item.deleted_at).toLocaleString('en-US')].filter(Boolean).join(' · ')),
             h('p', { class: ready ? 'field-help' : 'muted' }, ready ? impact : issue)),
           h('div', { class: 'actions wrap' }, restore, item.revision && button(missing ? 'Remove entry' : 'Delete permanently',
-            event => removeEntries(event.currentTarget, [item], true), 'small quiet')));
+            event => removeEntries(event.currentTarget, [item], true), 'small danger')));
         }));
         if (trash.length) body.prepend(h('div', { class: 'spread' },
           h('strong', {}, trash.length + (trash.length === 1 ? ' item' : ' items')),
-          button('Empty Trash', event => removeEntries(event.currentTarget, removable, true, true), 'small', {
+          button('Empty Trash', event => removeEntries(event.currentTarget, removable, true, true), 'small danger', {
             disabled: trash.length !== removable.length, title: 'Permanently remove every listed item'
           })));
         if (!trash.length) body.append(h('p', { class: 'muted' }, 'Trash is empty.'));

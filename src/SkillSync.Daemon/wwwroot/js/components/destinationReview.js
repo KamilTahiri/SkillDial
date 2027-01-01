@@ -58,7 +58,7 @@ export function showDestinationReview(app, skill, target) {
       footer.replaceChildren(...review.actions.map((action, index) => {
         const [label, detail] = choices[action];
         const control = button(label, async () => {
-          if (['keep', 'accept', 'copy'].includes(action) && !await confirmAction(label, detail, label, action !== 'copy')) return;
+          if (['keep', 'accept', 'copy'].includes(action) && !await confirmAction(label, detail, label, action !== 'copy' ? 'warning' : false)) return;
           busy(control, async () => {
             const result = await api.resolveDestination(skill, target.path, review.version, action);
             if (dialog.open) dialog.close();

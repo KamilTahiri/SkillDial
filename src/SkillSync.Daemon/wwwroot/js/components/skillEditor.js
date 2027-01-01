@@ -112,7 +112,7 @@ export function createEditor(root, app) {
           selectedFile = Math.max(0, Math.min(selectedFile, bundleDraft.length - 1));
           showFiles();
           edited();
-        }, 'quiet danger small'));
+        }, 'danger small'));
       if (file[0]) checkPath();
       if (focus) name.focus();
     }

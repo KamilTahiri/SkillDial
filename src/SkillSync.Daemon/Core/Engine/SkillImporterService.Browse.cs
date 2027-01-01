@@ -290,7 +290,8 @@ public sealed partial class SkillImporterService
         // Stars are optional. Refresh alongside the index, never hold the preview open for GitHub metadata.
         var stars = GetStarsAsync(fullRepo, ct);
         var index = await _indexer.GetIndexAsync(owner, repo, sha, ct).ConfigureAwait(false);
-        var document = SelectDocument(index, path);
+        var matches = MatchingDocuments(index, path);
+        var document = matches[0];
         var raw = await _indexer.ReadTextAsync(index, document.Path, ct).ConfigureAwait(false);
         // Companion files are not stored while indexing and not fetched here either (Explore prefetches previews of the
         // first rows): each one downloads when the user opens its tab (preview-file), and an import fetches them in parallel.
@@ -304,7 +305,8 @@ public sealed partial class SkillImporterService
             // Script review: content is checked when the file is already cached locally (tarball mode), otherwise by name.
             SkillDoctor.InspectScripts(document.Files.ToDictionary(file => file,
                 file => _indexer.TryReadCachedText(index, RepositoryIndexer.SkillDirectoryPrefix(document.Path) + file)), model.InstructionsMarkdown),
-            stars.IsCompletedSuccessfully ? stars.Result : CachedStars(fullRepo));
+            stars.IsCompletedSuccessfully ? stars.Result : CachedStars(fullRepo),
+            matches.Length > 1 ? matches.Select(match => match.Path).ToArray() : null);
     }
 
     private static string License(RepositoryIndex index, IndexedDocument document, string raw)
@@ -319,18 +321,28 @@ public sealed partial class SkillImporterService
     /// <summary>Finds the indexed document for a path, a skill folder, or a skill name.</summary>
     private static IndexedDocument SelectDocument(RepositoryIndex index, string? hint)
     {
+        // Only previews may choose a default. Writes must identify the reviewed document.
+        var matches = MatchingDocuments(index, hint);
+        return matches.Length == 1 ? matches[0]
+            : throw new ArgumentException("Choose a specific skill path from the preview.");
+    }
+
+    private static IndexedDocument[] MatchingDocuments(RepositoryIndex index, string? hint)
+    {
         if (string.IsNullOrWhiteSpace(hint))
         {
             var skills = index.Documents.Where(document => document.Group == "skills").ToArray();
-            return skills.Length == 1 ? skills[0]
-                : index.Documents.Count == 1 ? index.Documents[0]
+            return skills.Length > 0 && skills.All(item => item.Name == skills[0].Name) ? skills
+                : index.Documents.Count == 1 ? [index.Documents[0]]
                 : index.Documents.Count == 0 ? throw new KeyNotFoundException("No skill matches that repository and path.")
                 : throw new ArgumentException("This repository contains several skills. Choose a result in Explore or paste a link to a specific skill.");
         }
         var path = SkillPaths.NormalizeRelative(hint.Trim().TrimEnd('/'));
         var exact = index.Documents.FirstOrDefault(document => document.Path == path ||
             document.Path.Equals(path + "/SKILL.md", StringComparison.OrdinalIgnoreCase));
-        if (exact is not null) return exact;
+        // A bare skills.sh slug can also happen to be a top-level folder. Only an
+        // explicit path (or the name of a file) distinguishes it from nested variants.
+        if (exact is not null && (path.Contains('/') || exact.Path == path)) return [exact];
         var slug = ProviderDiscoveryService.NormalizeSlug(path.Split('/')[^1]);
         var compact = Compact(path.Split('/')[^1]);
         var matches = index.Documents.Where(document => document.Name == slug ||
@@ -338,13 +350,10 @@ public sealed partial class SkillImporterService
         if (matches.Length == 0)
             matches = index.Documents.Where(document => Compact(document.Name) == compact ||
                 Compact(SkillDocumentClassifier.FallbackName(index.Repo, document.Path)) == compact).ToArray();
-        if (matches.Length > 1) matches = matches.Where(document => document.Group == "skills").DefaultIfEmpty(matches[0]).ToArray();
-        return matches.Length switch
-        {
-            1 => matches[0],
-            0 => throw new KeyNotFoundException("No skill matches that repository and path."),
-            _ => throw new ArgumentException("This repository contains several skills with that name. Choose a result in Explore.")
-        };
+        if (matches.Length == 0 && exact is not null) return [exact];
+        if (matches.Length == 0) throw new KeyNotFoundException("No skill matches that repository and path.");
+        var skillsOnly = matches.Where(document => document.Group == "skills").ToArray();
+        return skillsOnly.Length > 0 ? skillsOnly : matches;
     }
 
     private IEnumerable<CommunitySkillSummary> GetFallbackCuratedSkills(string fullRepo)

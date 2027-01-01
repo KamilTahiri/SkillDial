@@ -51,7 +51,7 @@ try {
   for (const script of scripts) {
     console.log(`\n=== ${script}`);
     const code = await new Promise(done => spawn(process.execPath, [join(here, script)], {
-      env: { ...process.env, SKILLDIAL_DEBUG_PORT: port }, stdio: 'inherit'
+      env: { ...process.env, SKILLDIAL_DEBUG_PORT: port, SKILLDIAL_LIVE_HOME: home, SKILLDIAL_EXE: exe }, stdio: 'inherit'
     }).on('exit', done));
     if (code !== 0) failed++;
   }

@@ -20,6 +20,8 @@ public sealed class SkillLedgerEntry
     public string? CanonicalDiskHash { get; set; }
     public long Revision { get; set; }
     public Dictionary<string, string> CanonicalFiles { get; set; } = new(SkillPaths.Comparer);
+    // Device-local consent. Never accept it from skill frontmatter, providers, packs or History.
+    public string? AutoUpdateSource { get; set; }
     public string? Tombstone { get; set; }
     public bool Deleted { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }

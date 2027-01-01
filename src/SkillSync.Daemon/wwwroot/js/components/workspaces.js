@@ -190,15 +190,17 @@ export function createWorkspaces(root, app) {
       const remove = () => chosen.has(key) ? toggle(key, false) : removeTagged(skill, tags);
       return h('li', { class: 'workspace-card' + (leaving ? ' is-leaving' : ''), 'data-row-skill': key },
         h('div', { class: 'workspace-card-head' },
-          skillBadge(skill, appearanceFor(skill, app.snapshot.appearance), { className: 'small' }),
-          h('div', { class: 'workspace-skill-text' }, h('strong', {}, label(skill),
-            skill.is_catalog_only && h('small', { class: 'muted' }, ' · ' + (skill.origin_provider || 'Built-in'))),
-            h('small', { class: 'muted' }, skill.description ?? '')),
+          h('button', { type: 'button', class: 'project-skill-link', onclick: () => app.read(key) },
+            skillBadge(skill, appearanceFor(skill, app.snapshot.appearance), { className: 'small' }),
+            h('span', { class: 'workspace-skill-text' }, h('strong', {}, label(skill),
+              skill.is_catalog_only && h('small', { class: 'muted' }, ' · ' + (skill.origin_provider || 'Built-in'))),
+              h('small', { class: 'muted' }, skill.description ?? ''))),
           leaving
             ? button('Keep', keep, 'small', { 'data-keep-skill': key })
-            : button([icon('close'), 'Remove'], remove, 'small workspace-remove',
-              { 'aria-label': 'Remove ' + label(skill) + ' from ' + workspace.name, 'data-remove-skill': key })),
-        h('div', { class: 'workspace-card-meta' }, !(global && isActive(key)) && scopeChip(skill),
+            : button([icon('minusCircle'), 'Detach'], remove, 'small workspace-remove',
+              { title: 'Remove from this project (keeps skill in Library)',
+                'aria-label': 'Remove ' + label(skill) + ' from ' + workspace.name, 'data-remove-skill': key })),
+        h('div', { class: 'workspace-card-meta' }, scopeOf(skill) === 'global' && !isActive(key) && scopeChip(skill),
           viaTagNow && tags.map(tag => h('span', { class: 'via-badge', 'data-via-tag': tag,
             title: 'Synced automatically because this project follows #' + tag + '.' }, 'via #' + tag)),
           isNew && h('span', { class: 'state-badge', 'data-state': 'new' }, 'New · Save & sync to apply'),
@@ -285,8 +287,9 @@ export function createWorkspaces(root, app) {
         ...workspace.missing_skills.map(missing => h('li', { class: 'workspace-card warning' }, missing + ' is no longer in your library.')),
         ...inherited.map(({ key, parent, skill }) => h('li', { class: 'workspace-card is-inherited', 'data-inherited-skill': key },
           h('div', { class: 'workspace-card-head' },
-            skill ? skillBadge(skill, appearanceFor(skill, app.snapshot.appearance), { className: 'small' }) : h('span'),
-            h('div', { class: 'workspace-skill-text' }, h('strong', {}, skill?.title || key), h('small', { class: 'muted' }, skill?.description ?? ''))),
+            h('button', { type: 'button', class: 'project-skill-link', disabled: !skill, onclick: () => app.read(key) },
+              skill && skillBadge(skill, appearanceFor(skill, app.snapshot.appearance), { className: 'small' }),
+              h('span', { class: 'workspace-skill-text' }, h('strong', {}, skill?.title || key), h('small', { class: 'muted' }, skill?.description ?? '')))),
           h('div', { class: 'workspace-card-meta' }, h('span', { class: 'state-badge', 'data-state': 'inherited',
             title: 'Written into this folder by the umbrella project ' + parent.name + '. Change it there.' }, 'From umbrella · ' + parent.name)))));
       if (!activeList.children.length) activeList.append(h('li', { class: 'workspace-empty-note muted' }, active.length || inherited.length
@@ -400,7 +403,7 @@ export function createWorkspaces(root, app) {
         selectedId = null;
         await load();
       }, error => feedback.replaceChildren(errorText(error.message)));
-    }, 'quiet danger', { 'data-remove-project': '' });
+    }, 'danger', { 'data-remove-project': '' });
     const addSkills = button([icon('plus'), 'Add skills'], () => openAddSkills(), 'primary', { 'data-open-add-skills': '' });
     const foot = h('footer', { class: 'workspace-foot' }, feedback, save,
       h('small', { class: 'field-help' }, 'Edit skills in SkillDial; project copies update automatically. Copies edited inside the project are never overwritten.'));
@@ -632,7 +635,7 @@ export function createWorkspaces(root, app) {
               button([icon('copy')], () => copy(dir.path), 'small icon-only quiet', { 'aria-label': 'Copy path of ' + folderName(dir.path), title: 'Copy path' })),
             h('small', { class: 'muted' }, state)),
           h('div', { class: 'directory-actions' },
-            button('Remove directory', () => removeDirectory(workspace, directories, dir), 'small quiet danger',
+            button('Remove directory', () => removeDirectory(workspace, directories, dir), 'small danger',
               { 'data-remove-directory': dir.id, 'aria-label': 'Remove directory ' + dir.path + ' from ' + workspace.name }),
             menu)),
         multi && missing && folderMissing(dir),

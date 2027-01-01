@@ -93,7 +93,8 @@ public sealed record CommunitySkillPreview(
     [property: JsonPropertyName("excluded_paths")] IReadOnlyList<string>? ExcludedPaths = null,
     [property: JsonPropertyName("has_frontmatter")] bool HasFrontmatter = true,
     [property: JsonPropertyName("scripts")] IReadOnlyList<ScriptFinding>? Scripts = null,
-    [property: JsonPropertyName("stars")] int? Stars = null
+    [property: JsonPropertyName("stars")] int? Stars = null,
+    [property: JsonPropertyName("variants")] IReadOnlyList<string>? Variants = null
 );
 
 public sealed partial class SkillImporterService

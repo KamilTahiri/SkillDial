@@ -202,20 +202,168 @@ public sealed class WaveOneTests : IDisposable
         Assert.Empty(failure.LatestRevision);
     }
 
+    [Fact]
+    public async Task DirectoryPreviewOffersBothPathsAndImportPinsTheChosenVariant()
+    {
+        using var github = new TwoCommitGitHub { Duplicate = true, TextOnly = true };
+        await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
+        var importer = new SkillImporterService(engine, new HttpClient(github));
+        var result = Assert.Single((await importer.BrowseRepositoryAsync("skills.sh", "lint")).Skills);
+        var preview = await importer.PreviewCommunitySkillAsync(result.Repo, result.Path, result.GitRef);
+        Assert.Equal(2, preview.Variants!.Count);
+        Assert.Equal(preview.Variants[0], preview.Path);
+        var other = await importer.PreviewCommunitySkillAsync(result.Repo, preview.Variants[1], preview.Revision);
+        Assert.NotEqual(preview.InstructionsMarkdown, other.InstructionsMarkdown);
+        Assert.Null(other.Variants);
+        var plan = await importer.PrepareImportAsync(new(Repo: other.Repo, Path: other.Path, GitRef: other.Revision));
+        Assert.Equal(other.Path, plan.Path);
+        await Assert.ThrowsAsync<ArgumentException>(() => importer.PrepareImportAsync(new(Repo: result.Repo, Path: result.Path)));
+    }
+
+    private static async Task ImportLint(SkillImporterService importer, string name)
+    {
+        var plan = await importer.PrepareImportAsync(new(Repo: "fixture/repo", Path: "skills/lint/SKILL.md", GitRef: CommitA));
+        await importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, name, []));
+    }
+
+    [Fact]
+    public async Task BatchRechecksLocalEditsAndKeepsIndependentHistory()
+    {
+        using var github = new TwoCommitGitHub { TextOnly = true };
+        await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
+        var importer = new SkillImporterService(engine, new HttpClient(github));
+        foreach (var name in new[] { "lint", "audit-copy", "edited" }) await ImportLint(importer, name);
+        await engine.EditSkillAsync("edited", skill => skill.InstructionsMarkdown = "My edits.", "test");
+        var updates = await importer.CheckUpdatesAsync(true);
+        Assert.Equal(2, updates.Count(item => item.Safe));
+        Assert.False(updates.Single(item => item.Name == "edited").Safe);
+        var results = await importer.ApplyBatchAsync(updates.Select(item =>
+            new UpdateSelection(item.Name, item.LatestRevision, item.LocalRevision)).ToArray());
+        Assert.Equal(2, results.Count(item => item.Error is null));
+        Assert.NotNull(results.Single(item => item.Name == "edited").Error);
+        Assert.Equal("My edits.", engine.GetSkill("edited")!.InstructionsMarkdown);
+        foreach (var name in new[] { "lint", "audit-copy" })
+        {
+            Assert.Contains("New rule.", engine.GetSkill(name)!.InstructionsMarkdown);
+            var before = engine.ListRevisions(name)[1];
+            var restored = await engine.RestoreRevisionAsync(name, before.Id, engine.GetSkill(name)!.Revision);
+            Assert.Contains("Old rule.", restored.InstructionsMarkdown);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, null, "")]
+    [InlineData(true, true, null, "")]
+    [InlineData(true, false, "rules/example.txt", "#!/bin/sh\necho test")]
+    [InlineData(true, false, "tools/check", "echo test")]
+    [InlineData(true, false, "rules/base.md", "~~~python\nprint(1)\n~~~")]
+    public async Task AutoUpdateStopsForLocalEditsOrExecutableChanges(bool textOnly, bool edited, string? path, string text)
+    {
+        using var github = new TwoCommitGitHub { TextOnly = textOnly, ExtraFile = path, ExtraContent = text };
+        await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
+        var importer = new SkillImporterService(engine, new HttpClient(github));
+        await ImportLint(importer, "lint");
+        if (edited) await engine.EditSkillAsync("lint", skill => skill.InstructionsMarkdown = "Local edits.", "test");
+        var current = engine.GetSkill("lint")!;
+        await engine.SetAutoUpdateAsync("lint", current.Revision, true);
+        Assert.Empty(await importer.RunPeriodicCheckAsync());
+        var update = Assert.Single(await importer.CheckUpdatesAsync());
+        Assert.False(update.Safe);
+        Assert.NotEmpty(update.ReviewReasons!);
+        Assert.NotNull(Assert.Single(await importer.ApplyBatchAsync([new("lint", CommitB, current.Revision)])).Error);
+        Assert.Equal(current.Revision, engine.GetSkill("lint")!.Revision);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AutoUpdateRejectsChangedScriptsAndExecutableMarkdown(bool script)
+    {
+        using var github = new TwoCommitGitHub { TextOnly = !script, ExistingScript = script, ExecutableDocument = !script };
+        await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
+        var importer = new SkillImporterService(engine, new HttpClient(github));
+        var plan = await importer.PrepareImportAsync(new(Repo: "fixture/repo", Path: "skills/lint/SKILL.md", GitRef: CommitA));
+        var saved = await importer.ApplyImportAsync(plan.PlanId, new(plan.Revision, null, [], ConfirmScripts: true));
+        await engine.SetAutoUpdateAsync("lint", saved.Revision, true);
+        Assert.Empty(await importer.RunPeriodicCheckAsync());
+        var diff = await importer.GetUpdateDiffAsync("lint");
+        Assert.False(diff.Update.Safe);
+        Assert.Contains(diff.Scripts, finding => finding.Path == (script ? "scripts/check.py" : "rules/new.md"));
+        Assert.Equal(CommitA, engine.GetSkill("lint")!.Passthrough["import_revision"]?.ToString());
+    }
+
+    [Fact]
+    public async Task StaleBatchCannotReplaceEditsAndMissingHistoryBlocksAnAutomaticWrite()
+    {
+        using var github = new TwoCommitGitHub { TextOnly = true };
+        await using var engine = new SyncEngine(new ProviderDiscoveryService(_root));
+        var importer = new SkillImporterService(engine, new HttpClient(github));
+        await ImportLint(importer, "lint");
+        var offered = Assert.Single(await importer.CheckUpdatesAsync(true));
+        await engine.EditSkillAsync("lint", model => model.InstructionsMarkdown = "Edited later.", "test");
+        Assert.NotNull(Assert.Single(await importer.ApplyBatchAsync([new("lint", CommitB, offered.LocalRevision)])).Error);
+        Assert.Equal("Edited later.", engine.GetSkill("lint")!.InstructionsMarkdown);
+
+        await ImportLint(importer, "copy");
+        await engine.SetAutoUpdateAsync("copy", engine.GetSkill("copy")!.Revision, true);
+        var path = Path.Combine(engine.Discovery.SkillDialRoot, "history", "copy");
+        Directory.Move(path, path + "-saved");
+        File.WriteAllText(path, "History is unavailable.");
+        Assert.NotNull(Assert.Single(await importer.RunPeriodicCheckAsync()).Error);
+        Assert.Equal(CommitA, engine.GetSkill("copy")!.Passthrough["import_revision"]?.ToString());
+    }
+
+    [Fact]
+    public async Task AutoUpdateRequiresLocalConsentSurvivesRestartAndCanBeUndone()
+    {
+        using var github = new TwoCommitGitHub { TextOnly = true };
+        var discovery = new ProviderDiscoveryService(_root);
+        await using (var first = new SyncEngine(discovery))
+        {
+            var importer = new SkillImporterService(first, new HttpClient(github, false));
+            await ImportLint(importer, "lint");
+            Assert.Empty(await importer.RunPeriodicCheckAsync());
+            Assert.True(Assert.Single(await importer.CheckUpdatesAsync()).Safe);
+            await first.SetAutoUpdateAsync("lint", first.GetSkill("lint")!.Revision, true);
+            Assert.Single(await importer.CheckUpdatesAsync(true)); // inspections are always read-only
+        }
+        await using var engine = new SyncEngine(discovery);
+        var service = new SkillImporterService(engine, new HttpClient(github, false));
+        Assert.Null(Assert.Single(await service.RunPeriodicCheckAsync()).Error);
+        Assert.Contains("New rule.", engine.GetSkill("lint")!.InstructionsMarkdown);
+        Assert.Contains(engine.GetRecentActivity(), item => item.Action == "auto_updated" && item.SkillSlug == "lint");
+        var versions = engine.ListRevisions("lint");
+        var restored = await engine.RestoreRevisionAsync("lint", versions[1].Id, engine.GetSkill("lint")!.Revision);
+        Assert.Equal(CommitA, restored.Passthrough["import_revision"]?.ToString());
+        Assert.Contains("Old rule.", restored.InstructionsMarkdown);
+        Assert.Empty(await service.RunPeriodicCheckAsync());
+    }
+
     internal sealed class TwoCommitGitHub : HttpMessageHandler
     {
         public bool Offline { get; set; }
+        public bool TextOnly { get; init; }
+        public bool ExistingScript { get; init; }
+        public bool ExecutableDocument { get; init; }
+        public bool Duplicate { get; init; }
+        public string? ExtraFile { get; init; }
+        public string ExtraContent { get; init; } = "Example.";
         public string Head { get; set; } = CommitB;
         public ConcurrentQueue<Uri> Requests { get; } = new();
 
-        private static byte[] Tarball(string commit, Dictionary<string, string> files)
+        private byte[] Tarball(string commit, Dictionary<string, string> files)
         {
             using var output = new MemoryStream();
             using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
             using (var tar = new TarWriter(gzip, TarEntryFormat.Pax))
             {
                 foreach (var (path, text) in files)
-                    tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, $"repo-{commit}/{path}") { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(text)) });
+                    tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, $"repo-{commit}/{path}")
+                    {
+                        DataStream = new MemoryStream(Encoding.UTF8.GetBytes(text)),
+                        Mode = UnixFileMode.UserRead | (ExecutableDocument && path.EndsWith("/new.md", StringComparison.Ordinal)
+                            ? UnixFileMode.UserExecute : UnixFileMode.None)
+                    });
             }
             return output.ToArray();
         }
@@ -244,6 +392,15 @@ public sealed class WaveOneTests : IDisposable
                     ["skills/lint/rules/new.md"] = "Brand new."
                 }
             };
+            if (ExistingScript) commits[CommitA]["skills/lint/scripts/check.py"] = "print(0)";
+            if (TextOnly) commits[CommitB].Remove("skills/lint/scripts/check.py");
+            if (ExtraFile is not null) commits[CommitB]["skills/lint/" + ExtraFile] = ExtraContent;
+            if (Duplicate) commits[CommitB]["alternate/lint/SKILL.md"] = commits[CommitA]["skills/lint/SKILL.md"];
+            if (uri.Host == "skills.sh" && path == "/api/search")
+                return Task.FromResult(Ok(new StringContent(JsonSerializer.Serialize(new
+                {
+                    skills = new[] { new { id = "fixture/repo/lint", source = "fixture/repo", skillId = "lint", name = "lint", installs = 123 } }
+                }))));
             foreach (var (commit, files) in commits)
             {
                 if (uri.Host == "codeload.github.com" && path == $"/fixture/repo/tar.gz/{commit}")

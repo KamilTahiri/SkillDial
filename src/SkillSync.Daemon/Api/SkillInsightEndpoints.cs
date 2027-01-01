@@ -5,6 +5,9 @@ using SkillSync.Daemon.Core.Models;
 namespace SkillSync.Daemon.Api;
 
 public sealed record RestoreRevisionRequest([property: JsonPropertyName("revision")] long? Revision);
+public sealed record AutoUpdateRequest(
+    [property: JsonPropertyName("enabled")] bool Enabled,
+    [property: JsonPropertyName("local_revision")] long LocalRevision);
 public sealed record ScopeRequest(
     [property: JsonPropertyName("scope")] string Scope,
     [property: JsonPropertyName("names")] IReadOnlyList<string>? Names,
@@ -62,11 +65,22 @@ public static class SkillInsightEndpoints
             CancellationToken ct) => Results.Ok(new { skill = await engine.RestoreRevisionAsync(name, id, request.Revision, ct).ConfigureAwait(false) }));
 
         api.MapGet("/updates", async (bool? force, SkillImporterService importer, CancellationToken ct) =>
+            Inbox(await importer.CheckUpdatesAsync(force == true, ct).ConfigureAwait(false), []));
+        api.MapPost("/updates/check", async (SkillImporterService importer, CancellationToken ct) =>
         {
-            var results = await importer.CheckUpdatesAsync(force == true, ct).ConfigureAwait(false);
-            return Results.Ok(new { updates = results.Where(item => item.CheckError is null),
-                failures = results.Where(item => item.CheckError is not null) });
+            var applied = await importer.RunPeriodicCheckAsync(ct).ConfigureAwait(false);
+            return Inbox(await importer.CheckUpdatesAsync(false, ct).ConfigureAwait(false), applied);
         });
+        api.MapPost("/updates/apply", async (UpdateSelection[] items, SkillImporterService importer, CancellationToken ct) =>
+            Results.Ok(new { results = await importer.ApplyBatchAsync(items, ct).ConfigureAwait(false) }));
+        api.MapGet("/updates/preferences", async (SyncEngine engine, CancellationToken ct) =>
+            Results.Ok(new { enabled = await engine.AutoUpdateNamesAsync(ct).ConfigureAwait(false) }));
+        api.MapPost("/skills/{name}/auto-update", async (string name, AutoUpdateRequest request, SyncEngine engine, CancellationToken ct) =>
+            Results.Ok(new { enabled = await engine.SetAutoUpdateAsync(name, request.LocalRevision, request.Enabled, ct).ConfigureAwait(false) }));
+        static IResult Inbox(IReadOnlyList<UpstreamUpdate> results, UpdateOutcome[] automatic) =>
+            Results.Ok(new { updates = results.Where(item => item.CheckError is null),
+                failures = results.Where(item => item.CheckError is not null), automatic });
+
         api.MapGet("/skills/{name}/update", async (string name, SkillImporterService importer, CancellationToken ct) =>
             Results.Ok(await importer.GetUpdateDiffAsync(name, ct).ConfigureAwait(false)));
         api.MapPost("/skills/{name}/update", async (string name, ResolveUpdateRequest request, SkillImporterService importer, CancellationToken ct) =>

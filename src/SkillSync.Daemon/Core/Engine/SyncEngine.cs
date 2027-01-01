@@ -490,6 +490,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
                 return false;
             }
             ProtectSystemCategory(current, originator);
+            entry.AutoUpdateSource = null;
             entry.Deleted = true;
             entry.Tombstone = $"{slug}-{Guid.NewGuid():N}";
             entry.DeletedAt = DateTimeOffset.UtcNow;
@@ -591,12 +592,12 @@ public sealed partial class SyncEngine : IAsyncDisposable
     /// <summary>Reports something SkillDial did on its own outside the skill engine (a project folder it followed) in the activity feed.</summary>
     public void PublishNotice(string source, string action, string details) => PublishActivity(string.Empty, source, action, details);
 
-    private void PublishActivity(string slug, string source, string action, string details, string? destination = null)
+    private void PublishActivity(string slug, string source, string action, string details, string? destination = null, long? revision = null)
     {
         var outcome = action is "error" or "conflict" ? "failed" : action;
         var item = new SyncActivityNotification(DateTimeOffset.UtcNow, slug, source, action, details,
             Interlocked.Increment(ref _activitySequence), _operation.Value ?? Guid.NewGuid(),
-            destination is null ? null : _ledger.Skills.GetValueOrDefault(slug)?.Revision, destination, outcome);
+            destination is null ? revision : _ledger.Skills.GetValueOrDefault(slug)?.Revision, destination, outcome);
         _recentActivity.Enqueue(item);
         while (_recentActivity.Count > 100 && _recentActivity.TryDequeue(out _))
         {

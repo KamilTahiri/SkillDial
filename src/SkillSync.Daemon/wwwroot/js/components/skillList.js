@@ -4,7 +4,7 @@ import { icon, PROVIDER_NAMES } from '../icons.js';
 import { highlighted } from '../markdown.js';
 import { appearanceFor, skillBadge } from '../skillBadge.js';
 import { h, button, field, select, modal, confirmAction, errorText, notify, busy, copy, bundleBadge, autoLoadMore, responsivePlaceholder, cappedList, helpButton } from '../ui.js';
-import { copySkillPrompt, doctorTone, reviewUpdate } from './skillInsights.js';
+import { copySkillPrompt, doctorTone, reviewUpdate, reviewUpdates } from './skillInsights.js';
 import { createBudgetMeter, showLibraryAudit, showTriggerTester, scopeBadge, applyScope, SCOPES } from './libraryHealth.js';
 
 const STATUSES = { synced: 'Synced', issue: 'Needs attention', disabled: 'Disabled', pending: 'Pending or undeployed', catalog: 'Catalog' };
@@ -188,7 +188,8 @@ export function createLibrary(root, app) {
   const collectionView = h('div', { class: 'stack library-view' }, summary, results);
   collectionView.addEventListener('animationend', () => collectionView.classList.remove('collection-enter'));
   const budget = createBudgetMeter(app);
-  const healthRow = h('div', { class: 'library-health-row', role: 'group', 'aria-label': 'Library health' }, budget.element,
+  const inbox = button([], () => reviewUpdates(app), 'small update-badge', { id: 'skill-updates', hidden: true });
+  const healthRow = h('div', { class: 'library-health-row', role: 'group', 'aria-label': 'Library health' }, budget.element, inbox,
     h('span', { class: 'health-action split-button', role: 'group', 'aria-label': 'Run Library Audit' },
       button([icon('check'), 'Run Library Audit'], () => showLibraryAudit(app), 'small', { id: 'library-audit' }),
       helpButton('Run Library Audit', {
@@ -349,6 +350,8 @@ export function createLibrary(root, app) {
   }
 
   function render() {
+    inbox.hidden = !app.updates.size;
+    if (!inbox.hidden) inbox.replaceChildren(icon('sync'), 'Updates available (' + app.updates.size + ')');
     const focused = root.contains(document.activeElement) ? document.activeElement.dataset.control : null;
     const filtered = matches.filter(skill => matchesFilters(skill, filters, syncFor(skill)));
     const scoped = (skill, category) => inCollection(skill, category, syncFor(skill));
@@ -440,13 +443,16 @@ export function createLibrary(root, app) {
         const issues = targetIssues(skill, installed);
         const companions = skill.file_count ?? Object.keys(skill.supporting_files ?? {}).length;
         const project = skill.scope === 'project';
-        const metadata = h('span', { class: 'chips' }, builtInBadge(skill), projectScopeBadge(skill),
-          h('span', { class: 'doctor-score-chip', 'data-tone': Number.isFinite(scores[key]) ? doctorTone(scores[key]) : null },
-            Number.isFinite(scores[key]) ? 'Doctor ' + scores[key] : 'Doctor —'),
-          tokenChip(skill),
-          companions > 0 && bundleBadge(companions, { paths: skill.supporting_paths ?? Object.keys(skill.supporting_files ?? {}) }),
-          tags.slice(0, 2).map(tag => h('span', { class: 'chip' }, '#' + tag)),
-          tags.length > 2 && h('span', { class: 'chip', title: tags.slice(2).join(', ') }, '+' + (tags.length - 2)));
+        const metadata = h('div', { class: 'library-meta' },
+          h('div', { class: 'chips' },
+            h('span', { class: 'doctor-score-chip', 'data-tone': Number.isFinite(scores[key]) ? doctorTone(scores[key]) : null },
+              Number.isFinite(scores[key]) ? 'Doctor ' + scores[key] : 'Doctor —'),
+            builtInBadge(skill, false), projectScopeBadge(skill)),
+          h('div', { class: 'chips' }, listingCost(skill),
+            companions > 0 && bundleBadge(companions, { paths: skill.supporting_paths ?? Object.keys(skill.supporting_files ?? {}) }),
+            tags.map(tag => h('button', { type: 'button', class: 'chip skill-tag',
+              'aria-label': 'Filter by #' + tag, 'aria-pressed': String(filters.tags.includes(slugify(tag))),
+              onclick: event => { event.stopPropagation(); toggleTag(slugify(tag)); } }, '#' + tag))));
         const row = h('button', { type: 'button', class: 'result-button', 'data-control': 'row-' + key,
           'aria-label': skill.title || skill.name, onclick: () => {
             app.read(key);
@@ -454,9 +460,8 @@ export function createLibrary(root, app) {
           skillBadge(skill, appearanceFor(skill, snapshot.appearance),
             { tint: sync.synced[0] ?? sync.originals[0] ?? (skill.is_catalog_only ? 'catalog' : skill.source_category) }),
           h('span', { class: 'result-title' }, highlighted(skill.title || skill.name, query)),
-          h('span', { class: 'result-description' }, highlighted(skill.instruction_match ?? skill.description ?? '', query)),
-          !project && metadata);
-        const primary = project ? h('div', { class: 'library-primary' }, row, metadata) : row;
+          h('span', { class: 'result-description' }, highlighted(skill.instruction_match ?? skill.description ?? '', query)));
+        const primary = h('div', { class: 'library-primary' }, row, metadata);
         // The tool a skill was adopted from keeps its original copy: shown as present, with a tooltip saying SkillDial leaves it alone.
         const syncLabel = id => project ? SYNC_NAMES[id] + ' · Project-only in ' + skill.project_targets[id].join(', ')
           : sync.originals.includes(id) ? originalLabel(id, sync.original(id))
@@ -464,7 +469,7 @@ export function createLibrary(root, app) {
         const present = PROVIDER_ORDER.filter(id => project ? skill.project_targets?.[id]?.length
           : sync.originals.includes(id) || sync.synced.includes(id));
         const showPills = syncView && !project;
-        const providers = h('div', { class: 'result-providers' },
+        const providers = h('div', { class: 'result-providers' + (present.length && !showPills ? ' provider-icons' : '') },
           cappedList(present, { max: 3, title: project ? 'Project providers' : 'Synced to', noun: 'more AI tools',
             render: id => h('span', { class: 'provider-badge' + (showPills ? ' sync-pill' + (sync.issues.includes(id) ? ' partial' : '') : '') +
                 (sync.originals.includes(id) ? ' original' : ''),
@@ -609,7 +614,7 @@ function showTagManager(app, initialTags, onUsage) {
           }, error => feedback.replaceChildren(errorText(error.message))), 'primary');
           const dialog = modal('Rename #' + tag, [field('New tag name', editor), feedback], save);
         }, 'small', { 'aria-label': 'Rename #' + tag }),
-        button([icon('trash'), 'Delete'], async () => {
+        button('Delete', async () => {
           const following = await subscribersOf(tag);
           const pin = following.length ? await confirmDeleteFollowed(tag, count, following) : await confirmAction('Delete #' + tag, 'Remove this tag from ' + count + ' skills?', 'Delete tag');
           if (pin === false) return;
@@ -686,13 +691,10 @@ function listingCost(skill) {
     project && h('small', {}, 'In project'),
     PROVIDER_ORDER.map(id => h('span', { class: 'chip' }, PROVIDER_NAMES[id] + ' ' + (costs[id] ? '~' + costs[id] : '0'))));
 }
-function tokenChip(skill) {
-  return isBuiltInProtocol(skill) ? null : listingCost(skill);
-}
 
 /** "Built-in" chip and always-loaded token cost for SkillDial's own protocol skill (read-only, updated with SkillDial releases). */
-export function builtInBadge(skill) {
+export function builtInBadge(skill, includeCost = true) {
   if (!isBuiltInProtocol(skill)) return null;
   return [h('span', { class: 'builtin-badge', 'data-builtin': '', title: 'Ships with SkillDial. Read-only and protected from deletion; SkillDial updates it with new releases.' }, 'Built-in'),
-    listingCost(skill)];
+    includeCost && listingCost(skill)];
 }

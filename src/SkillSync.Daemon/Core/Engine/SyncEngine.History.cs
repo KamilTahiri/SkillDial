@@ -17,6 +17,8 @@ public sealed partial class SyncEngine
         var restored = _transpilers[ProviderType.Canonical].MergeInbound(slug, snapshot.Markdown, null);
         return EditSkillAsync(slug, current =>
         {
+            // A rollback must not be silently reversed by the next periodic check.
+            GetEntry(slug).AutoUpdateSource = null;
             current.Title = restored.Title;
             current.Description = restored.Description;
             current.WhenToUse = restored.WhenToUse;

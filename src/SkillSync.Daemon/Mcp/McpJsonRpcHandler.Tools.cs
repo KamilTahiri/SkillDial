@@ -443,7 +443,7 @@ public sealed partial class McpJsonRpcHandler
             : preview.InstructionsMarkdown;
         return JsonSerializer.Serialize(new
         {
-            preview.Slug, preview.Title, preview.Repo, preview.Path, preview.Source, revision = preview.Revision, preview.License,
+            preview.Slug, preview.Title, preview.Repo, preview.Path, preview.Variants, preview.Source, revision = preview.Revision, preview.License,
             preview.Kind, preview.Description, preview.WhenToUse,
             bundle = new
             {

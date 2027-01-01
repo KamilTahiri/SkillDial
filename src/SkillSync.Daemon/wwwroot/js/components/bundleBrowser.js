@@ -18,7 +18,7 @@ export function bundleBrowser(files, onSelect) {
   function open(path, selected) {
     current = path;
     onSelect(path);
-    for (const row of tree.querySelectorAll('button')) row.setAttribute('aria-pressed', String(row.dataset.file === path));
+    for (const row of tree.querySelectorAll('[data-file]')) row.setAttribute('aria-pressed', String(row.dataset.file === path));
     const back = button('← Files', () => {
       delete root.dataset.reading;
       tree.querySelector('[aria-pressed=true]')?.focus();
@@ -31,21 +31,39 @@ export function bundleBrowser(files, onSelect) {
       if (back.offsetWidth) back.focus({ preventScroll: true });
     }
   }
+  const collapsed = new Set();
   function render() {
-    const matches = paths.filter(path => path.toLowerCase().includes(search.value.trim().toLowerCase()));
-    const folders = new Map();
+    const query = search.value.trim().toLowerCase();
+    const matches = paths.filter(path => path.toLowerCase().includes(query));
+    const branch = () => ({ folders: new Map(), files: [] });
+    const index = branch();
     for (const path of matches) {
-      const split = path.lastIndexOf('/');
-      const dir = split < 0 ? '' : path.slice(0, split);
-      if (!folders.has(dir)) folders.set(dir, []);
-      folders.get(dir).push(button([fileIcon(path), h('span', {}, path.slice(split + 1))], () => open(path, true),
+      const parts = path.split('/');
+      const name = parts.pop();
+      let node = index;
+      for (const folder of parts) {
+        if (!node.folders.has(folder)) node.folders.set(folder, branch());
+        node = node.folders.get(folder);
+      }
+      node.files.push(button([fileIcon(path), h('span', {}, name)], () => open(path, true),
         'quiet bundle-file', { 'data-file': path, title: path }));
     }
-    tree.replaceChildren();
-    for (const [dir, rows] of [...folders].sort(([a], [b]) => a.localeCompare(b))) {
-      if (dir) tree.append(h('div', { class: 'bundle-folder' }, icon('projects'), dir));
-      tree.append(...rows);
+    function rows(node, prefix) {
+      const folders = [];
+      for (const [name, child] of node.folders) {
+        const dir = prefix + name;
+        const children = h('div', { class: 'bundle-children', hidden: !query && collapsed.has(dir) }, rows(child, dir + '/'));
+        const toggle = button([icon('chevron'), icon('folder'), name], () => {
+          children.hidden = !children.hidden;
+          toggle.setAttribute('aria-expanded', String(!children.hidden));
+          if (children.hidden) collapsed.add(dir);
+          else collapsed.delete(dir);
+        }, 'quiet bundle-folder', { title: dir, 'aria-expanded': String(!children.hidden) });
+        folders.push(toggle, children);
+      }
+      return [...node.files, ...folders];
     }
+    tree.replaceChildren(...rows(index, ''));
     if (matches.length) open(matches.includes(current) ? current : matches[0], false);
     else {
       tree.append(h('p', { class: 'muted' }, 'No matching files.'));

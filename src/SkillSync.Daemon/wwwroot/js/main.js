@@ -38,6 +38,7 @@ let detail;
 let selectedKey;
 let refreshTimer;
 let guardPending = false;
+let projectReturn;
 let loaded = false;
 let snapshot = { skills: [], tags: [], providers: [], appearance: {} };
 let resolveFirstSnapshot;
@@ -51,8 +52,12 @@ const app = {
   get snapshot() { return snapshot; },
   refresh,
   navigate,
+  get fromProject() { return !!projectReturn; },
   showConnections: () => navigate('settings', { section: 'Connections' }),
   read,
+  async openHistory(name, revision) {
+    if (await read(name) && selectedKey === name && route === 'reader') reader.openHistory(revision);
+  },
   edit: (data, { clone = false } = {}) => openEditor(data, clone),
   newSkill: () => openEditor(),
   cancelEditor: key => key ? read(key) : navigate('library'),
@@ -165,7 +170,8 @@ function activate(next, focus = true) {
   route = next;
   for (const [name, view] of Object.entries(views)) view.hidden = name !== next;
   for (const tab of nav.querySelectorAll('button')) {
-    const selected = tab.dataset.route === next || tab.dataset.route === 'library' && ['reader', 'editor'].includes(next);
+    const parent = projectReturn ? 'projects' : 'library';
+    const selected = tab.dataset.route === next || tab.dataset.route === parent && ['reader', 'editor'].includes(next);
     if (selected) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
@@ -178,7 +184,15 @@ function activate(next, focus = true) {
 async function navigate(next, { focusSearch = false, catalog = false, section } = {}) {
   if (!await canLeave()) return false;
   const returning = route === 'reader' && next === 'library';
+  const resume = route === 'reader' && next === 'projects' && projectReturn;
+  projectReturn = undefined;
   if (next !== route) activate(next);
+  if (resume) {
+    // Keep the project form mounted, including unsaved selections, filters and scroll position.
+    window.scrollTo(0, resume.scroll);
+    resume.trigger?.focus({ preventScroll: true });
+    return true;
+  }
   if (next === 'library') {
     if (focusSearch) library.focusSearch();
     else if (returning) library.restore(selectedKey);
@@ -192,6 +206,7 @@ async function navigate(next, { focusSearch = false, catalog = false, section } 
 async function read(key, preloaded) {
   if (!await canLeave()) return false;
   if (route === 'library') library.remember(key);
+  if (route === 'projects') projectReturn = { scroll: window.scrollY, trigger: document.activeElement };
   selectedKey = key;
   detail = undefined;
   reader.loading();
@@ -241,7 +256,13 @@ async function checkUpdates(force = false) {
   if (!force && Date.now() - updatesChecked < 30 * 60_000) return;
   updatesChecked = Date.now();
   try {
-    const { updates, failures = [] } = await api.updates(force);
+    const { updates, failures = [], automatic = [] } = !force && app.mode === 'active'
+      ? await api.checkSkillUpdates() : await api.updates(force);
+    for (const item of automatic) {
+      if (item.error) notify(item.name + ' was not updated. ' + item.error, { tone: 'warning' });
+      else notify('Auto-updated ' + item.name + '.', { tone: 'success', action: 'History', run: () => app.openHistory(item.name) });
+    }
+    if (automatic.some(item => !item.error)) await refresh();
     if (failures.length) notify('Could not check ' + failures.length + (failures.length === 1 ? ' source.' : ' sources.'), {
       tone: 'warning', duration: 15000, action: 'Details', run: () => modal('Source checks',
         failures.map(item => h('p', { class: 'path' }, item.title + ' · ' + item.repo + ' · ' + item.check_error)))

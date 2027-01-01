@@ -484,7 +484,11 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await textButton('Cancel');
       await wait('!document.querySelector("#library-screen").hidden');
       assert.match(await evaluate('document.querySelector(".library-row").textContent'), /Disabled/);
-      assert.match(await evaluate('document.querySelector(".result-button").textContent'), /\+[1-9]/);
+      assert.equal(await evaluate('document.querySelectorAll(".library-row:first-child .skill-tag").length'), 5);
+      await click('.library-row .skill-tag');
+      await wait('document.querySelector(".active-filters .chip")?.textContent.includes("#one")');
+      assert.equal(await evaluate('document.querySelector("#reader-screen").hidden'), true);
+      await click('.active-filters .chip');
       const assertNoSerializedElements = async () =>
         assert.equal(await evaluate('document.body.textContent.includes("[object HTML")'), false);
       const rowCount = () => evaluate('document.querySelectorAll("#library-results .result-button").length');
@@ -509,10 +513,10 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await click('#quick-theme');
       await until(() => fixture.theme === 'dark', 'Quick theme was not restored');
 
-      assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-control=row-mirrored] + div [data-synced-provider]")].map(e => e.textContent)'), ['Codex', 'Gemini']);
-      assert.equal(await evaluate('document.querySelector("[data-control=row-mirrored] + div .warning")'), null);
-      assert.match(await evaluate('document.querySelector("[data-control=row-conflicted] + div .warning").textContent'), /Gemini needs review/);
-      await click('[data-control=row-conflicted] + div .warning');
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".library-primary:has([data-control=row-mirrored]) + div [data-synced-provider]")].map(e => e.textContent)'), ['Codex', 'Gemini']);
+      assert.equal(await evaluate('document.querySelector(".library-primary:has([data-control=row-mirrored]) + div .warning")'), null);
+      assert.match(await evaluate('document.querySelector(".library-primary:has([data-control=row-conflicted]) + div .warning").textContent'), /Gemini needs review/);
+      await click('.library-primary:has([data-control=row-conflicted]) + div .warning');
       await wait('document.querySelector("dialog[open]")?.textContent.includes("Frontmatter unchanged · Instructions changed")');
       await textButton('Leave provider-managed');
       await until(() => fixture.reviewed, 'Destination review action was not submitted');
@@ -579,6 +583,17 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await textButton('notes.md');
       await wait('document.querySelector(".bundle-preview")?.textContent.includes("Supporting notes")');
       assert.equal(await evaluate('document.querySelector(".bundle-file").title'), 'references/notes.md');
+      assert.deepEqual(await evaluate(`import('/js/components/bundleBrowser.js').then(({bundleBrowser}) => {
+        const root = bundleBrowser({ 'a/sub/first.md': 'One', 'b/second.md': 'Two', 'root.md': 'Three' }, () => {});
+        const dirs = [...root.querySelectorAll('.bundle-folder')];
+        const child = root.querySelector('[data-file="a/sub/first.md"]');
+        const initiallyOpen = dirs.every(d => d.getAttribute('aria-expanded') === 'true');
+        dirs[0].click();
+        const hidden = !!child.closest('[hidden]') && !root.querySelector('[data-file="b/second.md"]').closest('[hidden]');
+        dirs[0].click();
+        return [dirs.length, initiallyOpen, hidden, !child.closest('[hidden]'),
+          bundleBrowser({'one.txt':'1'}, () => {}).querySelectorAll('.bundle-folder').length];
+      })`), [3, true, true, true, 0]);
       await textButton('Destinations');
       await textButton('Instructions');
       await click('.reader-inspector summary');
@@ -882,6 +897,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       assert.match(await evaluate('document.querySelector(".trash-row").textContent'), /Files missingRemove entry$/);
       assert.equal(await evaluate('document.querySelectorAll(".trash-row button").length'), 3);
       assert.match(await evaluate('document.querySelectorAll(".trash-row")[1].textContent'), /Project-only/);
+      assert.equal(await evaluate('[...document.querySelectorAll(".trash-row .danger, .btn.danger")].filter(b => b.offsetWidth).every(b => b.querySelector("svg") && getComputedStyle(b).backgroundColor === "rgb(197, 37, 53)")'), true);
       await textButton('Empty Trash');
       await wait('document.querySelector("dialog[open]")?.textContent.includes("permanently deleted")');
       assert.equal(await evaluate('document.querySelector("dialog[open] h2").textContent'), 'Empty Trash?');
@@ -1113,12 +1129,17 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await until(() => fixture.workspaceUpdate, 'Workspace update was not sent');
       assert.deepEqual(fixture.workspaceUpdate, { skills: ['fixture'], targets: ['claude', 'codex', 'gemini'], keep_local: true, umbrella: false, tags: [], exclude: [] });
       await wait('document.querySelector(".workspace-detail")?.textContent.includes("3 files written")');
-      // Saved skills are cards with a real Remove button: its own border and surface, red on hover.
+      // Detaching a skill is reversible and visually distinct from deleting a project.
       assert.deepEqual(await evaluate(`(() => { const remove = document.querySelector("[data-active-skills] .workspace-card[data-row-skill=fixture] [data-remove-skill=fixture]");
         const style = getComputedStyle(remove);
         return { button: remove.tagName, text: remove.textContent, border: style.borderTopWidth + " " + style.borderTopStyle, filled: style.backgroundColor !== "rgba(0, 0, 0, 0)",
           pending: !!document.querySelector("[data-active-skills] [data-state=new]") }; })()`),
-        { button: 'BUTTON', text: 'Remove', border: '1px solid', filled: true, pending: false });
+        { button: 'BUTTON', text: 'Detach', border: '1px solid', filled: false, pending: false });
+      assert.equal(await evaluate('document.querySelector("[data-remove-skill=fixture]").title'), 'Remove from this project (keeps skill in Library)');
+      await click('[data-active-skills] [data-row-skill=fixture] .project-skill-link');
+      await wait('!document.querySelector("#reader-screen").hidden && document.querySelector("#reader-screen [data-focus-key=actions]")');
+      await textButton('← Projects');
+      await wait('!document.querySelector("#projects-screen").hidden');
       // The chosen skill is Global: served from the global folders (no project copy), with a one-click switch to Project-only.
       await wait('document.querySelector(".workspace-skill-flags [data-served-global=fixture]")', 'Served from Global badge missing');
       assert.match(await evaluate('document.querySelector("[data-redundant-summary]").textContent'), /1 skill is served from Global/);
@@ -1312,7 +1333,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
       await wait('document.querySelector("[data-detach-directory=ws2]").checkVisibility()', 'the directory menu did not open');
       await click('[data-detach-directory=ws2]');
       await wait('document.querySelector("dialog[open]")?.textContent.includes("becomes its own project")');
-      await textButton('Detach');
+      await evaluate('[...document.querySelectorAll("dialog[open] button")].find(button => button.textContent === "Detach").click()');
       await until(() => fixture.detached === 'ws2', 'Detach was not sent');
       await wait('document.querySelectorAll(".workspace-tab").length === 2', 'the detached folder did not become its own project');
       fixture.workspaces = fixture.workspaces.filter(item => item.id !== 'ws2');
@@ -1379,7 +1400,7 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
         await wait('innerWidth === ' + width);
         const overflow = await evaluate(`(() => {
           const pill = document.querySelector('#provider-overview');
-          const status = document.querySelector('[data-control=row-everywhere] + div');
+          const status = document.querySelector('.library-primary:has([data-control=row-everywhere]) + div');
           return { headerIcons: pill.querySelectorAll('.provider-overview-icons svg').length, headerMore: pill.querySelector('.provider-overview-more')?.textContent ?? null,
             count: pill.querySelector('.provider-overview-count').textContent, rowIcons: status.querySelectorAll('[data-synced-provider]').length,
             rowMore: status.querySelector('.overflow-more-button')?.textContent ?? null, pillInside: pill.getBoundingClientRect().right <= innerWidth,
@@ -1392,11 +1413,27 @@ test('workbench at desktop and docked sizes, with keyboard, themes, Markdown and
 
       // An adopted skill shows the tool it came from (original copy, left untouched) next to the tools SkillDial synced it to.
       const adoptedRow = await evaluate(`(() => {
-        const status = document.querySelector('[data-control=row-adopted] + div');
+        const status = document.querySelector('.library-primary:has([data-control=row-adopted]) + div');
         return { icons: [...status.querySelectorAll('[data-synced-provider]')].map(e => e.dataset.syncedProvider),
           original: [...status.querySelectorAll('[data-original-provider]')].map(e => e.title), pending: status.querySelector('.result-status')?.textContent ?? null };
       })()`);
       assert.deepEqual(adoptedRow, { icons: ['codex', 'gemini', 'claude'], original: ['Claude — original copy (kept untouched by SkillDial)'], pending: null });
+
+      // The review pane never selects a local edit or script by default. Clearing the safe group is reversible.
+      await evaluate(`import('/js/components/skillInsights.js').then(({reviewUpdates}) => {
+        const updates = new Map(['docs', 'script', 'edited'].map((name, i) => [name, {
+          name, title: name, repo: 'fixture/repo', safe: i === 0,
+          review_reasons: [[], ['Scripts'], ['Local edits']][i], local_revision: 1, latest_revision: 'a'.repeat(40)
+        }]));
+        reviewUpdates({ updates });
+      })`);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".update-choice input")].map(box => box.checked)'), [true, false, false]);
+      await click('.updates-dialog .update-group button');
+      assert.equal(await evaluate('document.querySelector("[data-update-selected]").disabled'), true);
+      await click('.updates-dialog .update-group button');
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".update-choice input")].map(box => box.checked)'), [true, false, false]);
+      await key('Escape');
+      await wait('!document.querySelector("dialog[open]")');
 
       // Inspect-only first launch: the sheet shows the budget, findings and the sync preview; nothing is written until Enable sync.
       fixture.manyProviders = false;

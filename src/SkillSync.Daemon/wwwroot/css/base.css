@@ -7,6 +7,7 @@ html {
   --secondary: #babcca;
   --muted: #a4a8bd;
   --line: #3a3e52;
+  --blue: #78caff;
   --accent: #c3b8ff;
   --accent-text: #231747;
   --accent-soft: #30274b;
@@ -47,6 +48,7 @@ html[data-theme="light"] {
   --secondary: #4e5167;
   --muted: #56596e;
   --line: #d0cfdb;
+  --blue: #075da3;
   --accent: #50329b;
   --accent-text: #fff;
   --accent-soft: #eae2fa;

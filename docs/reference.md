@@ -61,8 +61,14 @@ From chat: `test_skill_trigger` and `audit`.
 
 1. Open **Explore** and search. Results come from the skills.sh directory, curated repositories and any `owner/repo`, GitHub link or `npx skills add owner/repo --skill name` command you paste.
 2. Each row says `1 file (SKILL.md)` or `Bundle · N files`. Open a skill to preview **every file** before anything is written; scripts are flagged.
-3. Choose the tools to sync it to and import. A skill that ships scripts asks once for confirmation.
-4. Imported skills remember their source. When the upstream changes, the **update inbox** offers the new version with a diff.
+3. When a repository contains multiple skills with the same name, use the path buttons at the top of the preview. The selected path and commit determine what you import.
+4. Choose the tools to sync it to and import. A skill that ships scripts asks once for confirmation.
+
+### GitHub skill updates
+
+Open **Updates available** in Library to review pending changes. SkillDial preselects text-only changes when it can verify that the local copy is unedited. Local edits, scripts, executable content and incomplete bundles require review. Open **Review** to compare files, then choose **Include in update** to add that revision to the batch. **Update selected** saves a separate History revision for each skill.
+
+**Auto-update when safe** starts off for every skill. Enable it on an individual GitHub skill to apply eligible changes during the desktop app’s periodic checks. A revision that needs review stays pending. **Diagnostics → Recent Operations → History & restore** opens the version from before an automatic update. Restoring turns off auto-update for that skill to keep the restored version in place.
 
 Skills you installed with `npx skills add` are linked to their upstream the first time SkillDial adopts them. Explore works without a GitHub account and stays off GitHub's anonymous API limit; if you browse a lot, sign in with a token (stored encrypted with Windows DPAPI, sent only to api.github.com) or let SkillDial use `gh auth token`.
 
@@ -89,7 +95,7 @@ SkillDial connects to Claude, Codex, Gemini/Antigravity and Cursor automatically
 - `get_skill` includes `import_source`, `import_path`, `import_revision` and `local_modified` (null without an import baseline).
 - `inspect_diagnostics` defaults to health. Request any combination with `{"sections":["health","activity","backups","trash"]}`. Activity groups destinations by operation. Check `can_restore` before recommending recovery.
 - `inspect_skill_updates` checks GitHub imports, optionally filtered by `name`. Check both `local_modified` and `update_available` when local edits and an upstream change coincide. Review `changed_scripts` before applying updates in the app.
-- The two inspections use the MCP client's permissions. The bootstrap keeps its existing Claude approvals. Applying updates and permanently deleting recovery copies or Trash require confirmation in the app.
+- The two inspections use the MCP client's permissions. The bootstrap keeps its existing Claude approvals. These read-only tools never apply updates. Permanently deleting recovery copies or Trash requires confirmation in the app.
 - `import_skill` asks for confirmation when a skill ships scripts and returns the exact commit (`revision`); calling it again with that `revision` imports exactly what was previewed.
 - The `00-skilldial-bootstrap` skill teaches assistants these rules and to use the tools instead of copying files between tool folders.
 

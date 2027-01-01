@@ -139,7 +139,7 @@ export function responsivePlaceholder(input, full, compact) {
 }
 
 export const button = (label, run, kind = '', extra = {}) =>
-  h('button', { type: 'button', class: ('btn ' + kind).trim(), onclick: run, ...extra }, label);
+  h('button', { type: 'button', class: ('btn ' + kind).trim(), onclick: run, ...extra }, kind.split(' ').includes('danger') && icon('trash'), label);
 export const field = (label, control, hint) => h('label', { class: 'field' }, h('span', {}, label), control, hint && h('small', { class: 'field-help' }, hint));
 export const heading = (title, actions, extra) => h('header', { class: 'page-heading' },
   h('div', {}, h('h1', { tabindex: '-1' }, title), extra), actions);
@@ -370,7 +370,7 @@ export function confirmAction(title, text, action, dangerous = true) {
   return new Promise(resolve => {
     let approved = false;
     const cancel = button('Cancel', () => dialog.close(), '', { autofocus: true });
-    const accept = button(action, () => { approved = true; dialog.close(); }, dangerous ? 'danger' : 'primary');
+    const accept = button(action, () => { approved = true; dialog.close(); }, dangerous === 'warning' ? 'warning' : dangerous ? 'danger' : 'primary');
     const dialog = modal(title, h('p', {}, text), [cancel, accept]);
     dialog.addEventListener('close', () => resolve(approved), { once: true });
     cancel.focus();
